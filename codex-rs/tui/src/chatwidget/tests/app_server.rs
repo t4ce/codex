@@ -107,7 +107,10 @@ async fn trueos_tts_queues_opening_from_live_deltas_and_queues_the_rest_once() {
     handle_agent_message_delta(&mut chat, "The service is");
     assert!(queue.try_recv().is_err());
     handle_agent_message_delta(&mut chat, " ready. The remainder");
-    assert_eq!(queue.try_recv().unwrap(), "The service is ready.");
+    assert_eq!(
+        queue.try_recv().unwrap().text(),
+        Some("The service is ready.")
+    );
     assert!(queue.try_recv().is_err());
 
     let completed = "The service is ready. The remainder has [docs](https://example.com).";
@@ -117,20 +120,104 @@ async fn trueos_tts_queues_opening_from_live_deltas_and_queues_the_rest_once() {
         completed,
         Some(MessagePhase::FinalAnswer),
     );
-    assert_eq!(queue.try_recv().unwrap(), "The remainder has docs.");
+    assert_eq!(
+        queue.try_recv().unwrap().text(),
+        Some("The remainder has docs.")
+    );
     let mut turn = app_server_turn("turn-1", AppServerTurnStatus::Completed, None, None);
     turn.items = vec![ThreadItem::untimed(answer(
         completed,
         Some(MessagePhase::FinalAnswer),
     ))];
-    chat.handle_server_notification(
-        ServerNotification::TurnCompleted(TurnCompletedNotification {
-            thread_id: thread.to_string(),
-            turn,
-        }),
-        /*replay_kind*/ None,
+    let completed_turn = ServerNotification::TurnCompleted(TurnCompletedNotification {
+        thread_id: thread.to_string(),
+        turn,
+    });
+    chat.handle_server_notification(completed_turn.clone(), /*replay_kind*/ None);
+    assert_eq!(
+        queue.try_recv().unwrap(),
+        crate::trueos_tts::QueuedSpeech::TurnDone {
+            thread: thread.to_string(),
+            turn: "turn-1".into(),
+        }
     );
+    chat.handle_server_notification(completed_turn, /*replay_kind*/ None);
     assert!(queue.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn trueos_tts_completion_cues_exclude_replay_delegation_code_and_missing_replies() {
+    for (text, replay, delegated) in [
+        (Some("A historical reply."), true, false),
+        (Some("A delegated reply."), false, true),
+        (Some("```rust\nsecret();\n```"), false, false),
+        (None, false, false),
+    ] {
+        let (mut chat, _events, _ops) = make_chatwidget_manual(None).await;
+        let thread = ThreadId::new();
+        chat.thread_id = Some(thread);
+        let (speech, mut queue) = crate::trueos_tts::ReadAloud::channel();
+        chat.local_speech = speech;
+        handle_turn_started(&mut chat, "turn-1");
+        if delegated {
+            chat.remember_realtime_delegated_reasoning_turn("turn-1");
+        }
+        let mut turn = app_server_turn("turn-1", AppServerTurnStatus::Completed, None, None);
+        if let Some(text) = text {
+            turn.items.push(ThreadItem::untimed(
+                AppServerThreadItemPayload::AgentMessage {
+                    id: "msg-1".into(),
+                    text: text.into(),
+                    phase: Some(MessagePhase::FinalAnswer),
+                    moderation: None,
+                    memory_citation: None,
+                    delivery: None,
+                    questions: None,
+                },
+            ));
+        }
+        chat.handle_server_notification(
+            ServerNotification::TurnCompleted(TurnCompletedNotification {
+                thread_id: thread.to_string(),
+                turn,
+            }),
+            replay.then_some(ReplayKind::ThreadSnapshot),
+        );
+        assert!(
+            queue.try_recv().is_err(),
+            "unexpected speech or cue: replay={replay}, delegated={delegated}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn trueos_tts_failed_and_interrupted_turns_do_not_queue_done() {
+    for status in [
+        AppServerTurnStatus::Failed,
+        AppServerTurnStatus::Interrupted,
+    ] {
+        let (mut chat, _events, _ops) = make_chatwidget_manual(None).await;
+        let thread = ThreadId::new();
+        chat.thread_id = Some(thread);
+        let (speech, mut queue) = crate::trueos_tts::ReadAloud::channel();
+        chat.local_speech = speech;
+        handle_turn_started(&mut chat, "turn-1");
+        complete_assistant_message(
+            &mut chat,
+            "msg-1",
+            "A spoken opening.",
+            Some(MessagePhase::FinalAnswer),
+        );
+        assert_eq!(queue.try_recv().unwrap().text(), Some("A spoken opening."));
+        chat.handle_server_notification(
+            ServerNotification::TurnCompleted(TurnCompletedNotification {
+                thread_id: thread.to_string(),
+                turn: app_server_turn("turn-1", status, None, None),
+            }),
+            /*replay_kind*/ None,
+        );
+        assert!(queue.try_recv().is_err());
+    }
 }
 
 #[tokio::test]
@@ -156,7 +243,10 @@ async fn trueos_tts_can_read_a_completed_summary_without_deltas() {
     chat.handle_server_notification(completed.clone(), Some(ReplayKind::ThreadSnapshot));
     assert!(queue.try_recv().is_err());
     chat.handle_server_notification(completed.clone(), /*replay_kind*/ None);
-    assert_eq!(queue.try_recv().unwrap(), "The synthesis service is ready.");
+    assert_eq!(
+        queue.try_recv().unwrap().text(),
+        Some("The synthesis service is ready.")
+    );
     chat.handle_server_notification(completed, /*replay_kind*/ None);
     assert!(queue.try_recv().is_err());
 }

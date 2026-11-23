@@ -156,8 +156,10 @@ impl ChatWidget {
                     if !from_replay
                         && self.should_speak_locally(&notification.turn_id)
                         && !self.safety_buffering_is_waiting()
+                        && let Some(thread) = self.thread_id()
                     {
                         self.local_speech.answer_delta(
+                            &thread.to_string(),
                             &notification.turn_id,
                             &notification.item_id,
                             &notification.delta,
@@ -187,8 +189,11 @@ impl ChatWidget {
                     if !from_replay
                         && self.should_speak_locally(&notification.turn_id)
                         && !self.safety_buffering_is_waiting()
+                        && let Some(thread) = self.thread_id()
                     {
                         self.local_speech.speak_summary(
+                            &thread.to_string(),
+                            &notification.turn_id,
                             &notification.item_id,
                             &notification.delta,
                             false,
@@ -219,9 +224,15 @@ impl ChatWidget {
                     if !from_replay
                         && self.should_speak_locally(&notification.turn_id)
                         && !self.safety_buffering_is_waiting()
+                        && let Some(thread) = self.thread_id()
                     {
-                        self.local_speech
-                            .speak_summary(&notification.item_id, "\n", true);
+                        self.local_speech.speak_summary(
+                            &thread.to_string(),
+                            &notification.turn_id,
+                            &notification.item_id,
+                            "\n",
+                            true,
+                        );
                     }
                     self.on_reasoning_section_break();
                 }
@@ -541,6 +552,14 @@ impl ChatWidget {
                     self.speak_local_answer(&notification.turn.id, item);
                     self.speak_completed_realtime_delegation(&notification.turn.id, item);
                 }
+                #[cfg(any(target_os = "trueos", test))]
+                if replay_kind.is_none()
+                    && self.should_speak_locally(&notification.turn.id)
+                    && let Some(thread) = self.thread_id()
+                {
+                    self.local_speech
+                        .finish_turn(&thread.to_string(), &notification.turn.id);
+                }
                 if replay_kind.is_none() {
                     question_drafts = self.take_question_drafts();
                 }
@@ -644,9 +663,10 @@ impl ChatWidget {
                 questions: None,
                 ..
             } = &notification.item.payload
+            && let Some(thread) = self.thread_id()
         {
             self.local_speech
-                .start_answer(&notification.turn_id, id, text);
+                .start_answer(&thread.to_string(), &notification.turn_id, id, text);
         }
         match notification.item.payload {
             ThreadItemPayload::UserMessage { content, .. } if replay_kind.is_none() => {
@@ -804,7 +824,14 @@ impl ChatWidget {
                         && !self
                             .is_realtime_delegated_reasoning_item(&notification.turn_id, id) =>
                 {
-                    self.local_speech.finish_summary(id, summary);
+                    if let Some(thread) = self.thread_id() {
+                        self.local_speech.finish_summary(
+                            &thread.to_string(),
+                            &notification.turn_id,
+                            id,
+                            summary,
+                        );
+                    }
                 }
                 item @ ThreadItemPayload::AgentMessage {
                     phase: Some(MessagePhase::FinalAnswer),
