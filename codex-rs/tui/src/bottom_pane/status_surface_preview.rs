@@ -1,9 +1,8 @@
 use std::collections::BTreeMap;
 
-use super::footer_content::FooterContent;
+use super::status_line::StatusLine;
 use codex_protocol::ThreadId;
 
-use super::status_line_content::StatusLineRenderer;
 use super::status_line_setup::StatusLineItem;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
@@ -137,7 +136,7 @@ struct PreviewValue {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct StatusSurfacePreviewData {
     pub(crate) thread_id: Option<ThreadId>,
-    pub(crate) renderer: StatusLineRenderer,
+    pub(crate) use_extensions: bool,
     pub(crate) pull_request_url: Option<String>,
     values: BTreeMap<StatusSurfacePreviewItem, PreviewValue>,
 }
@@ -146,7 +145,7 @@ impl Default for StatusSurfacePreviewData {
     fn default() -> Self {
         let mut data = Self {
             thread_id: None,
-            renderer: StatusLineRenderer::Native,
+            use_extensions: false,
             pull_request_url: None,
             values: BTreeMap::new(),
         };
@@ -250,7 +249,7 @@ impl StatusSurfacePreviewData {
         &self,
         items: I,
         use_theme_colors: bool,
-    ) -> Option<FooterContent>
+    ) -> Option<StatusLine>
     where
         I: IntoIterator<Item = StatusLineItem>,
     {
@@ -262,12 +261,13 @@ impl StatusSurfacePreviewData {
             })
             .peekable();
         segments.peek()?;
-        self.renderer.content(
+        StatusLine::from_segments(
             segments,
             use_theme_colors,
             self.thread_id,
             self.live_value_for(StatusSurfacePreviewItem::PullRequestNumber)
                 .and(self.pull_request_url.as_deref()),
+            self.use_extensions,
         )
     }
 }

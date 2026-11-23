@@ -5,7 +5,7 @@
 use super::*;
 
 impl ChatComposer {
-    pub(crate) fn set_status_line(&mut self, status_line: Option<FooterContent>) -> bool {
+    pub(crate) fn set_status_line(&mut self, status_line: Option<StatusLine>) -> bool {
         if self.footer.status_line_value == status_line {
             return false;
         }
@@ -54,10 +54,10 @@ impl ChatComposer {
         }
         if options.unfocused {
             if let Some(content) = self.status_line_content() {
-                crate::bottom_pane::footer::render_unfocused_status(
-                    content.clone().into_hyperlink_line().line.to_string(),
-                    area,
+                content.render(
+                    inset_footer_hint_area(area),
                     buf,
+                    StatusLineFocus::Unfocused,
                 );
             }
             return;
@@ -77,7 +77,7 @@ impl ChatComposer {
         props.is_task_running = false;
         let line = passive_footer_status_line(&props);
         let full = self.mode_indicator_line(show_cycle_hint);
-        let left_width = line.as_ref().map_or(/*default*/ 0, FooterContent::width);
+        let left_width = line.as_ref().map_or(/*default*/ 0, StatusLine::width);
         let full_width = full
             .as_ref()
             .map_or(/*default*/ 0, |line| line.width() as u16);
@@ -98,10 +98,8 @@ impl ChatComposer {
             .as_ref()
             .filter(|transition| !transition.is_finished());
         let content = if let Some(transition) = transition {
-            let current = line.map(FooterContent::into_hyperlink_line);
-            transition
-                .render_line(current, width)
-                .map(FooterContent::HyperlinkLine)
+            let current = line.as_ref().map(StatusLine::to_hyperlink_line);
+            transition.render_line(current, width).map(StatusLine::from)
         } else {
             line
         };
@@ -112,6 +110,7 @@ impl ChatComposer {
                     ..inset_footer_hint_area(area)
                 },
                 buf,
+                StatusLineFocus::Focused,
             );
         }
         if let Some(right) = right {

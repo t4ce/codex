@@ -306,8 +306,7 @@ impl StatusLineSetupView {
         list_keymap: ListKeymap,
     ) -> Self {
         let mut used_ids = HashSet::new();
-        let show_theme_colors =
-            preview_data.renderer == super::status_line_content::StatusLineRenderer::Native;
+        let show_theme_colors = !preview_data.use_extensions;
         let mut items = Vec::new();
         if show_theme_colors {
             items.push(MultiSelectItem {
@@ -466,7 +465,7 @@ impl Renderable for StatusLineSetupView {
 mod tests {
     use super::*;
     use crate::app_event_sender::AppEventSender;
-    use crate::bottom_pane::footer_content::FooterContent;
+    use crate::bottom_pane::status_line::StatusLine;
     use insta::assert_snapshot;
     use pretty_assertions::assert_eq;
     use ratatui::buffer::Buffer;
@@ -723,8 +722,7 @@ mod tests {
                 StatusLineItem::PullRequestNumber.preview_item(),
                 "PR #42",
             )]);
-            preview.renderer =
-                crate::bottom_pane::status_line_content::StatusLineRenderer::Extension;
+            preview.use_extensions = true;
             preview.pull_request_url = Some(url.to_owned());
             let mut view = StatusLineSetupView::new(
                 Some(&[StatusLineItem::PullRequestNumber.to_string()]),
@@ -860,7 +858,7 @@ mod tests {
             .join("\n")
     }
 
-    fn line_text(content: Option<FooterContent>) -> Option<String> {
-        content.map(|content| content.into_hyperlink_line().line.to_string())
+    fn line_text(content: Option<StatusLine>) -> Option<String> {
+        content.map(|content| content.to_hyperlink_line().line.to_string())
     }
 }

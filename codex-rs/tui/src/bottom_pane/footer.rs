@@ -38,10 +38,9 @@
 //!    - Finally, try a mode-only line (with and without context), and fall
 //!      back to no left-side footer if nothing can fit.
 //! 3. The composer renders the chosen line, the default `FooterProps` mapping, or no left content.
-pub(crate) mod footer_content;
 
-use self::footer_content::FooterContent;
 use super::shortcut_overlay;
+use super::status_line::StatusLine;
 use super::status_line_style::STATUS_LINE_SEPARATOR;
 use crate::key_hint;
 use crate::key_hint::KeyBinding;
@@ -79,7 +78,7 @@ pub(crate) struct FooterProps {
     ///
     /// This is rendered when `mode` is `FooterMode::QuitShortcutReminder`.
     pub(crate) quit_shortcut_key: KeyBinding,
-    pub(crate) status_line_value: Option<FooterContent>,
+    pub(crate) status_line_value: Option<StatusLine>,
     pub(crate) status_line_enabled: bool,
     pub(crate) key_hints: FooterKeyHints,
     /// Active thread label shown when the footer is rendering contextual information instead of an
@@ -818,7 +817,7 @@ fn footer_from_props_lines(
 /// The returned line may contain the configured status line, the currently viewed agent label, or
 /// both combined. Active instructional states such as quit reminders, shortcut overlays, and queue
 /// prompts deliberately return `None` so those call-to-action hints stay visible.
-pub(crate) fn passive_footer_status_line(props: &FooterProps) -> Option<FooterContent> {
+pub(crate) fn passive_footer_status_line(props: &FooterProps) -> Option<StatusLine> {
     if !shows_passive_footer_line(props) {
         return None;
     }
@@ -827,11 +826,13 @@ pub(crate) fn passive_footer_status_line(props: &FooterProps) -> Option<FooterCo
         .status_line_value
         .as_ref()
         .filter(|_| props.status_line_enabled);
-    let mut line = match status {
-        Some(FooterContent::Line(line)) => HyperlinkLine::from(line.clone()),
-        Some(FooterContent::HyperlinkLine(line)) => line.clone(),
-        Some(content @ FooterContent::Extension { .. }) => return Some(content.clone()),
-        None => HyperlinkLine::default(),
+    let mut line = if let Some(status) = status {
+        let Some(line) = status.as_native() else {
+            return Some(status.clone());
+        };
+        line.clone()
+    } else {
+        HyperlinkLine::default()
     };
     let suffix = passive_footer_suffix(props, status.is_some());
     if status.is_none() && suffix.spans.is_empty() {
@@ -842,7 +843,7 @@ pub(crate) fn passive_footer_status_line(props: &FooterProps) -> Option<FooterCo
             .push_span(STATUS_LINE_SEPARATOR.set_style(secondary_text_style()));
     }
     line.line.spans.extend(suffix.spans);
-    Some(FooterContent::HyperlinkLine(line))
+    Some(line.into())
 }
 
 fn passive_footer_suffix(props: &FooterProps, has_status: bool) -> Line<'static> {
@@ -1074,7 +1075,7 @@ mod tests {
                 let status_line_active = uses_passive_footer_status_layout(props);
                 let passive_status_line = if status_line_active {
                     passive_footer_status_line(props)
-                        .map(|content| content.into_hyperlink_line().line)
+                        .map(|content| content.to_hyperlink_line().line)
                 } else {
                     None
                 };

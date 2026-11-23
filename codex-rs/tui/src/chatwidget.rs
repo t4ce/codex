@@ -287,13 +287,13 @@ mod provider_error;
 mod reconnect;
 use self::input_queue::InputQueueState;
 mod image_submission;
-#[cfg(any(target_os = "trueos", test))]
-mod native_images;
 mod input_flow;
 mod input_receipts;
 mod input_restore;
 mod input_submission;
 mod interrupts;
+#[cfg(any(target_os = "trueos", test))]
+mod native_images;
 mod questions;
 mod startup_submission;
 use self::interrupts::InterruptManager;
@@ -2125,13 +2125,12 @@ impl ChatWidget {
 
     pub(crate) fn status_line_text(&self) -> Option<String> {
         self.status_line_content()
-            .cloned()
-            .map(|content| content.into_hyperlink_line().line.to_string())
+            .map(|content| content.to_hyperlink_line().line.to_string())
     }
 
     pub(crate) fn status_line_content(
         &self,
-    ) -> Option<&crate::bottom_pane::footer_content::FooterContent> {
+    ) -> Option<&crate::bottom_pane::status_line::StatusLine> {
         self.bottom_pane.status_line_content()
     }
 

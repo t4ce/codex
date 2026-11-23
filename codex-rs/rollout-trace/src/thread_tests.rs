@@ -94,11 +94,33 @@ fn create_in_root_writes_replayable_lifecycle_events() -> anyhow::Result<()> {
         .values()
         .find(|payload| payload.kind == RawPayloadKind::ProtocolEvent)
         .unwrap();
-    fs::write(bundle_dir.join(&opaque.path), "{\"truncated\":")?;
+    let shard = opaque.shard;
+    let shard_path = bundle_dir.join(format!("payloads/{shard:06}.zst"));
+    let compressed = fs::read(&shard_path)?;
+    // Even when all records can be decoded, a completed bundle requires the frame checksum.
+    fs::write(&shard_path, &compressed[..compressed.len() - 1])?;
     assert!(replay_bundle(&bundle_dir).is_err());
-    fs::write(bundle_dir.join(&opaque.path), b"{\"value\":\"\xff\"}")?;
+    let mut corrupt_checksum = compressed.clone();
+    *corrupt_checksum.last_mut().unwrap() ^= 1;
+    fs::write(&shard_path, corrupt_checksum)?;
     assert!(replay_bundle(&bundle_dir).is_err());
-    fs::remove_file(bundle_dir.join(&opaque.path))?;
+    fs::write(&shard_path, &compressed)?;
+
+    let mut reader = crate::PayloadReader::new(&bundle_dir);
+    let original = reader.read(opaque)?;
+    let mut decoded = zstd::decode_all(compressed.as_slice())?;
+    let start = decoded
+        .windows(original.len())
+        .position(|body| body == original)
+        .unwrap();
+    let string_byte = start + original.iter().position(|&b| b == b'"').unwrap() + 1;
+    for (index, bad_byte) in [(start, b'?'), (string_byte, 0xff)] {
+        let old_byte = std::mem::replace(&mut decoded[index], bad_byte);
+        fs::write(&shard_path, zstd::encode_all(decoded.as_slice(), 3)?)?;
+        assert!(replay_bundle(&bundle_dir).is_err());
+        decoded[index] = old_byte;
+    }
+    fs::remove_file(&shard_path)?;
     assert!(replay_bundle(&bundle_dir).is_err());
 
     Ok(())
@@ -179,11 +201,20 @@ fn resumed_child_rejects_a_failed_shared_writer() -> anyhow::Result<()> {
 
     // A parent payload write fails while the child is evicted.
     let bundle = single_bundle_dir(temp.path())?;
-    let payloads = bundle.join("payloads");
-    let backup = temp.path().join("saved-payloads");
-    fs::rename(&payloads, &backup)?;
-    root.record_protocol_event(&EventMsg::ShutdownComplete);
-    fs::rename(backup, payloads)?;
+    // Occupy the next shard path so rotation fails without moving an open file.
+    let next_shard = bundle.join("payloads/000002.zst");
+    fs::write(&next_shard, [])?;
+    let ThreadTraceContextState::Enabled(context) = &root.state else {
+        unreachable!()
+    };
+    let oversized = "x".repeat(32 * 1024 * 1024);
+    assert!(
+        context
+            .writer
+            .write_json_payload(RawPayloadKind::ProtocolEvent, &oversized)
+            .is_err()
+    );
+    fs::remove_file(next_shard)?;
 
     assert!(
         root.resume_child_thread_trace(child_id.to_string())

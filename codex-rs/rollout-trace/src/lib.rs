@@ -16,6 +16,7 @@ mod payload;
 mod protocol_event;
 mod raw_event;
 mod reducer;
+mod shard;
 mod thread;
 mod tool_dispatch;
 mod writer;
@@ -56,6 +57,8 @@ pub use raw_event::RawTraceEventContext;
 pub use raw_event::RawTraceEventPayload;
 /// Replay a raw trace bundle and write/read its reduced `RolloutTrace`.
 pub use reducer::replay_bundle;
+/// Reads payloads from the bundle that recorded them.
+pub use shard::PayloadReader;
 /// Raw payload captured when a child agent reports completion to its parent.
 pub use thread::AgentResultTracePayload;
 /// Environment variable that enables local trace-bundle recording.

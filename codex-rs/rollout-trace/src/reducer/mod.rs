@@ -6,14 +6,11 @@ use std::fs::File;
 use std::io::BufRead;
 use std::io::BufReader;
 use std::path::Path;
-use std::path::PathBuf;
 
 use anyhow::Context;
 use anyhow::Result;
 use anyhow::bail;
 use anyhow::ensure;
-use serde::de::IgnoredAny;
-use serde_json::Value;
 
 use crate::bundle::MANIFEST_FILE_NAME;
 use crate::bundle::RAW_EVENT_LOG_FILE_NAME;
@@ -22,10 +19,10 @@ use crate::bundle::TRACE_MANIFEST_SCHEMA_VERSION;
 use crate::bundle::TraceBundleManifest;
 use crate::model::ExecutionStatus;
 use crate::model::RolloutTrace;
-use crate::payload::RawPayloadRef;
 use crate::raw_event::RAW_TRACE_EVENT_SCHEMA_VERSION;
 use crate::raw_event::RawTraceEvent;
 use crate::raw_event::RawTraceEventPayload;
+use crate::shard::PayloadReader;
 
 mod code_cell;
 mod compaction;
@@ -49,7 +46,7 @@ use self::tool::ObservedAgentResultEdge;
 use self::tool::PendingAgentInteractionEdge;
 use self::tool::ToolCallStarted;
 
-/// Replays a local trace bundle into a reduced rollout graph.
+/// Replays a trace bundle written by this executable into a reduced rollout graph.
 /// A valid prefix has `recording_complete = false`; malformed events or missing
 /// or invalid referenced payloads return an error.
 pub fn replay_bundle(bundle_dir: impl AsRef<Path>) -> Result<RolloutTrace> {
@@ -57,10 +54,9 @@ pub fn replay_bundle(bundle_dir: impl AsRef<Path>) -> Result<RolloutTrace> {
     let manifest: TraceBundleManifest =
         serde_json::from_reader(File::open(bundle_dir.join(MANIFEST_FILE_NAME))?)
             .with_context(|| format!("read {}", bundle_dir.join(MANIFEST_FILE_NAME).display()))?;
-    // Earlier bundles cannot distinguish accepted output from transport output.
     ensure!(
         manifest.schema_version == TRACE_MANIFEST_SCHEMA_VERSION,
-        "trace schema {} cannot establish accepted history; use its matching reducer or record a new bundle",
+        "unsupported manifest schema {} (expected {TRACE_MANIFEST_SCHEMA_VERSION}). Run the exact Codex executable that recorded this bundle",
         manifest.schema_version
     );
     let mut reducer = TraceReducer {
@@ -71,7 +67,7 @@ pub fn replay_bundle(bundle_dir: impl AsRef<Path>) -> Result<RolloutTrace> {
             manifest.root_thread_id,
             manifest.started_at_unix_ms,
         ),
-        bundle_dir: bundle_dir.to_path_buf(),
+        payload_reader: PayloadReader::new(bundle_dir),
         next_conversation_item_ordinal: 1,
         next_terminal_operation_ordinal: 1,
         terminal_ids_by_process: BTreeMap::new(),
@@ -111,7 +107,7 @@ pub fn replay_bundle(bundle_dir: impl AsRef<Path>) -> Result<RolloutTrace> {
             .with_context(|| format!("parse trace event line {line_number}"))?;
         ensure!(
             event.schema_version == RAW_TRACE_EVENT_SCHEMA_VERSION,
-            "unsupported trace event schema {} at line {line_number}",
+            "unsupported trace event schema {} at line {line_number} (expected {RAW_TRACE_EVENT_SCHEMA_VERSION}). Run the exact Codex executable that recorded this bundle",
             event.schema_version,
         );
         event_count += 1;
@@ -132,14 +128,10 @@ pub fn replay_bundle(bundle_dir: impl AsRef<Path>) -> Result<RolloutTrace> {
         }
         reducer.apply_event(event)?;
     }
-    for payload in reducer.rollout.raw_payloads.values() {
-        // IgnoredAny checks JSON structure but skips UTF-8 validation inside strings.
-        // Read one body as text so opaque payloads get both checks without a JSON tree.
-        let body = std::fs::read_to_string(reducer.bundle_dir.join(&payload.path))
-            .with_context(|| format!("read payload {}", payload.raw_payload_id))?;
-        serde_json::from_str::<IgnoredAny>(&body)
-            .with_context(|| format!("invalid payload {}", payload.raw_payload_id))?;
-    }
+    reducer.payload_reader.validate(
+        &reducer.rollout.raw_payloads,
+        reducer.rollout.recording_complete,
+    )?;
     // Spawn edges prefer the child task message as their target, but a child can
     // fail before that message is ever reduced. Only after replaying the whole
     // bundle do we know which spawn deliveries need the child-thread fallback.
@@ -209,7 +201,7 @@ pub fn replay_bundle(bundle_dir: impl AsRef<Path>) -> Result<RolloutTrace> {
 
 struct TraceReducer {
     rollout: RolloutTrace,
-    bundle_dir: PathBuf,
+    payload_reader: PayloadReader,
     /// First (wall time, sequence) by receiving thread and Responses item ID.
     first_acceptances: BTreeMap<String, BTreeMap<String, (i64, crate::RawEventSeq)>>,
     next_conversation_item_ordinal: u64,
@@ -259,22 +251,20 @@ struct TraceReducer {
 }
 
 impl TraceReducer {
-    fn read_payload_json(&self, payload: &RawPayloadRef) -> Result<Value> {
-        // Reducers keep raw bodies out of the graph, but typed replay sometimes
-        // needs a small subset of fields to build semantic objects.
-        let payload_path = self.bundle_dir.join(&payload.path);
-        let file = File::open(&payload_path)
-            .with_context(|| format!("open payload {}", payload.raw_payload_id))?;
-        serde_json::from_reader(BufReader::new(file))
-            .with_context(|| format!("parse payload {}", payload.raw_payload_id))
-    }
-
     fn apply_event(&mut self, event: RawTraceEvent) -> Result<()> {
         // Raw payload refs are reducer-wide evidence, not owned by a single
         // semantic arm. Keep this bookkeeping separate so typed reduction can
         // stay strict without duplicating payload insertion in every case.
         for payload in event.payload.raw_payload_refs() {
-            self.insert_raw_payload(payload);
+            let old = self
+                .rollout
+                .raw_payloads
+                .insert(payload.raw_payload_id.clone(), payload.clone());
+            ensure!(
+                old.as_ref().is_none_or(|old| old == payload),
+                "conflicting references for payload {}",
+                payload.raw_payload_id
+            );
         }
 
         match event.payload {
@@ -629,11 +619,5 @@ impl TraceReducer {
         // Compaction appends input and replacement histories separately. Pending cells
         // must see both before finding their source and outputs in the ordered history.
         self.flush_pending_code_cell_starts()
-    }
-
-    fn insert_raw_payload(&mut self, payload: &RawPayloadRef) {
-        self.rollout
-            .raw_payloads
-            .insert(payload.raw_payload_id.clone(), payload.clone());
     }
 }

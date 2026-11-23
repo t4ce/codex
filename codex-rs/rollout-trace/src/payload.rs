@@ -17,11 +17,8 @@ pub struct RawPayloadRef {
     /// Payload role. This lets details UI choose syntax highlighting and labels
     /// without opening the payload file first.
     pub kind: RawPayloadKind,
-    /// Path relative to the trace bundle root.
-    ///
-    /// The writer always materializes payloads as bundle-local files. Keeping
-    /// this as a plain path avoids exposing storage modes we do not produce.
-    pub path: String,
+    /// Number of the compressed shard that contains this payload.
+    pub shard: u64,
 }
 
 /// Coarse role of a raw payload.

@@ -55,7 +55,7 @@ flowchart TD
     subgraph Bundle["trace bundle"]
         Manifest["manifest.json\ntrace_id, rollout_id, root_thread_id"]
         Events["trace.jsonl\nordered raw event spine"]
-        Payloads["payloads/*.json\nlarge raw evidence"]
+        Payloads["payloads/*.zst\nlarge raw evidence"]
     end
 
     Reducer["replay_bundle\ndeterministic offline reducer"]
@@ -108,8 +108,9 @@ A trace bundle contains:
 
 - `manifest.json`: trace identity and bundle metadata.
 - `trace.jsonl`: append-only raw events ordered by writer-assigned `seq`.
-- `payloads/*.json`: raw requests, responses, tool inputs/results, runtime
-  events, terminal output, compaction data, and protocol snapshots.
+- `payloads/*.zst`: numbered compressed shards containing raw requests, responses,
+  tool inputs/results, runtime events, terminal output, compaction data, and
+  protocol snapshots. Each event's payload reference identifies a shard and record.
 - `state.json`: optional reducer output written by `codex debug trace-reduce`.
 
 `trace_id` identifies this diagnostic artifact. `rollout_id` identifies the
@@ -123,7 +124,9 @@ codex debug trace-reduce <trace-bundle>
 ```
 
 By default this writes `<trace-bundle>/state.json`. Rust callers can also call
-`codex_rollout_trace::replay_bundle` directly.
+`codex_rollout_trace::replay_bundle` directly. Run replay with the binary that
+recorded the bundle. Older bundles containing separate JSON payload files
+require their matching reducer.
 
 ## Raw Evidence vs Reduced Graph
 
@@ -131,7 +134,7 @@ By default this writes `<trace-bundle>/state.json`. Rust callers can also call
 flowchart LR
     Model["model-visible payloads\nrequests and response output items"]
     Runtime["runtime observations\ntool dispatch, terminal output, code-mode JSON"]
-    RawPayloads["payloads/*.json\nexact evidence"]
+    RawPayloads["payloads/*.zst\nexact evidence"]
     Reducer["reducer"]
     Conversation["ConversationItem\nwhat the model saw"]
     ToolCall["ToolCall\nruntime tool boundary"]

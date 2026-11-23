@@ -31,7 +31,7 @@ async fn thread_color_preview_matches_footer() {
                 let line = preview
                     .status_line_for_items(items, use_colors)
                     .unwrap()
-                    .into_hyperlink_line()
+                    .to_hyperlink_line()
                     .line;
                 let footer = crate::bottom_pane::status_line_from_segments(
                     items
@@ -54,7 +54,7 @@ fn status_preview_line_option(chat: &mut ChatWidget, items: &[StatusLineItem]) -
     let preview_data = chat.status_surface_preview_data();
     preview_data
         .status_line_for_items(items.iter().copied(), /*use_theme_colors*/ true)
-        .map(|content| line_text(content.into_hyperlink_line().line))
+        .map(|content| line_text(content.to_hyperlink_line().line))
 }
 
 fn status_preview_line(chat: &mut ChatWidget, items: &[StatusLineItem]) -> String {

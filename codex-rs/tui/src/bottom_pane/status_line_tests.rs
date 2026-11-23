@@ -1,6 +1,7 @@
 #![cfg(test)]
 
-use super::FooterContent;
+use super::StatusLine;
+use super::StatusLineFocus;
 use crate::terminal_hyperlinks::HyperlinkLine;
 use crate::terminal_hyperlinks::osc8_hyperlink;
 use pretty_assertions::assert_eq;
@@ -20,7 +21,7 @@ fn clipped_links_keep_their_cells_after_a_halfwidth_katakana_grapheme() {
         /*x*/ 0, /*y*/ 0, /*width*/ 10, /*height*/ 1,
     );
     let mut buf = Buffer::empty(area);
-    FooterContent::HyperlinkLine(line).render(area, &mut buf);
+    StatusLine::from(line).render(area, &mut buf, StatusLineFocus::Focused);
     assert_eq!(buf[(0, 0)].symbol(), osc8_hyperlink(project_url, "ｶﾞ"));
     for (x, ch) in (2..5).zip(" · ".chars()) {
         assert_eq!(buf[(x, 0)].symbol(), ch.to_string());
@@ -44,7 +45,7 @@ fn arabic_prefix_keeps_link_on_the_painted_cells_at_exact_fit_and_overflow() {
     for (width, visible_link) in [(11, "PR #42"), (10, "PR #")] {
         let area = Rect::new(/*x*/ 0, /*y*/ 0, width, /*height*/ 1);
         let mut buf = Buffer::empty(area);
-        FooterContent::HyperlinkLine(line.clone()).render(area, &mut buf);
+        StatusLine::from(line.clone()).render(area, &mut buf, StatusLineFocus::Focused);
         assert_eq!(buf[(4, 0)].symbol(), " ");
         for (x, ch) in (5..width).zip(visible_link.chars()) {
             assert_eq!(buf[(x, 0)].symbol(), osc8_hyperlink(url, &ch.to_string()));
@@ -53,4 +54,28 @@ fn arabic_prefix_keeps_link_on_the_painted_cells_at_exact_fit_and_overflow() {
             assert_eq!(buf[(width - 1, 0)].symbol(), "…");
         }
     }
+}
+
+#[test]
+fn wrapped_status_projects_links_and_hides_them_when_unfocused() {
+    let url = "https://example.com/pr/42";
+    let mut line = HyperlinkLine::from("Project ");
+    line.push_span("PR #42".into(), Some(url));
+    let status = StatusLine::from(line);
+    let area = Rect::new(2, 1, 8, 2);
+    assert_eq!(status.height(area.as_size()), 2);
+
+    let mut focused = Buffer::empty(area);
+    status.render(area, &mut focused, StatusLineFocus::Focused);
+    assert_eq!(focused[(2, 1)].symbol(), "P");
+    for (x, ch) in (2..).zip("PR #42".chars()) {
+        assert_eq!(
+            focused[(x, 2)].symbol(),
+            osc8_hyperlink(url, &ch.to_string())
+        );
+    }
+
+    let mut unfocused = Buffer::empty(area);
+    status.render(area, &mut unfocused, StatusLineFocus::Unfocused);
+    assert_eq!(unfocused[(2, 2)].symbol(), "P");
 }

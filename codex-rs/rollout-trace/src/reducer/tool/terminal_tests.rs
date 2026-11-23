@@ -544,6 +544,7 @@ fn invalid_write_stdin_arguments_remain_failed_tool_calls() -> anyhow::Result<()
         assert!(rollout.terminal_operations.is_empty());
         assert!(rollout.terminal_sessions.is_empty());
         // The failed call still retains its original arguments and error.
+        let mut reader = crate::PayloadReader::new(temp.path());
         for (id, expected) in [
             (
                 call.raw_invocation_payload_id.as_ref().unwrap(),
@@ -555,11 +556,7 @@ fn invalid_write_stdin_arguments_remain_failed_tool_calls() -> anyhow::Result<()
                 json!({"type": "error", "error": "invalid arguments"}),
             ),
         ] {
-            let payload = std::fs::read(temp.path().join(&rollout.raw_payloads[id].path))?;
-            assert_eq!(
-                serde_json::from_slice::<serde_json::Value>(&payload)?,
-                expected
-            );
+            assert_eq!(reader.read_json(&rollout.raw_payloads[id])?, expected);
         }
     }
     Ok(())

@@ -3,12 +3,12 @@
 //! All producers share one writer. Write failures prevent further recording and
 //! suppress the final closing event.
 
+use std::fmt;
 use std::fs::File;
 use std::fs::OpenOptions;
 use std::io::BufWriter;
 use std::io::Write;
 use std::path::Path;
-use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::MutexGuard;
 use std::sync::PoisonError;
@@ -31,20 +31,27 @@ use crate::raw_event::RAW_TRACE_EVENT_SCHEMA_VERSION;
 use crate::raw_event::RawTraceEvent;
 use crate::raw_event::RawTraceEventContext;
 use crate::raw_event::RawTraceEventPayload;
+use crate::shard::ShardWriter;
 
 /// Local trace bundle writer.
 ///
-/// The writer appends raw events and writes payload files. It does not keep a
-/// reduced `RolloutTrace` in memory; replay is owned by the reducer.
-#[derive(Debug)]
+/// The writer appends raw events and writes compressed payload shards. It does
+/// not keep a reduced `RolloutTrace` in memory; replay is owned by the reducer.
 pub struct TraceWriter {
     inner: Mutex<TraceWriterInner>,
 }
 
-#[derive(Debug)]
+impl fmt::Debug for TraceWriter {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("TraceWriter")
+            .finish_non_exhaustive()
+    }
+}
+
 struct TraceWriterInner {
     manifest: TraceBundleManifest,
-    payloads_dir: PathBuf,
+    shards: ShardWriter,
     event_log: BufWriter<File>,
     next_seq: u64,
     next_payload_ordinal: u64,
@@ -79,7 +86,7 @@ impl TraceWriter {
         Ok(Self {
             inner: Mutex::new(TraceWriterInner {
                 manifest,
-                payloads_dir,
+                shards: ShardWriter::new(payloads_dir),
                 event_log: BufWriter::new(event_log),
                 next_seq: 1,
                 next_payload_ordinal: 1,
@@ -88,7 +95,7 @@ impl TraceWriter {
         })
     }
 
-    /// Writes a JSON payload file and returns its reduced-state reference.
+    /// Writes a JSON body to the current shard before returning its reference.
     pub fn write_json_payload(
         &self,
         kind: RawPayloadKind,
@@ -99,17 +106,16 @@ impl TraceWriter {
         let ordinal = inner.next_payload_ordinal;
         inner.next_payload_ordinal += 1;
         let raw_payload_id = format!("raw_payload:{ordinal}");
-        let relative_path = format!("{PAYLOADS_DIR_NAME}/{ordinal}.json");
-        let absolute_path = inner.payloads_dir.join(format!("{ordinal}.json"));
-        // Payload files are created before the event that references them. A
-        // replay interrupted after an event is appended should never point at a
-        // payload file that the writer planned but had not written yet.
-        let result = write_json_file(&absolute_path, value);
-        inner.record_result(result)?;
+        // Flush the whole body before any event containing its reference is published.
+        let result = (|| {
+            let body = serde_json::to_vec(value)?;
+            inner.shards.append(&raw_payload_id, &body)
+        })();
+        let shard = inner.record_result(result)?;
         Ok(RawPayloadRef {
             raw_payload_id,
             kind,
-            path: relative_path,
+            shard,
         })
     }
 
@@ -126,6 +132,10 @@ impl TraceWriter {
     ) -> Result<RawTraceEvent> {
         let mut inner = self.lock_inner();
         inner.check()?;
+        if matches!(payload, RawTraceEventPayload::RecordingCompleted) {
+            let result = inner.shards.finish();
+            inner.record_result(result)?;
+        }
         let event = RawTraceEvent {
             schema_version: RAW_TRACE_EVENT_SCHEMA_VERSION,
             seq: inner.next_seq,
@@ -306,8 +316,8 @@ mod tests {
             Some(inference_response.raw_payload_id),
         );
         assert_eq!(
-            rollout.raw_payloads[&metadata_payload.raw_payload_id].path,
-            "payloads/1.json"
+            rollout.raw_payloads[&metadata_payload.raw_payload_id].shard,
+            1
         );
 
         Ok(())

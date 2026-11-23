@@ -23,7 +23,7 @@ use serde_json::Value;
 pub type RawEventSeq = u64;
 
 /// Current raw event envelope schema version.
-pub(crate) const RAW_TRACE_EVENT_SCHEMA_VERSION: u32 = 2;
+pub(crate) const RAW_TRACE_EVENT_SCHEMA_VERSION: u32 = 3;
 
 /// One append-only raw trace event.
 ///

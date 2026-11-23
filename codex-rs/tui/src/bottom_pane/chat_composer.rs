@@ -385,7 +385,8 @@ use super::skill_popup::SkillPopup;
 use super::slash_commands::ServiceTierCommand;
 use super::slash_commands::SlashCommandItem;
 use super::voice_strip::VoiceStrip;
-use crate::bottom_pane::footer_content::FooterContent;
+use crate::bottom_pane::status_line::StatusLine;
+use crate::bottom_pane::status_line::StatusLineFocus;
 use crate::history_cell::sanitize_user_text;
 use crate::key_hint::KeyBindingListExt;
 use crate::keymap::EditorKeymap;
@@ -921,7 +922,7 @@ impl ChatComposer {
             {
                 self.effort_status_line_transition = Some(EffortStatusLineTransition::new(
                     tier,
-                    previous.into_hyperlink_line(),
+                    previous.to_hyperlink_line(),
                 ));
             }
             if let Some(frame_requester) = &self.frame_requester {
@@ -1900,7 +1901,7 @@ impl ChatComposer {
         self.attachments.local_image_paths()
     }
 
-    pub(crate) fn status_line_content(&self) -> Option<&FooterContent> {
+    pub(crate) fn status_line_content(&self) -> Option<&StatusLine> {
         self.footer.status_line_value.as_ref()
     }
 
@@ -4762,10 +4763,12 @@ impl ChatComposer {
                         && let Some(transition) = &self.effort_status_line_transition
                         && !transition.is_finished()
                     {
-                        let current = combined_status_line.map(FooterContent::into_hyperlink_line);
+                        let current = combined_status_line
+                            .as_ref()
+                            .map(StatusLine::to_hyperlink_line);
                         transition
                             .render_line(current, status_line_width)
-                            .map(FooterContent::HyperlinkLine)
+                            .map(StatusLine::from)
                     } else {
                         combined_status_line
                     };
@@ -4787,7 +4790,7 @@ impl ChatComposer {
                     } else if status_line_active {
                         combined_status_line
                             .as_ref()
-                            .map_or(/*default*/ 0, FooterContent::width)
+                            .map_or(/*default*/ 0, StatusLine::width)
                     } else {
                         footer_line_width(
                             &footer_props,
@@ -4899,6 +4902,7 @@ impl ChatComposer {
                                     ..inset_footer_hint_area(hint_rect)
                                 },
                                 buf,
+                                StatusLineFocus::Focused,
                             );
                         }
                     } else {
