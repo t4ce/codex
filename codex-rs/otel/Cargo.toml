@@ -24,6 +24,8 @@ chrono = { workspace = true }
 codex-utils-paths = { workspace = true }
 codex-utils-text = { workspace = true }
 codex-utils-string = { workspace = true }
+codex-http-headers-helper = { workspace = true }
+codex-utils-process = { workspace = true }
 codex-protocol = { workspace = true }
 eventsource-stream = { workspace = true }
 gethostname = { workspace = true }

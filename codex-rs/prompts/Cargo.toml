@@ -24,6 +24,9 @@ codex-utils-paths = { workspace = true }
 codex-utils-text = { workspace = true }
 tracing = { workspace = true }
 
+[target.'cfg(not(target_os = "trueos"))'.dependencies]
+whoami = { workspace = true }
+
 [dev-dependencies]
 codex-protocol-test-support = { workspace = true }
 pretty_assertions = { workspace = true }

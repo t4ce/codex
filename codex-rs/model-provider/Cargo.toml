@@ -17,6 +17,7 @@ default = []
 bedrock = ["dep:codex-aws-auth"]
 
 [dependencies]
+anyhow = { workspace = true }
 codex-utils-process = { workspace = true }
 chrono = { workspace = true }
 codex-transport = { workspace = true }

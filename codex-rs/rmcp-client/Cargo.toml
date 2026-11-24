@@ -18,6 +18,7 @@ base64 = { workspace = true }
 codex-transport = { workspace = true }
 codex-config = { workspace = true }
 codex-exec-server = { workspace = true }
+codex-http-headers-helper = { workspace = true }
 codex-keyring-store = { workspace = true }
 codex-network-proxy = { workspace = true }
 codex-otel = { workspace = true }

@@ -5,9 +5,11 @@
 //! orchestration and rollout scanning live in `codex-core`.
 
 #[cfg(not(target_os = "trueos"))]
+const MIN_SQLITE_VERSION_NUMBER: i32 = 3_054_000;
+#[cfg(not(target_os = "trueos"))]
 const _: () = assert!(
-    libsqlite3_sys::SQLITE_VERSION_NUMBER >= 3_051_003,
-    "bundled SQLite must include the WAL-reset corruption fix",
+    libsqlite3_sys::SQLITE_VERSION_NUMBER >= MIN_SQLITE_VERSION_NUMBER,
+    "bundled SQLite must include the WAL-reset and WAL page-size fixes",
 );
 
 mod audit;

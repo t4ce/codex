@@ -42,7 +42,10 @@ pub(crate) struct StatusLine(StatusContent);
 #[derive(Clone, Debug, PartialEq)]
 enum StatusContent {
     Native(CachedLayout<Box<HyperlinkLine>, Option<Vec<HyperlinkLine>>>),
-    Extension(CachedLayout<Arc<PreparedUiTree>, u16>),
+    Extension {
+        layout: CachedLayout<Arc<PreparedUiTree>, u16>,
+        animate_effort: bool,
+    },
 }
 
 #[derive(Debug)]
@@ -92,9 +95,7 @@ impl<C: PartialEq, L> PartialEq for CachedLayout<C, L> {
 
 impl From<UiTree> for StatusLine {
     fn from(tree: UiTree) -> Self {
-        Self(StatusContent::Extension(CachedLayout::new(Arc::new(
-            tree.prepare(),
-        ))))
+        Self::from_extension(tree, /*animate_effort*/ false)
     }
 }
 
@@ -158,16 +159,23 @@ impl StatusLine {
         let mut props = RowProps::default();
         props.gap = 1;
         let tree = UiNode::Row { props, children };
-        Some(UiTree(Some(tree)).into())
+        Some(Self::from_extension(
+            UiTree(Some(tree)),
+            /*animate_effort*/ true,
+        ))
     }
 
-    /// Natural width used to reserve space next to the composer's right-hand indicator.
-    pub(crate) fn width(&self) -> u16 {
+    fn from_extension(tree: UiTree, animate_effort: bool) -> Self {
+        Self(StatusContent::Extension {
+            layout: CachedLayout::new(Arc::new(tree.prepare())),
+            animate_effort,
+        })
+    }
+
+    pub(crate) fn supports_effort_transition(&self) -> bool {
         match &self.0 {
-            StatusContent::Native(native) => {
-                u16::try_from(native.content.width()).unwrap_or(u16::MAX)
-            }
-            StatusContent::Extension(extension) => extension.content.measure_natural().width,
+            StatusContent::Native(_) => true,
+            StatusContent::Extension { animate_effort, .. } => *animate_effort,
         }
     }
 
@@ -175,8 +183,8 @@ impl StatusLine {
     pub(crate) fn to_hyperlink_line(&self) -> HyperlinkLine {
         match &self.0 {
             StatusContent::Native(native) => native.content.as_ref().clone(),
-            StatusContent::Extension(extension) => {
-                with_syntax_theme(|theme| extension.content.render_line(u16::MAX, theme))
+            StatusContent::Extension { layout, .. } => {
+                with_syntax_theme(|theme| layout.content.render_line(u16::MAX, theme))
             }
         }
     }
@@ -184,12 +192,12 @@ impl StatusLine {
     pub(crate) fn as_native(&self) -> Option<&HyperlinkLine> {
         match &self.0 {
             StatusContent::Native(native) => Some(&native.content),
-            StatusContent::Extension(_) => None,
+            StatusContent::Extension { .. } => None,
         }
     }
 
     /// Measure within the space available for content after the caller applies padding.
-    fn height(&self, bounds: Size) -> u16 {
+    pub(crate) fn height(&self, bounds: Size) -> u16 {
         if bounds.width == 0 || bounds.height == 0 {
             return 0;
         }
@@ -198,8 +206,8 @@ impl StatusLine {
                 || u16::from(native.content.width() > 0),
                 |rows| rows.len().max(1).min(usize::from(bounds.height)) as u16,
             ),
-            StatusContent::Extension(extension) => {
-                *extension.get(bounds, |tree| tree.measure(bounds).height)
+            StatusContent::Extension { layout, .. } => {
+                *layout.get(bounds, |tree| tree.measure(bounds).height)
             }
         }
     }
@@ -227,10 +235,10 @@ impl StatusLine {
                     );
                 }
             }
-            StatusContent::Extension(extension) => {
+            StatusContent::Extension { layout, .. } => {
                 let plain_style =
                     (focus == StatusLineFocus::Unfocused).then(|| Style::reset().dim());
-                with_syntax_theme(|theme| extension.content.render(area, theme, buf, plain_style));
+                with_syntax_theme(|theme| layout.content.render(area, theme, buf, plain_style));
             }
         }
     }

@@ -3,6 +3,18 @@
 #[cfg(not(target_os = "trueos"))]
 pub use webbrowser::open as open_browser;
 
+/// Whether an HTTP browser is available to the standard browser handoff.
+pub fn browser_is_available() -> bool {
+    #[cfg(not(target_os = "trueos"))]
+    {
+        webbrowser::Browser::is_available()
+    }
+    #[cfg(target_os = "trueos")]
+    {
+        true
+    }
+}
+
 /// Open a page in an independent Hull shell, leaving the caller's terminal intact.
 #[cfg(target_os = "trueos")]
 pub fn open_browser(target: &str) -> std::io::Result<()> {

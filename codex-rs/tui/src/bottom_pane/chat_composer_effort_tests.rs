@@ -40,10 +40,85 @@ fn effort_composer_baseline_repeat_and_lowering_do_not_replay() {
 }
 
 #[test]
+fn extension_content_skips_the_effort_transition_in_both_directions() {
+    let (mut composer, _rx) = new_test_composer();
+    composer.set_status_line_enabled(/*enabled*/ true);
+    composer.set_status_line(Some("native".into()));
+    composer.set_active_reasoning_effort_baseline(Some(&ReasoningEffort::High));
+    composer.set_active_reasoning_effort(
+        Some(&ReasoningEffort::Max),
+        /*animations_enabled*/ true,
+    );
+    assert!(composer.effort_status_line_transition.is_some());
+
+    let tree: crate::ui_tree::UiTree = r#""extension""#.parse().unwrap();
+    composer.set_status_line(Some(tree.into()));
+    assert!(composer.effort_status_line_transition.is_none());
+
+    composer.set_active_reasoning_effort(
+        Some(&ReasoningEffort::Ultra),
+        /*animations_enabled*/ true,
+    );
+    composer.set_status_line(Some("native".into()));
+    assert!(composer.effort_status_line_transition.is_none());
+}
+
+#[test]
+fn configured_extension_status_line_animates_with_links() {
+    use crate::bottom_pane::StatusLineItem;
+    use crate::terminal_hyperlinks::strip_osc8;
+
+    let (mut composer, _rx) = new_test_composer();
+    let url = "https://example.com/pr/42";
+    let status_line = |effort: &str| {
+        StatusLine::from_segments(
+            [
+                (
+                    StatusLineItem::ModelWithReasoning,
+                    format!("gpt-5.4 {effort}"),
+                ),
+                (StatusLineItem::PullRequestNumber, "PR #42".to_string()),
+            ],
+            /*use_theme_colors*/ false,
+            /*thread_id*/ None,
+            Some(url),
+            /*use_extensions*/ true,
+        )
+    };
+    composer.set_status_line_enabled(/*enabled*/ true);
+    composer.set_status_line(status_line("high"));
+    composer.set_active_reasoning_effort_baseline(Some(&ReasoningEffort::High));
+    composer.set_active_reasoning_effort(
+        Some(&ReasoningEffort::Ultra),
+        /*animations_enabled*/ true,
+    );
+    composer.set_status_line(status_line("ultra"));
+    assert!(composer.effort_status_line_transition.is_some());
+
+    let width = 40;
+    let area = Rect::new(0, 0, width, composer.desired_height(width));
+    let mut buffer = Buffer::empty(area);
+    composer.render(area, &mut buffer);
+    let linked_text: String = buffer
+        .content
+        .iter()
+        .filter(|cell| cell.symbol().contains(url))
+        .map(|cell| strip_osc8(cell.symbol()))
+        .collect();
+    assert_eq!(linked_text, "PR #42");
+    let rendered: String = buffer
+        .content
+        .iter()
+        .map(|cell| strip_osc8(cell.symbol()))
+        .collect();
+    assert!(rendered.contains("gpt-5.4 high"));
+}
+
+#[test]
 fn effort_transition_does_not_queue_a_missing_outgoing_status_line() {
     let (mut composer, _rx) = new_test_composer();
     composer.set_status_line_enabled(/*enabled*/ true);
-    composer.set_status_line(Some(Line::from("gpt-5.4 high · main").into()));
+    composer.set_status_line(/*status_line*/ None);
     composer.set_task_running(/*running*/ true);
     composer.set_text_content("queued draft".to_string(), Vec::new(), Vec::new());
     composer.set_active_reasoning_effort(
@@ -147,13 +222,17 @@ fn effort_transition_keeps_the_full_footer_row() {
     );
     let mut buf = Buffer::empty(area);
     composer.render(area, &mut buf);
-    let footer = (0..area.width)
-        .map(|column| buf[(column, area.bottom() - 1)].symbol())
-        .collect::<String>();
-
-    assert!(footer.contains("gpt-5.4 high · feature-branch"));
-    assert!(!footer.contains("Plan mode"));
-    insta::assert_snapshot!("effort_transition_keeps_the_full_footer_row", footer);
+    let rows = [area.bottom() - 2, area.bottom() - 1].map(|y| {
+        (0..area.width)
+            .map(|column| buf[(column, y)].symbol())
+            .collect::<String>()
+            .trim_end()
+            .to_owned()
+    });
+    insta::assert_snapshot!(
+        "effort_transition_keeps_the_full_footer_row",
+        rows.join("\n")
+    );
 }
 
 #[test]

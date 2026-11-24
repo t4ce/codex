@@ -624,6 +624,7 @@ fn exported_logs(
         tls: None,
     };
     let otel = OtelProvider::try_new(&OtelSettings {
+        headers_helper: None,
         http_client_factory: codex_transport::http::HttpClientFactory::new(
             codex_transport::http::OutboundProxyPolicy::ReqwestDefault,
         ),

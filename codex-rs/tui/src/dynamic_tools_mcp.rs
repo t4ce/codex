@@ -2,6 +2,7 @@
 
 use crate::app_event_sender::AppEventSender;
 use crate::dynamic_tools;
+use crate::legacy_core::config::Config;
 use axum::Router;
 use axum::body::Body;
 use axum::extract::State;
@@ -59,16 +60,22 @@ pub(crate) enum ThreadToolTransport {
 }
 
 impl ThreadToolTransport {
-    pub(crate) fn validate_config(
+    /// Never shadow an existing server when adding the client-owned task tools.
+    pub(crate) async fn check_namespace(
         &self,
-        config: &crate::legacy_core::config::Config,
+        handle: &AppServerRequestHandle,
+        config: &Config,
     ) -> std::io::Result<()> {
         if let Self::Mcp(server) = self
-            && config.mcp_servers.get().contains_key(server.namespace)
+            && (config.mcp_servers.get().contains_key(server.namespace)
+                || crate::config_update::read_mcp_servers(handle, config.cwd.display().to_string())
+                    .await
+                    .map_err(std::io::Error::other)?
+                    .contains_key(server.namespace))
         {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::AlreadyExists,
-                "A configured MCP server owns the TUI tools namespace; keep the current task and rename that server before changing projects",
+                "a configured MCP server already owns the TUI tools namespace",
             ));
         }
         Ok(())

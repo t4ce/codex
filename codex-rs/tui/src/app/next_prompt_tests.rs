@@ -1,4 +1,5 @@
 use super::*;
+use codex_app_server_protocol::ThreadSource;
 
 fn user(id: &str, text: &str) -> ThreadItem {
     ThreadItem::untimed(ThreadItemPayload::UserMessage {

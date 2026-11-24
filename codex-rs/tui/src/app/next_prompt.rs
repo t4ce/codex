@@ -8,13 +8,13 @@ use super::thread_events::ThreadBufferedEvent;
 use crate::app_event::AppEvent;
 use crate::app_server_session::AppServerSession;
 use crate::temporary_structured_request::TemporaryStructuredThreadOptions;
+use crate::temporary_structured_request::TemporaryThreadKind;
 use crate::temporary_structured_request::run_temporary_structured_turn;
 use crate::temporary_structured_request::start_temporary_thread;
 use crate::temporary_structured_request::unsubscribe_temporary_thread;
 use codex_app_server_protocol::ServerNotification;
 use codex_app_server_protocol::ThreadItem;
 use codex_app_server_protocol::ThreadItemPayload;
-use codex_app_server_protocol::ThreadSource;
 use codex_app_server_protocol::UserInput;
 use codex_protocol::ThreadId;
 use codex_protocol::models::MessagePhase;
@@ -108,7 +108,7 @@ impl App {
         let effort = (model == FAST_MODEL).then_some(ReasoningEffort::Low);
         let config = self.chat_widget.config_ref();
         let options = TemporaryStructuredThreadOptions {
-            thread_source: ThreadSource::Feature("next_prompt_suggestion".to_string()),
+            kind: TemporaryThreadKind::NextPrompt,
             model,
             model_provider: config.model_provider_id.clone(),
             cwd: config.cwd.display().to_string(),
@@ -116,7 +116,6 @@ impl App {
                 .permissions
                 .active_permission_profile()
                 .map(|profile| profile.id),
-            mcp_server_names: config.mcp_servers.get().keys().cloned().collect(),
         };
         let request_handle = app_server.request_handle();
         let event_sender = self.app_event_tx.clone();
@@ -174,8 +173,10 @@ impl App {
             return;
         };
         let (sender, receiver) = mpsc::unbounded_channel();
-        self.temporary_structured_requests
-            .insert(temporary_thread_id, sender);
+        self.temporary_structured_requests.insert(
+            temporary_thread_id,
+            (TemporaryThreadKind::NextPrompt, sender),
+        );
         let request_handle = app_server.request_handle();
         let event_sender = self.app_event_tx.clone();
         tokio::spawn(async move {
@@ -187,10 +188,12 @@ impl App {
             });
             let result = run_temporary_structured_turn(
                 request_handle,
-                temporary_thread_id_text,
-                prompt,
-                schema,
-                effort,
+                TemporaryThreadKind::NextPrompt.turn_params(
+                    temporary_thread_id_text,
+                    prompt,
+                    schema,
+                    effort,
+                ),
                 receiver,
                 cancellation.clone(),
             )

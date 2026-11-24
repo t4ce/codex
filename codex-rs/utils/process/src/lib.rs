@@ -6,6 +6,7 @@ use std::ffi::OsStr;
 use std::process::Command;
 
 mod browser;
+pub use browser::browser_is_available;
 pub use browser::open_browser;
 
 /// Construct a background command, suppressing console allocation on Windows.

@@ -13,6 +13,7 @@ bytes = { workspace = true }
 chrono = { workspace = true }
 codex-network-foundation = { workspace = true }
 codex-protocol = { workspace = true }
+codex-utils-string = { workspace = true }
 eventsource-stream = { workspace = true }
 futures = { workspace = true }
 http = { workspace = true }

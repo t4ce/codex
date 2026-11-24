@@ -3,6 +3,7 @@ use crate::config::OtelExporter;
 use crate::config::OtelHttpProtocol;
 use crate::config::OtelSettings;
 use crate::config::StatsigMetricsSettings;
+use crate::headers_helper::HeadersHelper;
 use crate::metrics::MetricsClient;
 use crate::metrics::MetricsConfig;
 use crate::targets::is_log_export_target;
@@ -58,6 +59,7 @@ use std::collections::HashMap;
 use std::error::Error;
 use std::io;
 use std::mem::ManuallyDrop;
+use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
@@ -80,6 +82,7 @@ pub struct OtelProvider {
     pub tracer_provider: Option<SdkTracerProvider>,
     pub tracer: Option<Tracer>,
     pub metrics: Option<MetricsClient>,
+    headers_helper: Option<Arc<HeadersHelper>>,
     shutdown_started: AtomicBool,
     shutdown_worker: Option<mpsc::SyncSender<ShutdownWorker>>,
 }
@@ -122,6 +125,9 @@ impl OtelProvider {
         }
         if let Some(logger) = &self.logger {
             let _ = logger.shutdown();
+        }
+        if let Some(helper) = &self.headers_helper {
+            helper.shutdown();
         }
     }
 
@@ -234,6 +240,36 @@ impl OtelProvider {
         }
         crate::trace_context::validate_tracestate_entries(&settings.tracestate)?;
 
+        let (helper_for_logs, helper_for_traces, helper_for_metrics) = settings
+            .headers_helper
+            .as_ref()
+            .map(|helper| {
+                (
+                    log_enabled
+                        && helper.apply_to_logs
+                        && matches!(settings.exporter, OtelExporter::OtlpHttp { .. }),
+                    trace_enabled
+                        && helper.apply_to_traces
+                        && matches!(settings.trace_exporter, OtelExporter::OtlpHttp { .. }),
+                    cfg!(feature = "external-reporting")
+                        && helper.apply_to_metrics
+                        && matches!(settings.metrics_exporter, OtelExporter::OtlpHttp { .. }),
+                )
+            })
+            .unwrap_or_default();
+        let headers_helper = settings
+            .headers_helper
+            .as_ref()
+            .filter(|_| helper_for_logs || helper_for_traces || helper_for_metrics)
+            .map(|config| {
+                HeadersHelper::start(
+                    config,
+                    &settings.codex_home,
+                    settings.http_client_factory.network_policy().clone(),
+                )
+            })
+            .transpose()?;
+
         let metrics = if matches!(metric_exporter, OtelExporter::None) {
             None
         } else {
@@ -244,6 +280,9 @@ impl OtelProvider {
                 settings.metrics_exporter.clone(),
             )
             .with_http_client_factory(settings.http_client_factory.clone());
+            if helper_for_metrics {
+                config.headers_helper = headers_helper.clone();
+            }
             if settings.runtime_metrics {
                 config = config.with_runtime_reader();
             }
@@ -258,6 +297,7 @@ impl OtelProvider {
                     &log_resource,
                     &settings.exporter,
                     &settings.http_client_factory,
+                    headers_helper.clone().filter(|_| helper_for_logs),
                 )
             })
             .transpose()?;
@@ -269,6 +309,7 @@ impl OtelProvider {
                     &settings.trace_exporter,
                     settings.span_attributes.clone(),
                     &settings.http_client_factory,
+                    headers_helper.clone().filter(|_| helper_for_traces),
                 )
             })
             .transpose()?;
@@ -282,6 +323,7 @@ impl OtelProvider {
             tracer_provider,
             tracer,
             metrics,
+            headers_helper,
             shutdown_started: AtomicBool::default(),
             shutdown_worker: None,
         };
@@ -472,7 +514,10 @@ fn build_logger(
     resource: &Resource,
     exporter: &OtelExporter,
     factory: &codex_transport::http::HttpClientFactory,
+    headers_helper: Option<Arc<HeadersHelper>>,
 ) -> Result<SdkLoggerProvider, Box<dyn Error>> {
+    let headers_helper =
+        headers_helper.filter(|_| matches!(exporter, OtelExporter::OtlpHttp { .. }));
     let mut builder = SdkLoggerProvider::builder().with_resource(resource.clone());
 
     match crate::config::resolve_exporter(exporter) {
@@ -527,11 +572,12 @@ fn build_logger(
                 .with_protocol(protocol)
                 .with_headers(headers);
 
-            if factory.network_policy().is_managed() {
+            if headers_helper.is_some() || factory.network_policy().is_managed() {
                 let client = crate::otlp::build_async_http_client(
                     factory,
                     tls.as_ref(),
                     OTEL_EXPORTER_OTLP_LOGS_TIMEOUT,
+                    headers_helper,
                 )?;
                 exporter_builder = exporter_builder.with_http_client(client);
             } else {
@@ -559,7 +605,10 @@ fn build_tracer_provider(
     exporter: &OtelExporter,
     span_attributes: HashMap<String, String>,
     factory: &codex_transport::http::HttpClientFactory,
+    headers_helper: Option<Arc<HeadersHelper>>,
 ) -> Result<SdkTracerProvider, Box<dyn Error>> {
+    let headers_helper =
+        headers_helper.filter(|_| matches!(exporter, OtelExporter::OtlpHttp { .. }));
     let span_exporter = match crate::config::resolve_exporter(exporter) {
         OtelExporter::None => return Ok(tracer_provider_builder(resource, span_attributes).build()),
         OtelExporter::Statsig => unreachable!("statsig exporter should be resolved"),
@@ -612,6 +661,7 @@ fn build_tracer_provider(
                     factory,
                     tls.as_ref(),
                     OTEL_EXPORTER_OTLP_TRACES_TIMEOUT,
+                    headers_helper,
                 )?;
                 exporter_builder = exporter_builder.with_http_client(client);
 
@@ -640,11 +690,12 @@ fn build_tracer_provider(
                 .with_protocol(protocol)
                 .with_headers(headers);
 
-            if factory.network_policy().is_managed() {
+            if headers_helper.is_some() || factory.network_policy().is_managed() {
                 let client = crate::otlp::build_async_http_client(
                     factory,
                     tls.as_ref(),
                     OTEL_EXPORTER_OTLP_TRACES_TIMEOUT,
+                    headers_helper,
                 )?;
                 exporter_builder = exporter_builder.with_http_client(client);
             } else {
@@ -890,6 +941,7 @@ mod tests {
 
     fn test_otel_settings() -> OtelSettings {
         OtelSettings {
+            headers_helper: None,
             http_client_factory: HttpClientFactory::new(OutboundProxyPolicy::ReqwestDefault),
             environment: "test".to_string(),
             service_name: "codex-test".to_string(),
@@ -910,6 +962,7 @@ fn build_logger(
     resource: &Resource,
     _exporter: &OtelExporter,
     _factory: &codex_transport::http::HttpClientFactory,
+    _headers_helper: Option<Arc<HeadersHelper>>,
 ) -> Result<SdkLoggerProvider, Box<dyn Error>> {
     Ok(SdkLoggerProvider::builder()
         .with_resource(resource.clone())
@@ -922,6 +975,7 @@ fn build_tracer_provider(
     _exporter: &OtelExporter,
     attributes: HashMap<String, String>,
     _factory: &codex_transport::http::HttpClientFactory,
+    _headers_helper: Option<Arc<HeadersHelper>>,
 ) -> Result<SdkTracerProvider, Box<dyn Error>> {
     Ok(tracer_provider_builder(resource, attributes).build())
 }

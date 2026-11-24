@@ -79,6 +79,7 @@ pub fn replay_bundle(bundle_dir: impl AsRef<Path>) -> Result<RolloutTrace> {
         pending_code_cell_lifecycle_events: BTreeMap::new(),
         pending_agent_interaction_edges: Vec::new(),
         first_acceptances: BTreeMap::new(),
+        receipt_only_items: BTreeMap::new(),
     };
 
     let event_log_path = bundle_dir.join(RAW_EVENT_LOG_FILE_NAME);
@@ -204,6 +205,8 @@ struct TraceReducer {
     payload_reader: PayloadReader,
     /// First (wall time, sequence) by receiving thread and Responses item ID.
     first_acceptances: BTreeMap<String, BTreeMap<String, (i64, crate::RawEventSeq)>>,
+    /// Delivered items awaiting their first model-visible sighting, keyed by thread and wire ID.
+    receipt_only_items: BTreeMap<(String, String), String>,
     next_conversation_item_ordinal: u64,
     next_terminal_operation_ordinal: u64,
     /// Latest session for each thread-local runtime handle; each exec replaces it.
@@ -324,11 +327,23 @@ impl TraceReducer {
                     status,
                 )?;
             }
-            RawTraceEventPayload::HistoryItemAccepted { item_id } => {
+            RawTraceEventPayload::HistoryItemAccepted {
+                item_id,
+                agent_message_payload,
+            } => {
                 let thread_id = event
                     .thread_id
                     .context("history acceptance has no thread")?;
                 self.thread_mut(&thread_id)?;
+                if let Some(payload) = agent_message_payload {
+                    self.record_agent_receipt(
+                        &thread_id,
+                        event.codex_turn_id,
+                        event.wall_time_unix_ms,
+                        &item_id,
+                        &payload,
+                    )?;
+                }
                 self.first_acceptances
                     .entry(thread_id)
                     .or_default()
@@ -447,12 +462,9 @@ impl TraceReducer {
                 model_visible_call_id,
                 source_js,
             } => {
-                let thread_id = self.code_cell_event_thread_id(
-                    event.thread_id,
-                    event.codex_turn_id.as_deref(),
-                    &runtime_cell_id,
-                    "code cell start",
-                )?;
+                let thread_id = event.thread_id.with_context(|| {
+                    format!("code cell start {runtime_cell_id} did not include a thread id")
+                })?;
                 let reduced_code_cell_id =
                     Self::reduced_code_cell_id_for_model_visible_call(&model_visible_call_id);
                 self.record_runtime_code_cell_id(
@@ -478,12 +490,11 @@ impl TraceReducer {
                 status,
                 response_payload,
             } => {
-                let thread_id = self.code_cell_event_thread_id(
-                    event.thread_id,
-                    event.codex_turn_id.as_deref(),
-                    &runtime_cell_id,
-                    "code cell initial response",
-                )?;
+                let thread_id = event.thread_id.with_context(|| {
+                    format!(
+                        "code cell initial response {runtime_cell_id} did not include a thread id"
+                    )
+                })?;
                 let code_cell_id = self.code_cell_id_for_runtime_cell_id(
                     &thread_id,
                     &runtime_cell_id,
@@ -503,12 +514,9 @@ impl TraceReducer {
                 status,
                 response_payload,
             } => {
-                let thread_id = self.code_cell_event_thread_id(
-                    event.thread_id,
-                    event.codex_turn_id.as_deref(),
-                    &runtime_cell_id,
-                    "code cell end",
-                )?;
+                let thread_id = event.thread_id.with_context(|| {
+                    format!("code cell end {runtime_cell_id} did not include a thread id")
+                })?;
                 let code_cell_id = self.code_cell_id_for_runtime_cell_id(
                     &thread_id,
                     &runtime_cell_id,

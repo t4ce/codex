@@ -1,5 +1,5 @@
 {
   "repository": "https://github.com/openai-oss-forks/tokio-tungstenite",
-  "revision": "02cb49fa827411e9279e3688d19ab9e82661b0e8",
+  "revision": "7447c427513cfe685f236e1ac0513c4ea3dd9c0b",
   "note": "Exact upstream fork source; only Cargo local dependency wiring differs."
 }

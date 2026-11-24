@@ -95,13 +95,12 @@ impl SandboxedFileSystem {
             return crate::regular_file::open(path.to_abs_path()?.as_path(), mode).await;
         }
         #[cfg(not(target_os = "trueos"))]
-        let command = self
-            .sandbox_runner
-            .sandbox_command(sandbox)
-            .map_err(map_sandbox_error)?;
-        #[cfg(not(target_os = "trueos"))]
         {
-            crate::run_integrity_checks(&command).await;
+            let command = self
+                .sandbox_runner
+                .prepare_command(sandbox)
+                .await
+                .map_err(map_sandbox_error)?;
             crate::sandboxed_file_open::open(command, path.clone(), mode)
                 .await
                 .map_err(map_sandbox_error)
