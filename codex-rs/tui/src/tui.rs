@@ -1414,7 +1414,7 @@ impl Tui {
                 && terminal.tmux_kitty_image_base.is_none();
             if retained_images.iter().any(|placement| {
                 !preserves_direct_kitty
-                    || placement.image.protocol != crate::pets::ImageProtocol::Kitty
+                    || placement.image.protocol != crate::terminal_image::ImageProtocol::Kitty
                     || placement.area.intersection(viewport) != placement.area
             }) {
                 // iTerm2's file-backed images and Sixel pixels can scroll with history.
