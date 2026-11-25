@@ -137,9 +137,10 @@ async fn trueos_tts_queues_opening_from_live_deltas_and_queues_the_rest_once() {
     chat.handle_server_notification(completed_turn.clone(), /*replay_kind*/ None);
     assert_eq!(
         queue.try_recv().unwrap(),
-        crate::trueos_tts::QueuedSpeech::TurnDone {
+        crate::trueos_tts::QueuedSpeech::TurnEnd {
             thread: thread.to_string(),
             turn: "turn-1".into(),
+            completed: true,
         }
     );
     chat.handle_server_notification(completed_turn, /*replay_kind*/ None);
@@ -192,7 +193,7 @@ async fn trueos_tts_completion_cues_exclude_replay_delegation_code_and_missing_r
 }
 
 #[tokio::test]
-async fn trueos_tts_failed_and_interrupted_turns_do_not_queue_done() {
+async fn trueos_tts_failed_and_interrupted_turns_queue_a_silent_end() {
     for status in [
         AppServerTurnStatus::Failed,
         AppServerTurnStatus::Interrupted,
@@ -216,6 +217,14 @@ async fn trueos_tts_failed_and_interrupted_turns_do_not_queue_done() {
                 turn: app_server_turn("turn-1", status, None, None),
             }),
             /*replay_kind*/ None,
+        );
+        assert_eq!(
+            queue.try_recv().unwrap(),
+            crate::trueos_tts::QueuedSpeech::TurnEnd {
+                thread: thread.to_string(),
+                turn: "turn-1".into(),
+                completed: false,
+            }
         );
         assert!(queue.try_recv().is_err());
     }

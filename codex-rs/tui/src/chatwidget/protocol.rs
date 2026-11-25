@@ -529,6 +529,16 @@ impl ChatWidget {
         let mut recourse = self.safety_recourse.take_if(|_| live_turn);
         let was_replaying_turn_completion = self.thread_usage.replaying_turn_completion;
         self.thread_usage.replaying_turn_completion = replay_kind.is_some();
+        #[cfg(any(target_os = "trueos", test))]
+        if replay_kind.is_none()
+            && matches!(
+                notification.turn.status,
+                TurnStatus::Interrupted | TurnStatus::Failed
+            )
+        {
+            self.local_speech
+                .finish_turn(&notification.thread_id, &notification.turn.id, false);
+        }
         match notification.turn.status {
             TurnStatus::Completed => {
                 let last_agent_message = final_agent_message(
@@ -557,12 +567,13 @@ impl ChatWidget {
                     self.speak_completed_realtime_delegation(&notification.turn.id, item);
                 }
                 #[cfg(any(target_os = "trueos", test))]
-                if replay_kind.is_none()
-                    && self.should_speak_locally(&notification.turn.id)
-                    && let Some(thread) = self.thread_id()
-                {
-                    self.local_speech
-                        .finish_turn(&thread.to_string(), &notification.turn.id);
+                if replay_kind.is_none() {
+                    let completed = self.should_speak_locally(&notification.turn.id);
+                    self.local_speech.finish_turn(
+                        &notification.thread_id,
+                        &notification.turn.id,
+                        completed,
+                    );
                 }
                 if replay_kind.is_none() {
                     question_drafts = self.take_question_drafts();

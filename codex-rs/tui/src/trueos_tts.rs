@@ -51,16 +51,17 @@ pub(crate) enum QueuedSpeech {
         phase: SpeechPhase,
         text: String,
     },
-    TurnDone {
+    TurnEnd {
         thread: String,
         turn: String,
+        completed: bool,
     },
 }
 impl QueuedSpeech {
     pub(crate) fn text(&self) -> Option<&str> {
         match self {
             Self::Speech { text, .. } => Some(text),
-            Self::TurnDone { .. } => None,
+            Self::TurnEnd { .. } => None,
         }
     }
 }
@@ -88,6 +89,7 @@ struct DeliveredTurn {
     talk: IntroState,
     talk_succeeded: bool,
     turn_cues: bool,
+    spirit_turn: Option<u64>,
     done: bool,
 }
 impl CueLedger {
@@ -104,6 +106,7 @@ impl CueLedger {
                     talk: IntroState::default(),
                     talk_succeeded: false,
                     turn_cues: false,
+                    spirit_turn: None,
                     done: false,
                 });
                 self.turns.len() - 1
@@ -118,6 +121,7 @@ impl CueLedger {
         phase: SpeechPhase,
         text: &str,
         turn_cues: bool,
+        spirit_talk: bool,
     ) -> serde_json::Value {
         let entry = self.entry(key);
         let (state, cue) = match phase {
@@ -125,6 +129,13 @@ impl CueLedger {
             SpeechPhase::Talk => (&mut entry.talk, "starttalk"),
         };
         let mut body = serde_json::json!({ "text": text });
+        if spirit_talk {
+            // A v4 UUID's variant bits make its low half nonzero.
+            let turn = entry
+                .spirit_turn
+                .get_or_insert_with(|| uuid::Uuid::new_v4().as_u64_pair().1);
+            body["spirit_turn"] = (*turn).into();
+        }
         if matches!(state, IntroState::Available) {
             if turn_cues {
                 body["intro"] = cue.into();
@@ -175,15 +186,23 @@ impl CueLedger {
         self.entry(key).talk_succeeded = false;
     }
 
-    fn take_done(&mut self, key: &TurnKey) -> bool {
-        let Some(entry) = self.turns.iter_mut().find(|entry| &entry.key == key) else {
-            return false;
-        };
+    fn take_end(&mut self, key: &TurnKey, completed: bool) -> Option<serde_json::Value> {
+        let entry = self.turns.iter_mut().find(|entry| &entry.key == key)?;
         if entry.done {
-            return false;
+            return None;
         }
         entry.done = true;
-        entry.talk_succeeded && entry.turn_cues
+        let cue = if completed && entry.talk_succeeded && entry.turn_cues {
+            "done"
+        } else {
+            entry.spirit_turn?;
+            if completed { "end" } else { "abort" }
+        };
+        let mut body = serde_json::json!({ "cue": cue });
+        if let Some(turn) = entry.spirit_turn {
+            body["spirit_turn"] = turn.into();
+        }
+        Some(body)
     }
 }
 
@@ -433,20 +452,26 @@ impl ReadAloud {
         }
     }
 
-    pub(crate) fn finish_turn(&mut self, thread: &str, turn: &str) {
+    pub(crate) fn finish_turn(&mut self, thread: &str, turn: &str, completed: bool) {
         let key = TurnKey::new(thread, turn);
         if let Some(entry) = self.queued_turns.iter_mut().find(|entry| entry.key == key)
             && !entry.done
         {
             entry.done = true;
-            let _ = self.queue.send(QueuedSpeech::TurnDone {
+            let _ = self.queue.send(QueuedSpeech::TurnEnd {
                 thread: thread.to_owned(),
                 turn: turn.to_owned(),
+                completed,
             });
         }
     }
 
     fn enqueue(&mut self, thread: &str, turn: &str, phase: SpeechPhase, text: String) {
+        let key = TurnKey::new(thread, turn);
+        let tracked_turn = self.queued_turns.iter().find(|entry| entry.key == key);
+        if tracked_turn.is_some_and(|entry| entry.done) {
+            return;
+        }
         let text_bytes = text.len();
         let queued_bytes = self.pending_bytes.fetch_add(text_bytes, Ordering::Relaxed) + text_bytes;
         if self
@@ -462,9 +487,7 @@ impl ReadAloud {
             self.pending_bytes.fetch_sub(text_bytes, Ordering::Relaxed);
             tracing::warn!(service = "ptts", "speech queue unavailable");
         } else {
-            let key = TurnKey::new(thread, turn);
-            if phase == SpeechPhase::Talk && !self.queued_turns.iter().any(|entry| entry.key == key)
-            {
+            if tracked_turn.is_none() {
                 if self.queued_turns.len() == REMEMBERED_TURNS {
                     self.queued_turns.pop_front();
                 }
@@ -498,6 +521,8 @@ struct Health {
     tts: bool,
     #[serde(default)]
     turn_cues: bool,
+    #[serde(default)]
+    spirit_talk: bool,
 }
 
 #[derive(Deserialize)]
@@ -582,21 +607,25 @@ async fn worker(mut rx: mpsc::UnboundedReceiver<QueuedSpeech>, pending_bytes: Ar
                 phase,
                 text,
             } => (thread, turn, phase, text),
-            QueuedSpeech::TurnDone { thread, turn } => {
-                if cues.take_done(&TurnKey::new(&thread, &turn)) {
+            QueuedSpeech::TurnEnd {
+                thread,
+                turn,
+                completed,
+            } => {
+                if let Some(body) = cues.take_end(&TurnKey::new(&thread, &turn), completed) {
                     match client
                         .post(format!("{SERVICE_ENDPOINT}/cue"))
-                        .json(&serde_json::json!({"cue":"done"}))
+                        .json(&body)
                         .send()
                         .await
                     {
                         Ok(response) if response.status().is_success() => {}
                         Ok(response) => tracing::warn!(
                             service = "ptts",
-                            "completion cue rejected: {}",
+                            "turn audio end rejected: {}",
                             response.status()
                         ),
-                        Err(e) => tracing::warn!(service = "ptts", "completion cue request: {e}"),
+                        Err(e) => tracing::warn!(service = "ptts", "turn audio end request: {e}"),
                     }
                 }
                 continue;
@@ -613,7 +642,13 @@ async fn worker(mut rx: mpsc::UnboundedReceiver<QueuedSpeech>, pending_bytes: Ar
                 continue;
             }
         };
-        let body = cues.speech_body(key.clone(), phase, &text, health.turn_cues);
+        let body = cues.speech_body(
+            key.clone(),
+            phase,
+            &text,
+            health.turn_cues,
+            health.spirit_talk,
+        );
         // Submit FIFO entries once; never retry a possibly accepted POST.
         match client
             .post(format!("{SERVICE_ENDPOINT}/speech"))
@@ -653,20 +688,26 @@ mod tests {
         let mut cues = CueLedger::default();
         let key = TurnKey::new("thread", "turn");
         assert_eq!(
-            cues.speech_body(key.clone(), SpeechPhase::Thought, "First.", true)["intro"],
+            cues.speech_body(key.clone(), SpeechPhase::Thought, "First.", true, false)["intro"],
             "startthink"
         );
         assert!(
-            cues.speech_body(key.clone(), SpeechPhase::Thought, "Second thought.", true)
-                .get("intro")
-                .is_none()
+            cues.speech_body(
+                key.clone(),
+                SpeechPhase::Thought,
+                "Second thought.",
+                true,
+                false
+            )
+            .get("intro")
+            .is_none()
         );
         assert_eq!(
-            cues.speech_body(key.clone(), SpeechPhase::Talk, "Opening.", true)["intro"],
+            cues.speech_body(key.clone(), SpeechPhase::Talk, "Opening.", true, false)["intro"],
             "starttalk"
         );
         assert!(
-            cues.speech_body(key, SpeechPhase::Talk, "Remainder.", true)
+            cues.speech_body(key, SpeechPhase::Talk, "Remainder.", true, false)
                 .get("intro")
                 .is_none()
         );
@@ -675,7 +716,7 @@ mod tests {
             TurnKey::new("thread", "next-turn"),
         ] {
             assert_eq!(
-                cues.speech_body(key, SpeechPhase::Talk, "New answer.", true)["intro"],
+                cues.speech_body(key, SpeechPhase::Talk, "New answer.", true, false)["intro"],
                 "starttalk"
             );
         }
@@ -685,6 +726,7 @@ mod tests {
                 SpeechPhase::Talk,
                 "Answer.",
                 true,
+                false,
             );
         }
         assert_eq!(cues.turns.len(), REMEMBERED_TURNS);
@@ -698,32 +740,86 @@ mod tests {
         .unwrap();
         assert!(health.is_ready());
         assert!(!health.turn_cues);
+        assert!(!health.spirit_talk);
         let mut cues = CueLedger::default();
         let old = TurnKey::new("thread", "old-service");
         assert_eq!(
-            cues.speech_body(old.clone(), SpeechPhase::Talk, "Hello.", health.turn_cues),
+            cues.speech_body(
+                old.clone(),
+                SpeechPhase::Talk,
+                "Hello.",
+                health.turn_cues,
+                false
+            ),
             serde_json::json!({"text":"Hello."})
         );
         cues.speech_response(old.clone(), SpeechPhase::Talk, health.turn_cues, 100);
-        assert!(!cues.take_done(&old));
+        assert!(cues.take_end(&old, true).is_none());
 
         let zero = TurnKey::new("thread", "emoji-only");
         let response: SpeechResponse =
             serde_json::from_value(serde_json::json!({"audio_ms":0})).unwrap();
         cues.speech_response(zero.clone(), SpeechPhase::Talk, true, response.audio_ms);
-        assert!(!cues.take_done(&zero));
-        assert!(!cues.take_done(&TurnKey::new("thread", "no-reply")));
+        assert!(cues.take_end(&zero, true).is_none());
+        assert!(
+            cues.take_end(&TurnKey::new("thread", "no-reply"), true)
+                .is_none()
+        );
 
         let success = TurnKey::new("thread", "success");
         cues.speech_response(success.clone(), SpeechPhase::Talk, true, 100);
         cues.speech_response(success.clone(), SpeechPhase::Talk, true, 0);
-        assert!(cues.take_done(&success));
-        assert!(!cues.take_done(&success));
+        assert_eq!(
+            cues.take_end(&success, true),
+            Some(serde_json::json!({"cue":"done"}))
+        );
+        assert!(cues.take_end(&success, true).is_none());
 
         let failed = TurnKey::new("thread", "failed-remainder");
         cues.speech_response(failed.clone(), SpeechPhase::Talk, true, 100);
         cues.talk_failed(failed.clone());
-        assert!(!cues.take_done(&failed));
+        assert!(cues.take_end(&failed, true).is_none());
+    }
+
+    #[test]
+    fn spirit_turn_stays_with_continuations_and_both_end_paths() {
+        let mut cues = CueLedger::default();
+        let turn = TurnKey::new("thread", "spoken-answer");
+        let thought = cues.speech_body(turn.clone(), SpeechPhase::Thought, "Thinking.", true, true);
+        let marker = thought["spirit_turn"].as_u64().unwrap();
+        assert_ne!(marker, 0);
+        let answer = cues.speech_body(turn.clone(), SpeechPhase::Talk, "Answer.", true, true);
+        assert_eq!(answer["spirit_turn"], marker);
+        assert_eq!(answer["intro"], "starttalk");
+        cues.speech_response(turn.clone(), SpeechPhase::Talk, true, 100);
+        let continuation = cues.speech_body(turn.clone(), SpeechPhase::Talk, "More.", true, true);
+        assert_eq!(
+            continuation,
+            serde_json::json!({"text":"More.", "spirit_turn":marker})
+        );
+        assert_eq!(
+            cues.take_end(&turn, true),
+            Some(serde_json::json!({"cue":"done", "spirit_turn":marker}))
+        );
+        assert!(cues.take_end(&turn, true).is_none());
+
+        for completed in [false, true] {
+            let key = TurnKey::new("thread", if completed { "thought-only" } else { "aborted" });
+            let phase = if completed {
+                SpeechPhase::Thought
+            } else {
+                SpeechPhase::Talk
+            };
+            let speech = cues.speech_body(key.clone(), phase, "Voice.", true, true);
+            let turn = speech["spirit_turn"].as_u64().unwrap();
+            assert_ne!(turn, marker);
+            cues.speech_response(key.clone(), phase, true, 100);
+            let cue = if completed { "end" } else { "abort" };
+            assert_eq!(
+                cues.take_end(&key, completed),
+                Some(serde_json::json!({"cue":cue, "spirit_turn":turn}))
+            );
+        }
     }
 
     #[test]
@@ -735,38 +831,38 @@ mod tests {
             let mut cues = CueLedger::default();
             let key = TurnKey::new("thread", "silent-then-speech");
             assert_eq!(
-                cues.speech_body(key.clone(), phase, "🙂", true)["intro"],
+                cues.speech_body(key.clone(), phase, "🙂", true, false)["intro"],
                 intro
             );
             cues.speech_response(key.clone(), phase, true, 0);
             assert_eq!(
-                cues.speech_body(key.clone(), phase, "Real speech.", true)["intro"],
+                cues.speech_body(key.clone(), phase, "Real speech.", true, false)["intro"],
                 intro
             );
             cues.speech_response(key.clone(), phase, true, 100);
             assert!(
-                cues.speech_body(key.clone(), phase, "🙂", true)
+                cues.speech_body(key.clone(), phase, "🙂", true, false)
                     .get("intro")
                     .is_none()
             );
             cues.speech_response(key.clone(), phase, true, 0);
             assert!(
-                cues.speech_body(key, phase, "More speech.", true)
+                cues.speech_body(key, phase, "More speech.", true, false)
                     .get("intro")
                     .is_none()
             );
 
             let uncertain = TurnKey::new("thread", "uncertain");
-            cues.speech_body(uncertain.clone(), phase, "Possibly accepted.", true);
+            cues.speech_body(uncertain.clone(), phase, "Possibly accepted.", true, false);
             cues.request_failed(uncertain.clone(), phase);
             assert!(
-                cues.speech_body(uncertain.clone(), phase, "🙂", true)
+                cues.speech_body(uncertain.clone(), phase, "🙂", true, false)
                     .get("intro")
                     .is_none()
             );
             cues.speech_response(uncertain.clone(), phase, true, 0);
             assert!(
-                cues.speech_body(uncertain, phase, "Later speech.", true)
+                cues.speech_body(uncertain, phase, "Later speech.", true, false)
                     .get("intro")
                     .is_none()
             );
@@ -785,8 +881,8 @@ mod tests {
             "item",
             "Opening sentence. Remainder finished.",
         );
-        reader.finish_turn("thread", "turn");
-        reader.finish_turn("thread", "turn");
+        reader.finish_turn("thread", "turn", true);
+        reader.finish_turn("thread", "turn", true);
         let pending = Arc::clone(&reader.pending_bytes);
         assert_eq!(
             pending.load(Ordering::Relaxed),
@@ -807,9 +903,10 @@ mod tests {
         assert_eq!(pending.load(Ordering::Relaxed), 0);
         assert_eq!(
             next_speech(&mut rx, &pending).await.unwrap(),
-            QueuedSpeech::TurnDone {
+            QueuedSpeech::TurnEnd {
                 thread: "thread".into(),
-                turn: "turn".into()
+                turn: "turn".into(),
+                completed: true,
             }
         );
         assert_eq!(pending.load(Ordering::Relaxed), 0);
@@ -817,14 +914,14 @@ mod tests {
     }
 
     #[test]
-    fn no_reply_code_only_and_thought_only_turns_have_no_completion_marker() {
+    fn no_reply_and_code_only_are_silent_but_thought_only_queues_an_end() {
         let (mut reader, mut rx) = ReadAloud::channel();
-        reader.finish_turn("thread", "no-reply");
+        reader.finish_turn("thread", "no-reply", true);
         reader.speak("thread", "code-only", "item", "```rust\nsecret();\n```");
-        reader.finish_turn("thread", "code-only");
+        reader.finish_turn("thread", "code-only", true);
         assert!(rx.try_recv().is_err());
         reader.finish_summary("thread", "thought-only", "item", &["One thought.".into()]);
-        reader.finish_turn("thread", "thought-only");
+        reader.finish_turn("thread", "thought-only", true);
         assert_eq!(
             rx.try_recv().unwrap(),
             QueuedSpeech::Speech {
@@ -832,6 +929,14 @@ mod tests {
                 turn: "thought-only".into(),
                 phase: SpeechPhase::Thought,
                 text: "One thought.".into()
+            }
+        );
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            QueuedSpeech::TurnEnd {
+                thread: "thread".into(),
+                turn: "thought-only".into(),
+                completed: true,
             }
         );
         assert!(rx.try_recv().is_err());
@@ -889,6 +994,7 @@ mod tests {
                         ready,
                         tts,
                         turn_cues: false,
+                        spirit_talk: false,
                     };
                     assert_eq!(
                         health.is_ready(),

@@ -13,10 +13,10 @@ the public `trueos::spirit` wrappers from the sibling `TRUEOS-Blueprints` checko
 It supplies a small Codex runtime fixture and deterministic native ABI functions;
 no test contacts a live cursor, keyboard, window service or rig.
 
-Checks cover all eight native actions, coordinate spaces, Unicode input limits,
+Checks cover the eight native actions, coordinate spaces, Unicode input limits,
 strict per-action fields, schema registration, image output and safe logging,
-local-environment/image-model guards, and exactly-once dispatch when native input
-returns Busy or transport errors. The shared schema's own test runs too.
+local-environment and image-model guards, Busy retries, and a single dispatch on
+transport errors. The shared schema's own test runs too.
 
 The same fixture imports the production native agent snapshot projection. It
 checks canonical nicknames from live session registries and startup sources,

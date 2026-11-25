@@ -12,6 +12,9 @@ serde = { version = "=1.0.228", features = ["derive"] }
 serde_json = "=1.0.150"
 base64 = "0.22.1"
 futures = "0.3"
+image = { version = "=0.25.9", default-features = false, features = ["png"] }
+tokio = { version = "=1.54.1", features = ["macros", "rt", "test-util", "time"] }
+tokio-util = "=0.7.20"
 trueos = { path = "../../../TRUEOS-Blueprints/api", features = ["spirit"] }
 
 [dev-dependencies]

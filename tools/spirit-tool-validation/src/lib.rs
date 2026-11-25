@@ -24,6 +24,11 @@ use serde_json::{Value, json};
 pub mod schema;
 #[path = "../../../codex-rs/core/src/tools/handlers/trueos_spirit.rs"]
 pub mod spirit_handler;
+#[path = "../../../codex-rs/core/src/tools/handlers/trueos_spirit_filmstrip.rs"]
+mod trueos_spirit_filmstrip;
+mod trueos_help {
+    pub(super) const SPIRIT_SHARE_WINDOW: &str = "Share the target window with Spirit.";
+}
 pub use schema::JsonSchema;
 pub struct ResponsesApiTool {
     pub name: String,
@@ -147,6 +152,7 @@ pub mod tools {
             pub environments: ToolEnvironments,
             pub payload: ToolPayload,
             pub step_context: StepContext,
+            pub cancellation_token: tokio_util::sync::CancellationToken,
         }
         pub struct StepContext {
             pub environments: Vec<Environment>,
@@ -242,13 +248,6 @@ unsafe fn copy(bytes: &[u8], out: *mut u8, cap: usize) -> isize {
     bytes.len() as isize
 }
 #[unsafe(no_mangle)]
-unsafe extern "C" fn trueos_cabi_spirit_emotion_play(p: *const u8, n: usize) -> i32 {
-    record(json!([
-        "emotion",
-        std::str::from_utf8(unsafe { std::slice::from_raw_parts(p, n) }).unwrap()
-    ]))
-}
-#[unsafe(no_mangle)]
 unsafe extern "C" fn trueos_cabi_spirit_move(x: f32, y: f32) -> i32 {
     record(json!(["move", x, y]))
 }
@@ -315,7 +314,7 @@ mod integration_tests {
         remote: bool,
         image: bool,
     ) -> Result<Box<dyn ToolOutput>, function_tool::FunctionCallError> {
-        futures::executor::block_on(SpiritHandler::new(false).handle(ToolInvocation {
+        let invocation = ToolInvocation {
             environments: ToolEnvironments::All,
             payload: ToolPayload::Function {
                 arguments: args.to_string(),
@@ -334,7 +333,14 @@ mod integration_tests {
                     },
                 },
             },
-        }))
+            cancellation_token: tokio_util::sync::CancellationToken::new(),
+        };
+        tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .start_paused(true)
+            .build()
+            .unwrap()
+            .block_on(SpiritHandler::new(false).handle(invocation))
     }
     fn reset() {
         let mut f = FIXTURE.lock().unwrap();
@@ -352,7 +358,6 @@ mod integration_tests {
             json!({"action":"type","text":"Lilly §"}),
             json!({"action":"key","key":"escape"}),
             json!({"action":"move","x":0.25,"y":0.75}),
-            json!({"action":"emotion","idea":"joy"}),
         ] {
             let output = run(args, false, true).unwrap();
             assert_eq!(
@@ -369,7 +374,6 @@ mod integration_tests {
                 json!(["type", "Lilly §"]),
                 json!(["key", 2]),
                 json!(["move", 0.25, 0.75]),
-                json!(["emotion", "joy"])
             ]
         );
     }
@@ -394,6 +398,7 @@ mod integration_tests {
         reset();
         assert!(run(json!({"action":"key","key":"enter"}), true, true).is_err());
         assert!(run(json!({"action":"observe"}), false, false).is_err());
+        assert!(run(json!({"action":"emotion","idea":"joy"}), false, true).is_err());
         assert!(
             run(
                 json!({"action":"pointer","x":1001,"y":0,"kind":"click"}),
@@ -405,14 +410,19 @@ mod integration_tests {
         assert!(FIXTURE.lock().unwrap().calls.is_empty());
     }
     #[test]
-    fn busy_and_transport_errors_never_auto_retry_input() {
+    fn input_retries_busy_but_never_retries_a_transport_error() {
         let _serial = SERIAL.lock().unwrap();
         for code in [-4, -7] {
             reset();
             FIXTURE.lock().unwrap().error = code;
             let result = run(json!({"action":"type","text":"once"}), false, true);
             assert!(result.is_err());
-            assert_eq!(FIXTURE.lock().unwrap().calls.len(), 1);
+            let calls = FIXTURE.lock().unwrap().calls.len();
+            if code == -4 {
+                assert!(calls > 1);
+            } else {
+                assert_eq!(calls, 1);
+            }
         }
     }
 }

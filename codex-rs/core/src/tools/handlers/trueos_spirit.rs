@@ -96,9 +96,6 @@ enum SpiritAction {
         x: f32,
         y: f32,
     },
-    Emotion {
-        idea: Emotion,
-    },
 }
 
 #[derive(Debug, Deserialize)]
@@ -117,17 +114,6 @@ enum KeyModifier {
     Meta,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum Emotion {
-    Anger,
-    Disgust,
-    Fear,
-    Joy,
-    Sadness,
-    Surprise,
-}
-
 impl SpiritAction {
     fn name(&self) -> &'static str {
         match self {
@@ -139,7 +125,6 @@ impl SpiritAction {
             Self::Type { .. } => "type",
             Self::Key { .. } => "key",
             Self::Move { .. } => "move",
-            Self::Emotion { .. } => "emotion",
         }
     }
 
@@ -225,7 +210,6 @@ fn spirit_spec(include_environment_id: bool) -> ToolSpec {
             ("x", JsonSchema::number(Some("Hardware avatar horizontal scanout position, inclusive 0..1.".into()))),
             ("y", JsonSchema::number(Some("Hardware avatar vertical scanout position, inclusive 0..1.".into()))),
         ]),
-        ("emotion", vec![("idea", names(&["anger", "disgust", "fear", "joy", "sadness", "surprise"], "Semantic emotion; Spirit chooses Lilly's expression."))]),
     ] {
         let mut properties = BTreeMap::from([("action".into(), names(&[action], "Native Spirit action."))]);
         let mut required = vec!["action".into()];
@@ -245,7 +229,7 @@ fn spirit_spec(include_environment_id: bool) -> ToolSpec {
     parameters.one_of = Some(variants.into());
     ToolSpec::Function(ResponsesApiTool {
         name: "spirit".into(),
-        description: "Use this native tool first for open TRUEOS apps. Call windows for visible UI4 windows shared with Spirit, then observe with window_id to select and see the target in one call. Send pointer/type/key as needed and observe again to verify the visible result. Pointer moves or clicks within the observed window's 0..1000 grid. The separate move action positions Lilly herself in 0..1 scanout coordinates. For a shortcut, send key with modifiers. Filmstrip samples the selected window over 1 to 10 seconds, and emotion requests a Lilly expression. Focus is also available on its own. Observe again after a selection or geometry change. Input actions queue once. Calls wait briefly for earlier input to drain, and BUSY means this call queued nothing. Only one agent should drive the shared UI at a time. Spirit works independently of app MCP and Document Control.".into(),
+        description: "Use this native tool first for open TRUEOS apps. Call windows for visible UI4 windows shared with Spirit, then observe with window_id to select and see the target in one call. Send pointer/type/key as needed and observe again to verify the visible result. Pointer moves or clicks within the observed window's 0..1000 grid. The separate move action positions Lilly herself in 0..1 scanout coordinates. For a shortcut, send key with modifiers. Filmstrip samples the selected window over 1 to 10 seconds. Focus is also available on its own. Observe again after a selection or geometry change. Input actions queue once. Calls wait briefly for earlier input to drain, and BUSY means this call queued nothing. Only one agent should drive the shared UI at a time. Spirit works independently of app MCP and Document Control.".into(),
         strict: false,
         defer_loading: None,
         parameters,
@@ -269,10 +253,7 @@ fn native_error(action: &SpiritAction, code: spirit::Error) -> FunctionCallError
             "target is no longer available; refresh windows and select a live target"
         }
         spirit::UI4_DENIED
-            if !matches!(
-                action,
-                SpiritAction::Windows {} | SpiritAction::Move { .. } | SpiritAction::Emotion { .. }
-            ) =>
+            if !matches!(action, SpiritAction::Windows {} | SpiritAction::Move { .. }) =>
         {
             return error(format!(
                 "spirit {} lost or was denied native access (code {}). Check windows again. If the target is missing, share it from the desktop. {SPIRIT_SHARE_WINDOW}",
@@ -371,21 +352,6 @@ async fn execute(action: &SpiritAction) -> Result<SpiritOutput, FunctionCallErro
         }
         SpiritAction::Move { x, y } => {
             with_spirit(|| spirit::move_to(*x, *y)).map_err(|code| native_error(action, code))?;
-            value["accepted"] = json!(true);
-            value["completion"] = json!("queued");
-        }
-        SpiritAction::Emotion { idea } => {
-            with_spirit(|| {
-                spirit::play_emotion(match idea {
-                    Emotion::Anger => "anger",
-                    Emotion::Disgust => "disgust",
-                    Emotion::Fear => "fear",
-                    Emotion::Joy => "joy",
-                    Emotion::Sadness => "sadness",
-                    Emotion::Surprise => "surprise",
-                })
-            })
-            .map_err(|code| native_error(action, code))?;
             value["accepted"] = json!(true);
             value["completion"] = json!("queued");
         }
@@ -576,7 +542,7 @@ mod tests {
             json!({"action":"windows","text":"unexpected"}),
             json!({"action":"focus","window_id":"0"}),
             json!({"action":"observe","window_id":"expired"}),
-            json!({"action":"emotion","idea":"arbitrary animation"}),
+            json!({"action":"emotion","idea":"joy"}),
             json!({"action":"key","key":"unsupported"}),
             json!({"action":"key","key":"R"}),
             json!({"action":"key","key":"r","modifiers":["unknown"]}),
@@ -602,11 +568,26 @@ mod tests {
                 panic!("function spec")
             };
             let variants = spec.parameters.one_of.unwrap();
-            assert_eq!(variants.len(), 9);
-            for variant in variants {
+            let actions = [
+                "windows",
+                "focus",
+                "observe",
+                "filmstrip",
+                "pointer",
+                "type",
+                "key",
+                "move",
+            ];
+            assert_eq!(variants.len(), actions.len());
+            for (variant, action) in variants.into_iter().zip(actions) {
+                let properties = variant.properties.unwrap();
                 assert_eq!(
-                    variant.properties.unwrap().contains_key("environment_id"),
+                    properties.contains_key("environment_id"),
                     include_environment
+                );
+                assert_eq!(
+                    properties["action"].enum_values.as_deref(),
+                    Some(&[json!(action)][..])
                 );
             }
         }
