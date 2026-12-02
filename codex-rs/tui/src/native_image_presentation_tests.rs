@@ -1,6 +1,7 @@
 use super::*;
 use codex_transport::http::OutboundProxyPolicy;
 use pretty_assertions::assert_eq;
+use std::cell::Cell;
 use wiremock::Mock;
 use wiremock::MockServer;
 use wiremock::ResponseTemplate;
@@ -13,6 +14,17 @@ fn sources(markdown: &str, cwd: &Path) -> Vec<ImageSource> {
 
 fn factory() -> HttpClientFactory {
     HttpClientFactory::new(OutboundProxyPolicy::ReqwestDefault)
+}
+
+async fn present_images_with(
+    sources: Vec<ImageSource>,
+    presentation_root: PathBuf,
+    factory: HttpClientFactory,
+    presenter: impl FnOnce(&[String]) -> Result<(), i32>,
+) -> Vec<ImagePresentationResult> {
+    NativeImageTurn::default()
+        .present_images_with(sources, presentation_root, factory, presenter)
+        .await
 }
 
 fn image_bytes(format: ImageFormat) -> Vec<u8> {
@@ -61,15 +73,94 @@ fn extracts_only_markdown_images_with_reference_and_literal_path_support() {
 #[test]
 fn completion_identity_and_replay_prevent_reopening_with_bounded_state() {
     let mut state = NativeImagePresentationState::default();
-    assert!(state.is_new_live_completion("a", "b", "c", false));
-    assert!(!state.is_new_live_completion("a", "b", "c", false));
-    assert!(state.is_new_live_completion("other-thread", "b", "c", false));
-    assert!(!state.is_new_live_completion("a", "b", "replayed", true));
-    assert!(!state.is_new_live_completion("a", "b", "replayed", false));
+    let thread_id = ThreadId::new();
+    assert!(
+        state
+            .begin_live_completion(thread_id, "b", "c", false)
+            .is_some()
+    );
+    assert!(
+        state
+            .begin_live_completion(thread_id, "b", "c", false)
+            .is_none()
+    );
+    assert!(
+        state
+            .begin_live_completion(ThreadId::new(), "b", "c", false)
+            .is_some()
+    );
+    assert!(
+        state
+            .begin_live_completion(thread_id, "b", "replayed", true)
+            .is_none()
+    );
+    assert!(
+        state
+            .begin_live_completion(thread_id, "b", "replayed", false)
+            .is_none()
+    );
     for n in 0..MAX_COMPLETED_ITEMS + 1 {
-        state.is_new_live_completion("a", "b", &n.to_string(), false);
+        state.begin_live_completion(thread_id, "b", &n.to_string(), false);
     }
     assert_eq!(state.completed.len(), MAX_COMPLETED_ITEMS);
+}
+
+#[tokio::test]
+async fn generated_image_and_reply_embed_share_one_admission_per_turn() {
+    let home = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let path = workspace.path().join("generated image.png");
+    std::fs::write(&path, image_bytes(ImageFormat::Png)).unwrap();
+    let markdown = format!("![map]({})", Url::from_file_path(&path).unwrap());
+    let generated = || vec![ImageSource::GeneratedFile(path.clone())];
+    let embedded = || sources(&markdown, workspace.path());
+
+    let thread_id = ThreadId::new();
+    let mut state = NativeImagePresentationState::default();
+    let failed = state
+        .begin_live_completion(thread_id, "turn", "failed", false)
+        .unwrap();
+    let generation = state
+        .begin_live_completion(thread_id, "turn", "generation", false)
+        .unwrap();
+    let reply = state
+        .begin_live_completion(thread_id, "turn", "reply", false)
+        .unwrap();
+    let later = state
+        .begin_live_completion(thread_id, "later", "reply", false)
+        .unwrap();
+
+    let retained = || home.path().to_owned();
+    let failed = failed
+        .present_images_with(generated(), retained(), factory(), |_| Err(-16))
+        .await;
+    assert_eq!(
+        failed[0].error.as_deref(),
+        Some("img admission failed (-16)")
+    );
+
+    let admissions = Cell::new(0);
+    let present = |paths: &[String]| {
+        assert_eq!(paths.len(), 1);
+        assert_eq!(Path::new(&paths[0]), failed[0].path.as_ref().unwrap());
+        admissions.set(admissions.get() + 1);
+        Ok(())
+    };
+    let (generated_results, reply_results) = tokio::join!(
+        generation.present_images_with(generated(), retained(), factory(), present),
+        reply.present_images_with(embedded(), retained(), factory(), present),
+    );
+    assert_eq!(admissions.get(), 1);
+    let results: Vec<_> = generated_results.into_iter().chain(reply_results).collect();
+    assert_eq!(results.len(), 1);
+    assert!(results[0].error.is_none());
+
+    let results = later
+        .present_images_with(embedded(), retained(), factory(), present)
+        .await;
+    assert_eq!(admissions.get(), 2);
+    assert_eq!(results.len(), 1);
+    assert!(results[0].error.is_none());
 }
 
 #[test]
@@ -124,17 +215,13 @@ async fn local_sources_resolve_spaces_unicode_and_file_urls_and_are_retained() {
         home.path().to_owned(),
         factory(),
         |paths| {
-            assert!(!paths.is_empty());
-            assert!(
-                paths
-                    .iter()
-                    .all(|path| Path::new(path).starts_with(home.path().join("presented_images")))
-            );
+            assert_eq!(paths.len(), 1);
+            assert!(Path::new(&paths[0]).starts_with(home.path().join("presented_images")));
             Ok(())
         },
     )
     .await;
-    assert_eq!(result.len(), 4);
+    assert_eq!(result.len(), 1);
     for result in result {
         assert!(result.error.is_none(), "{result:?}");
         assert_eq!(std::fs::read(result.path.unwrap()).unwrap(), original);

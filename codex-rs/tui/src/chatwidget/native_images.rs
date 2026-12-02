@@ -4,7 +4,6 @@ use super::*;
 use crate::native_image_presentation::ImagePresentationResult;
 use crate::native_image_presentation::ImageSource;
 use crate::native_image_presentation::markdown_image_sources;
-use crate::native_image_presentation::present_images;
 
 impl ChatWidget {
     pub(super) fn present_native_reply_images(
@@ -48,14 +47,14 @@ impl ChatWidget {
         let Some(thread_id) = self.thread_id else {
             return;
         };
-        if !self.transcript.native_images.is_new_live_completion(
-            &thread_id.to_string(),
+        let Some(images) = self.transcript.native_images.begin_live_completion(
+            thread_id,
             turn_id,
             item_id,
             from_replay,
-        ) {
+        ) else {
             return;
-        }
+        };
         let sources = sources(self.config.cwd.as_path());
         if sources.is_empty() {
             return;
@@ -66,8 +65,12 @@ impl ChatWidget {
         let factory = self.config.http_client_factory();
         let tx = self.app_event_tx.clone();
         tokio::spawn(async move {
-            let results = present_images(sources, presentation_root, factory).await;
-            tx.send(AppEvent::NativeImagePresentationFinished { thread_id, results });
+            let results = images
+                .present_images(sources, presentation_root, factory)
+                .await;
+            if !results.is_empty() {
+                tx.send(AppEvent::NativeImagePresentationFinished { thread_id, results });
+            }
         });
     }
 

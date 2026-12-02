@@ -4,6 +4,7 @@
 //! decoding and retained-file writes run away from the terminal event loop.
 
 use base64::Engine;
+use codex_protocol::ThreadId;
 use codex_transport::http::ClientRouteClass;
 use codex_transport::http::HttpClient;
 use codex_transport::http::HttpClientFactory;
@@ -21,6 +22,8 @@ use std::io::Cursor;
 use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::Mutex;
 use std::time::Duration;
 use tokio::io::AsyncReadExt;
 use url::Url;
@@ -33,7 +36,19 @@ const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(20);
 
 #[derive(Default)]
 pub(crate) struct NativeImagePresentationState {
-    completed: VecDeque<(String, String, String)>,
+    completed: VecDeque<CompletedImageItem>,
+}
+
+struct CompletedImageItem {
+    thread_id: ThreadId,
+    turn_id: String,
+    item_id: String,
+    images: NativeImageTurn,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct NativeImageTurn {
+    presented: Arc<Mutex<HashSet<PathBuf>>>,
 }
 
 pub(crate) enum ImageSource {
@@ -60,24 +75,37 @@ pub(crate) struct ImagePresentationResult {
 }
 
 impl NativeImagePresentationState {
-    pub(crate) fn is_new_live_completion(
+    pub(crate) fn begin_live_completion(
         &mut self,
-        thread_id: &str,
+        thread_id: ThreadId,
         turn_id: &str,
         item_id: &str,
         from_replay: bool,
-    ) -> bool {
-        let identity = (thread_id.to_owned(), turn_id.to_owned(), item_id.to_owned());
-        if self.completed.contains(&identity) {
-            return false;
+    ) -> Option<NativeImageTurn> {
+        let turn_items = self
+            .completed
+            .iter()
+            .rev()
+            .filter(|item| item.thread_id == thread_id && item.turn_id == turn_id);
+        let mut images = None;
+        for item in turn_items {
+            if item.item_id == item_id {
+                return None;
+            }
+            images.get_or_insert_with(|| item.images.clone());
         }
-        // Remember replayed identities too: a subsequent duplicate notification
-        // does not turn historical content into a request to open a window.
-        self.completed.push_back(identity);
+        let images = images.unwrap_or_default();
+        // A replayed item must also suppress a later duplicate notification.
+        self.completed.push_back(CompletedImageItem {
+            thread_id,
+            turn_id: turn_id.to_owned(),
+            item_id: item_id.to_owned(),
+            images: images.clone(),
+        });
         if self.completed.len() > MAX_COMPLETED_ITEMS {
             self.completed.pop_front();
         }
-        !from_replay
+        (!from_replay).then_some(images)
     }
 }
 
@@ -99,18 +127,53 @@ pub(crate) fn markdown_image_sources(markdown: &str, cwd: &Path) -> Vec<ImageSou
         .collect()
 }
 
-pub(crate) async fn present_images(
-    sources: Vec<ImageSource>,
-    presentation_root: PathBuf,
-    http_client_factory: HttpClientFactory,
-) -> Vec<ImagePresentationResult> {
-    present_images_with(
-        sources,
-        presentation_root,
-        http_client_factory,
-        native_present,
-    )
-    .await
+impl NativeImageTurn {
+    pub(crate) async fn present_images(
+        &self,
+        sources: Vec<ImageSource>,
+        presentation_root: PathBuf,
+        factory: HttpClientFactory,
+    ) -> Vec<ImagePresentationResult> {
+        self.present_images_with(sources, presentation_root, factory, native_present)
+            .await
+    }
+
+    async fn present_images_with(
+        &self,
+        sources: Vec<ImageSource>,
+        presentation_root: PathBuf,
+        factory: HttpClientFactory,
+        presenter: impl FnOnce(&[String]) -> Result<(), i32>,
+    ) -> Vec<ImagePresentationResult> {
+        let mut results = prepare_images(sources, presentation_root, factory).await;
+        // Generation and reply events can materialize the same image concurrently.
+        // Check and record retained paths under the same lock as viewer admission.
+        let mut presented = self.presented.lock().unwrap();
+        let mut batch = HashSet::new();
+        results.retain(|result| {
+            result
+                .path
+                .as_ref()
+                .is_none_or(|path| !presented.contains(path) && batch.insert(path.clone()))
+        });
+        if batch.is_empty() {
+            return results;
+        }
+        let paths: Vec<String> = results
+            .iter()
+            .filter_map(|result| result.path.as_ref())
+            .map(|path| path.to_string_lossy().into_owned())
+            .collect();
+        match presenter(&paths) {
+            Ok(()) => presented.extend(batch),
+            Err(code) => {
+                for result in results.iter_mut().filter(|result| result.path.is_some()) {
+                    result.error = Some(format!("img admission failed ({code})"));
+                }
+            }
+        }
+        results
+    }
 }
 
 #[cfg(target_os = "trueos")]
@@ -123,11 +186,10 @@ fn native_present(_paths: &[String]) -> Result<(), i32> {
     Err(-38)
 }
 
-async fn present_images_with(
+async fn prepare_images(
     sources: Vec<ImageSource>,
     presentation_root: PathBuf,
     factory: HttpClientFactory,
-    presenter: impl FnOnce(&[String]) -> Result<(), i32>,
 ) -> Vec<ImagePresentationResult> {
     // This pool retains the configured outbound routing and authorization policy,
     // with no OpenAI credentials, cookies, default headers or URL diagnostics.
@@ -159,18 +221,6 @@ async fn present_images_with(
                 error: Some(error),
             },
         });
-    }
-    let paths: Vec<String> = results
-        .iter()
-        .filter_map(|result| result.path.as_ref())
-        .map(|path| path.to_string_lossy().into_owned())
-        .collect();
-    if !paths.is_empty()
-        && let Err(code) = presenter(&paths)
-    {
-        for result in results.iter_mut().filter(|result| result.path.is_some()) {
-            result.error = Some(format!("img admission failed ({code})"));
-        }
     }
     results
 }
