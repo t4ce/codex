@@ -321,6 +321,7 @@ impl ChatWidget {
     }
 
     fn start_realtime_conversation(&mut self, thread_id: ThreadId) {
+        #[cfg(not(target_os = "trueos"))]
         let Some(audio) = self.realtime_audio_settings() else {
             return;
         };
@@ -341,6 +342,9 @@ impl ChatWidget {
                     crate::session_lock::observe(),
                 )
             });
+        #[cfg(target_os = "trueos")]
+        let selection = codex_realtime_webrtc::AudioDeviceSelection::default();
+        #[cfg(not(target_os = "trueos"))]
         let selection = codex_realtime_webrtc::AudioDeviceSelection {
             microphone: audio.microphone,
             speaker: audio.speaker,

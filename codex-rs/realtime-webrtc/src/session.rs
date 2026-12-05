@@ -19,7 +19,10 @@ use crate::AudioControls;
 use crate::AudioDeviceSelection;
 use crate::ConnectionError;
 use crate::SessionDescription;
-use crate::VoiceHost;
+#[cfg(not(target_os = "trueos"))]
+use crate::VoiceHost as SessionVoice;
+#[cfg(target_os = "trueos")]
+use crate::native::NativeVoice as SessionVoice;
 
 // Handshake (5s), runtime initialization (30s), offer gathering (20s), plus overhead.
 const STARTUP_WAIT: Duration = Duration::from_secs(/*secs*/ 60);
@@ -80,17 +83,23 @@ impl std::fmt::Debug for StartedRealtimeWebrtcSession {
 pub struct RealtimeWebrtcSession;
 
 impl RealtimeWebrtcSession {
-    /// Check package availability without loading native code or touching any audio device.
+    /// Check backend availability without opening an audio device.
     /// Linux packages may pair a musl application with a GNU helper; startup checks host loading.
     pub fn is_supported() -> bool {
-        cfg!(any(
-            target_os = "macos",
-            target_os = "linux",
-            all(windows, target_env = "msvc")
-        )) && codex_install_context::InstallContext::current()
-            .package_layout
-            .as_ref()
-            .is_some_and(|package| package_has_runtime(package.package_dir.as_path()))
+        #[cfg(target_os = "trueos")]
+        return true;
+
+        #[cfg(not(target_os = "trueos"))]
+        {
+            cfg!(any(
+                target_os = "macos",
+                target_os = "linux",
+                all(windows, target_env = "msvc")
+            )) && codex_install_context::InstallContext::current()
+                .package_layout
+                .as_ref()
+                .is_some_and(|package| package_has_runtime(package.package_dir.as_path()))
+        }
     }
 
     /// Called off the UI thread. Cancellation also owns startup before a handle is returned.
@@ -98,10 +107,12 @@ impl RealtimeWebrtcSession {
         abort: AbortRegistration,
         selection: AudioDeviceSelection,
     ) -> Result<StartedRealtimeWebrtcSession> {
+        #[cfg(not(target_os = "trueos"))]
         let package = codex_install_context::InstallContext::current()
             .package_layout
             .clone()
             .ok_or_else(|| anyhow::anyhow!("voice package unavailable"))?;
+        #[cfg(not(target_os = "trueos"))]
         let build_commit = codex_build_info::BuildInfo::get().build_commit().to_owned();
         let (sender, receiver) = mpsc::channel(/*buffer*/ 8);
         let (offer, result) = blocking::sync_channel(/*bound*/ 1);
@@ -139,14 +150,19 @@ impl RealtimeWebrtcSession {
             .spawn(move || {
                 let mut receiver = receiver;
                 let task = async {
-                    let host = report_failure(
-                        ConnectionError::HelperStartup,
-                        VoiceHost::connect(&package, &build_commit).await,
-                    )?;
-                    let host = report_failure(
-                        ConnectionError::RuntimeInitialization,
-                        host.initialize_runtime().await,
-                    )?;
+                    #[cfg(not(target_os = "trueos"))]
+                    let host = {
+                        let host = report_failure(
+                            ConnectionError::HelperStartup,
+                            SessionVoice::connect(&package, &build_commit).await,
+                        )?;
+                        report_failure(
+                            ConnectionError::RuntimeInitialization,
+                            host.initialize_runtime().await,
+                        )?
+                    };
+                    #[cfg(target_os = "trueos")]
+                    let host = SessionVoice::new();
                     let (host, sdp) =
                         report_failure(ConnectionError::Transport, host.start_transport().await)?;
                     offer
@@ -176,6 +192,7 @@ impl RealtimeWebrtcSession {
 }
 
 // Availability is not proof of runtime integrity, device access, or session connectivity.
+#[cfg(not(target_os = "trueos"))]
 fn package_has_runtime(package: &std::path::Path) -> bool {
     let voice = package.join("codex-resources/voice");
     let (helper, runtime) = if cfg!(target_os = "macos") {
@@ -272,14 +289,18 @@ impl RealtimeWebrtcSessionHandle {
 }
 
 async fn run(
-    mut host: VoiceHost,
+    mut host: SessionVoice,
     commands: &mut mpsc::Receiver<Command>,
     state: &State,
     controls: &Mutex<AudioControls>,
     selection: AudioDeviceSelection,
 ) -> Result<()> {
     let mut connected = false;
-    let mut poll = tokio::time::interval(Duration::from_millis(/*millis*/ 50));
+    #[cfg(target_os = "trueos")]
+    let period = crate::native::AUDIO_PERIOD;
+    #[cfg(not(target_os = "trueos"))]
+    let period = Duration::from_millis(/*millis*/ 50);
+    let mut poll = tokio::time::interval(period);
     poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         tokio::select! {

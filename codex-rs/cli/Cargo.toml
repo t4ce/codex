@@ -79,7 +79,7 @@ unwrap_used = "deny"
 [features]
 # The TRUEOS packer selects this feature and disables Cargo default features.
 # Installation/update management is omitted; local sessions use the embedded server.
-trueos-blueprint = ["sh3", "nopowersh"]
+trueos-blueprint = ["sh3", "nopowersh", "voice"]
 nopowersh = ["codex-shell-command/nopowersh"]
 # Select the native Shell3 command-session backend on TRUEOS.
 sh3 = ["codex-utils-pty/sh3"]

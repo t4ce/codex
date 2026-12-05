@@ -1,10 +1,11 @@
-//! Bounded, conversation-scoped inbox for the native Codex input grid.
+//! Bounded, conversation-scoped inbox for native prompt and wake input.
 //!
 //! The reader owns each async filesystem operation through completion. A UI
 //! event must never cancel a read after the kernel has handed over its text.
 //! A pending statement keeps its logical backend and conversation identity even when another
-//! connection exposes the same thread UUID. A v2 scope includes an opaque backend token;
-//! legacy kernels are supported only for a pinned, genuinely single-backend run.
+//! connection exposes the same thread UUID. V2 and V3 scopes include an opaque backend
+//! token. V3 also carries a one-shot voice control. Legacy kernels are supported only
+//! for a pinned, genuinely single-backend run.
 
 use crate::backend_id::BackendId;
 use std::collections::HashMap;
@@ -19,7 +20,8 @@ const POLL_INTERVAL: Duration = Duration::from_millis(200);
 const RETRY_INTERVAL: Duration = Duration::from_secs(2);
 const MAX_PROMPT_BYTES: usize = 16 * 1024;
 const OFFLINE_PATH: &str = "vFile:codex-input/offline";
-// The native filesystem ABI returns BAD_PARAM for an unknown v2 scope on v1 kernels.
+const VOICE_START: &[u8] = b"\0voice-start";
+// Older kernels return BAD_PARAM for a scope version they do not recognize.
 const FS_ERR_BAD_PARAM: i32 = -4;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -39,8 +41,13 @@ impl PromptScope {
 
 struct Prompt {
     scope: PromptScope,
-    text: String,
+    input: Input,
     accepted: oneshot::Sender<()>,
+}
+
+enum Input {
+    Text(String),
+    StartVoice { epoch: u64 },
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -70,6 +77,8 @@ impl LegacyEligibility {
 struct ReadContext {
     scope: Option<PromptScope>,
     legacy: LegacyEligibility,
+    voice_capable: bool,
+    voice_epoch: u64,
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -79,13 +88,18 @@ enum Protocol {
     Legacy,
 }
 
-fn qualified_path(scope: &PromptScope, tokens: &mut HashMap<BackendId, uuid::Uuid>) -> String {
+fn qualified_path(
+    scope: &PromptScope,
+    tokens: &mut HashMap<BackendId, uuid::Uuid>,
+    voice_capable: bool,
+) -> String {
     // The token is local to this inbox. Logical BackendId itself stays out of
     // remote protocols, and reconnect/request-only views reuse the same token.
     let token = tokens
         .entry(scope.backend_id)
         .or_insert_with(uuid::Uuid::new_v4);
-    format!("vFile:codex-input/v2/{token}/{}", scope.thread_id)
+    let version = if voice_capable { 3 } else { 2 };
+    format!("vFile:codex-input/v{version}/{token}/{}", scope.thread_id)
 }
 
 pub(super) struct PromptInbox {
@@ -113,6 +127,7 @@ impl PromptInbox {
         let task = tokio::spawn(async move {
             let mut last_error = None;
             let mut protocol = Protocol::Probe;
+            let mut voice_supported = None;
             let mut backend_tokens = HashMap::new();
             loop {
                 let context = scope_rx.borrow_and_update().clone();
@@ -122,12 +137,14 @@ impl PromptInbox {
                 }
                 let active_scope = (!retire_legacy).then_some(context.scope).flatten();
                 let qualified = active_scope.is_some() && protocol != Protocol::Legacy;
+                let voice_request =
+                    qualified && context.voice_capable && voice_supported != Some(false);
                 let path = match active_scope.as_ref() {
                     Some(scope) if protocol == Protocol::Legacy && context.legacy.allows(scope) => {
                         format!("vFile:codex-input/{}", scope.thread_id)
                     }
                     Some(scope) if protocol != Protocol::Legacy => {
-                        qualified_path(scope, &mut backend_tokens)
+                        qualified_path(scope, &mut backend_tokens, voice_request)
                     }
                     _ => OFFLINE_PATH.to_string(),
                 };
@@ -143,16 +160,26 @@ impl PromptInbox {
                         if qualified {
                             protocol = Protocol::Qualified;
                         }
+                        if voice_request {
+                            voice_supported = Some(true);
+                        }
                         if let Some(active_scope) = active_scope
                             && !bytes.is_empty()
                         {
-                            match decode_prompt(bytes) {
-                                Ok(text) => {
+                            let input = if voice_request && bytes == VOICE_START {
+                                Ok(Input::StartVoice {
+                                    epoch: context.voice_epoch,
+                                })
+                            } else {
+                                decode_prompt(bytes).map(Input::Text)
+                            };
+                            match input {
+                                Ok(input) => {
                                     let (accepted, mut acceptance) = oneshot::channel();
                                     if sender
                                         .send(Prompt {
                                             scope: active_scope,
-                                            text,
+                                            input,
                                             accepted,
                                         })
                                         .await
@@ -188,6 +215,10 @@ impl PromptInbox {
                         POLL_INTERVAL
                     }
                     Err(code) => {
+                        if voice_request && voice_supported.is_none() && code == FS_ERR_BAD_PARAM {
+                            voice_supported = Some(false);
+                            continue;
+                        }
                         if qualified && protocol == Protocol::Probe && code == FS_ERR_BAD_PARAM {
                             if active_scope
                                 .as_ref()
@@ -225,14 +256,24 @@ impl PromptInbox {
         }
     }
 
-    pub(super) fn set_scope(
+    #[cfg(test)]
+    fn set_scope(&self, scope: Option<PromptScope>, legacy_eligible_owner: Option<BackendId>) {
+        self.set_scope_with_voice(scope, legacy_eligible_owner, false);
+    }
+
+    pub(super) fn set_scope_with_voice(
         &self,
         scope: Option<PromptScope>,
         legacy_eligible_owner: Option<BackendId>,
+        voice_capable: bool,
     ) {
         if let Some(sender) = self.scope.as_ref() {
             let mut context = sender.borrow().clone();
+            if context.scope != scope || context.voice_capable != voice_capable {
+                context.voice_epoch = context.voice_epoch.wrapping_add(1);
+            }
             context.scope = scope;
+            context.voice_capable = voice_capable;
             // Record revocation here, before watch updates can coalesce while
             // the reader owns an in-flight read or waits for UI acceptance.
             context.legacy.observe(legacy_eligible_owner);
@@ -283,13 +324,39 @@ impl PromptInbox {
         scope: Option<&PromptScope>,
         submit: impl FnOnce(String) -> bool,
     ) {
-        let Some(prompt) = self.pending.as_ref() else {
+        let Some(Prompt {
+            scope: owner,
+            input: Input::Text(text),
+            ..
+        }) = self.pending.as_ref()
+        else {
             return;
         };
-        if scope == Some(&prompt.scope) && submit(prompt.text.clone()) {
+        if scope == Some(owner) && submit(text.clone()) {
             let prompt = self.pending.take().expect("matched pending prompt");
             let _ = prompt.accepted.send(());
         }
+    }
+
+    pub(super) fn take_voice_start(&mut self, scope: Option<&PromptScope>) -> bool {
+        let Some(Prompt {
+            scope: owner,
+            input: Input::StartVoice { epoch },
+            ..
+        }) = self.pending.as_ref()
+        else {
+            return false;
+        };
+        // Wake requests are transient. Once their view is gone, returning to it
+        // must never start a delayed microphone session.
+        let eligible = scope == Some(owner)
+            && self.scope.as_ref().is_some_and(|sender| {
+                let context = sender.borrow();
+                context.voice_capable && context.voice_epoch == *epoch
+            });
+        let prompt = self.pending.take().expect("pending voice start");
+        let _ = prompt.accepted.send(());
+        eligible
     }
 }
 
@@ -358,10 +425,10 @@ mod tests {
         let original = PromptScope::new(owner, "same-thread".into());
         let other = PromptScope::new(BackendId::new(), "same-thread".into());
         let mut tokens = HashMap::new();
-        let path = qualified_path(&original, &mut tokens);
-        assert_eq!(qualified_path(&original.clone(), &mut tokens), path);
-        assert_ne!(qualified_path(&other, &mut tokens), path);
-        let new_path = qualified_path(&PromptScope::new(owner, "new".into()), &mut tokens);
+        let path = qualified_path(&original, &mut tokens, false);
+        assert_eq!(qualified_path(&original.clone(), &mut tokens, false), path);
+        assert_ne!(qualified_path(&other, &mut tokens, false), path);
+        let new_path = qualified_path(&PromptScope::new(owner, "new".into()), &mut tokens, false);
         assert_eq!(
             path.rsplit_once('/').unwrap().0,
             new_path.rsplit_once('/').unwrap().0
@@ -411,6 +478,60 @@ mod tests {
         assert_scope_path(paths_rx.recv().await.unwrap(), "main");
         tokio::time::advance(RETRY_INTERVAL).await;
         assert_scope_path(paths_rx.recv().await.unwrap(), "main");
+    }
+
+    #[tokio::test]
+    async fn voice_capable_client_falls_back_to_v2_then_pinned_legacy() {
+        let (paths, mut paths_rx) = mpsc::unbounded_channel();
+        let mut inbox = PromptInbox::spawn_with_reader(move |path| {
+            let _ = paths.send(path.clone());
+            let result = if path == "vFile:codex-input/main" {
+                Ok(b"older kernel prompt".to_vec())
+            } else {
+                Err(FS_ERR_BAD_PARAM)
+            };
+            async move { result }
+        });
+        let original = scope("main");
+        inbox.set_scope_with_voice(Some(original.clone()), Some(original.backend_id), true);
+        let v3 = paths_rx.recv().await.unwrap();
+        let v2 = paths_rx.recv().await.unwrap();
+        assert_eq!(v3.replacen("/v3/", "/v2/", 1), v2);
+        assert_scope_path(v2, "main");
+        assert_eq!(paths_rx.recv().await.unwrap(), "vFile:codex-input/main");
+        inbox.receive().await;
+        assert!(!inbox.take_voice_start(Some(&original)));
+        inbox.try_deliver(Some(&original), |text| text == "older kernel prompt");
+        assert!(inbox.can_receive());
+    }
+
+    #[tokio::test]
+    async fn voice_request_is_consumed_once_and_expires_when_the_view_changes() {
+        let original = scope("main");
+        for leave_view in [false, true] {
+            let mut first = true;
+            let mut inbox = PromptInbox::spawn_with_reader(move |path| {
+                assert!(path.starts_with("vFile:codex-input/v3/"));
+                let bytes = if std::mem::take(&mut first) {
+                    VOICE_START.to_vec()
+                } else {
+                    Vec::new()
+                };
+                async move { Ok(bytes) }
+            });
+            inbox.set_scope_with_voice(Some(original.clone()), None, true);
+            inbox.receive().await;
+            if leave_view {
+                inbox.set_scope_with_voice(Some(scope("other")), None, true);
+                inbox.set_scope_with_voice(Some(original.clone()), None, true);
+            }
+            inbox.try_deliver(Some(&original), |_| {
+                panic!("voice control became prompt text")
+            });
+            assert_eq!(inbox.take_voice_start(Some(&original)), !leave_view);
+            assert!(!inbox.take_voice_start(Some(&original)));
+            assert!(inbox.can_receive());
+        }
     }
 
     #[tokio::test(start_paused = true)]

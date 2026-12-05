@@ -35,6 +35,7 @@ impl ChatWidget {
         self.bottom_pane.show_selection_view(SelectionViewParams {
             title: Some("Voice settings".to_string()),
             items: vec![
+                #[cfg(not(target_os = "trueos"))]
                 SelectionItem {
                     name: "Set sound devices".to_string(),
                     actions: vec![Box::new(|tx| tx.send(AppEvent::OpenRealtimeSoundDevices))],

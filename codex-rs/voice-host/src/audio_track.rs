@@ -82,6 +82,7 @@ impl AudioTrack {
     /// Reuse the encoded packet and pace it by the same RTP clock as live capture.
     #[cfg(any(
         target_os = "macos",
+        target_os = "trueos",
         all(target_os = "linux", target_env = "gnu"),
         all(windows, target_env = "msvc")
     ))]

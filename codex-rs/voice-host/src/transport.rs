@@ -80,6 +80,32 @@ impl Transport {
     }
 
     async fn with_runtime(runtime: Arc<dyn webrtc::runtime::Runtime>) -> Result<Self> {
+        Self::with_addresses(
+            runtime,
+            vec!["0.0.0.0:0", "[::]:0"],
+            vec!["0.0.0.0:0", "[::]:0"],
+        )
+        .await
+    }
+
+    #[cfg(target_os = "trueos")]
+    pub(crate) async fn new_native(address: std::net::Ipv4Addr) -> Result<Self> {
+        Self::with_addresses(
+            Arc::new(crate::transport_runtime::VoiceRuntime::default()),
+            vec![std::net::SocketAddr::from((address, 0))],
+            Vec::new(),
+        )
+        .await
+    }
+
+    async fn with_addresses<A>(
+        runtime: Arc<dyn webrtc::runtime::Runtime>,
+        udp_addrs: Vec<A>,
+        tcp_addrs: Vec<A>,
+    ) -> Result<Self>
+    where
+        A: std::net::ToSocketAddrs + Send + Sync + 'static,
+    {
         let (media, audio) = crate::audio_track::AudioTrack::new()?;
         let (incoming, ingress) = crate::incoming::Incoming::new();
         let gathered = Arc::new(Notify::new());
@@ -97,8 +123,8 @@ impl Transport {
                 .with_runtime(runtime)
                 .with_setting_engine(settings)
                 .with_handler(Arc::new(Events(gathered.clone())))
-                .with_udp_addrs(vec!["0.0.0.0:0", "[::]:0"])
-                .with_tcp_addrs(vec!["0.0.0.0:0", "[::]:0"])
+                .with_udp_addrs(udp_addrs)
+                .with_tcp_addrs(tcp_addrs)
                 .with_data_channel_send_buffer_limit(/*bytes*/ 64 * 1024)
                 .with_sctp_receive_buffer_size(/*size*/ 64 * 1024)
                 .build()

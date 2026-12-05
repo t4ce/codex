@@ -4709,11 +4709,16 @@ dependencies = [
  "ctor 0.6.3",
  "futures",
  "libc",
+ "opus",
  "pretty_assertions",
+ "rand 0.9.3",
+ "rtc",
  "serde",
  "serde_json",
  "tokio",
  "tracing",
+ "trueos",
+ "webrtc",
 ]
 
 [[package]]

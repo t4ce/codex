@@ -1621,10 +1621,20 @@ See the Codex keymap documentation for supported actions and examples."
                     } else {
                         None
                     };
-                    native_prompt_inbox.set_scope(
+                    let voice_capable = cfg!(feature = "voice")
+                        && codex_realtime_webrtc::RealtimeWebrtcSession::is_supported()
+                        && app.overlay.is_none();
+                    native_prompt_inbox.set_scope_with_voice(
                         scope.clone(),
                         backends.native_prompt_legacy_owner(&app.config.features),
+                        voice_capable,
                     );
+                    if native_prompt_inbox.take_voice_start(scope.as_ref())
+                        && app.voice_owner_thread_id().is_none()
+                    {
+                        app.cancel_transcript_browsing(tui);
+                        app.control_voice(crate::app_event::VoiceControl::Toggle);
+                    }
                     native_prompt_inbox.try_deliver(scope.as_ref(), |text| {
                         app.chat_widget.submit_trueos_prompt(text)
                     });
