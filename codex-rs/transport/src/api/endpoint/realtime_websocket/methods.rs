@@ -1126,6 +1126,8 @@ impl RealtimeWebsocketClient {
         };
         let tls_mode = match tls_config {
             Some(tls_config) => WebSocketTlsMode::Rustls(tls_config),
+            // Use the same bundled trust roots as other Codex WebSockets on TRUEOS.
+            None if cfg!(target_os = "trueos") => WebSocketTlsMode::ExplicitCodexTls,
             None => WebSocketTlsMode::TungsteniteDefault,
         };
         let connector = WebSocketConnector::new_with_tls_mode(&self.http_client_factory, tls_mode)

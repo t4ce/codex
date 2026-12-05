@@ -115,6 +115,9 @@ impl Transport {
         let attempts = u16::try_from(WAIT.as_millis() / check_interval.as_millis())
             .map_err(|_| "invalid voice ICE attempt budget")?;
         let mut settings = webrtc::peer_connection::SettingEngine::default();
+        // The native peer advertises its IPv4 address and has no multicast DNS socket.
+        #[cfg(target_os = "trueos")]
+        settings.set_multicast_dns_mode(rtc::ice::mdns::MulticastDnsMode::Disabled);
         settings.set_ice_connection_attempts(Some(check_interval), Some(attempts));
         let connection: Arc<dyn PeerConnection> = Arc::new(
             PeerConnectionBuilder::new()

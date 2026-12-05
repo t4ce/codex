@@ -1,7 +1,6 @@
-//! TRUEOS owns the microphone and speaker. The Codex session owns Opus and WebRTC.
+//! The native media worker owns Opus and WebRTC and uses TRUEOS audio devices.
 
 use std::collections::VecDeque;
-use std::future::Future;
 use std::net::Ipv4Addr;
 use std::time::Duration;
 use std::time::Instant;
@@ -18,7 +17,6 @@ use tokio::sync::MutexGuard;
 use crate::AudioControls;
 use crate::AudioDeviceSelection;
 use crate::AudioState;
-use crate::ConnectionError;
 use crate::SessionDescription;
 use crate::audio_track::EncodedAudio;
 use crate::transport::AnswerOutcome;
@@ -36,25 +34,20 @@ const OPUS_MAX_FRAME_SAMPLES: usize = 5_760;
 const PLAYOUT_IDLE: Duration = Duration::from_millis(300);
 const MAX_PLAYOUT_BYTES: usize = SAMPLE_RATE as usize * CHANNELS * size_of::<i16>() * 100;
 const MAX_PACKETS_PER_POLL: usize = 8;
-pub(crate) const AUDIO_PERIOD: Duration = Duration::from_millis(20);
+const PLAYBACK_BUSY: i64 = -16;
+pub const AUDIO_PERIOD: Duration = Duration::from_millis(20);
 
 // Keep a retiring mic request ahead of the next session's open on the same VM.
 static MICROPHONE: Mutex<()> = Mutex::const_new(());
 
-pub(crate) struct NativeVoice {
+#[derive(Default)]
+pub struct NativeVoice {
     transport: Option<Transport>,
     audio: Option<Audio>,
 }
 
 impl NativeVoice {
-    pub(crate) fn new() -> Self {
-        Self {
-            transport: None,
-            audio: None,
-        }
-    }
-
-    pub(crate) async fn start_transport(mut self) -> Result<(Self, SessionDescription)> {
+    pub async fn start_transport(&mut self) -> Result<SessionDescription> {
         let address: [u8; 4] = vfile(ADDRESS)
             .await?
             .try_into()
@@ -76,38 +69,29 @@ impl NativeVoice {
             .offer()
             .await
             .map_err(anyhow::Error::msg)?;
-        Ok((self, sdp.try_into().map_err(anyhow::Error::msg)?))
+        sdp.try_into().map_err(anyhow::Error::msg)
     }
 
-    pub(crate) async fn apply_answer(self, answer: SessionDescription) -> Result<Self> {
+    /// Return `false` when negotiation timed out.
+    pub async fn apply_answer(&mut self, answer: SessionDescription) -> Result<bool> {
         let transport = self
             .transport
             .as_ref()
             .context("missing TRUEOS voice peer")?;
-        match transport
+        let outcome = transport
             .apply_answer(answer.into_sdp())
             .await
-            .map_err(anyhow::Error::msg)?
-        {
-            AnswerOutcome::Ready => Ok(self),
-            AnswerOutcome::TimedOut => Err(ConnectionError::NegotiationTimedOut.into()),
-        }
+            .map_err(anyhow::Error::msg)?;
+        Ok(matches!(outcome, AnswerOutcome::Ready))
     }
 
-    pub(crate) async fn open_devices(mut self, _: AudioDeviceSelection) -> Result<Self> {
+    pub async fn open_devices(&mut self, _: AudioDeviceSelection) -> Result<()> {
         // Opening capture waits until the first ordered unmuted control state.
         self.audio = Some(Audio::new(MICROPHONE.lock().await)?);
-        Ok(self)
+        Ok(())
     }
 
-    pub(crate) fn begin_audio_controls(
-        &mut self,
-        controls: AudioControls,
-    ) -> Result<impl Future<Output = Result<()>> + '_> {
-        Ok(self.set_audio_controls(controls))
-    }
-
-    pub(crate) async fn set_audio_controls(&mut self, controls: AudioControls) -> Result<()> {
+    pub async fn set_audio_controls(&mut self, controls: AudioControls) -> Result<()> {
         let audio = self
             .audio
             .as_mut()
@@ -133,7 +117,7 @@ impl NativeVoice {
         Ok(())
     }
 
-    pub(crate) async fn inspect_audio(&mut self) -> Result<AudioState> {
+    pub async fn service_audio(&mut self) -> Result<AudioState> {
         let Some(audio) = self.audio.as_mut() else {
             return Ok(AudioState::default());
         };
@@ -173,12 +157,19 @@ impl NativeVoice {
         Ok(state)
     }
 
-    pub(crate) async fn close(mut self) -> Result<()> {
-        self.audio.take();
-        if let Some(mut transport) = self.transport.take() {
-            transport.close().await.map_err(anyhow::Error::msg)?;
-        }
-        Ok(())
+    pub async fn close(mut self) -> Result<()> {
+        let capture_result = match self.audio.take() {
+            Some(mut audio) => {
+                drop(audio.playback.take());
+                audio.capture.set_enabled(false).await
+            }
+            None => Ok(()),
+        };
+        let transport_result = match self.transport.take() {
+            Some(mut transport) => transport.close().await.map_err(anyhow::Error::msg),
+            None => Ok(()),
+        };
+        capture_result.and(transport_result)
     }
 }
 
@@ -255,12 +246,11 @@ impl Audio {
             self.playback = None;
         }
         if self.playback.is_none() {
-            self.playback = Some(Playback::open()?);
+            self.playback = Playback::open()?;
         }
-        let playback = self
-            .playback
-            .as_mut()
-            .context("TRUEOS playback unavailable")?;
+        let Some(playback) = self.playback.as_mut() else {
+            return Ok(0);
+        };
         playback.append(&self.playback_bytes, frames)?;
         Ok(peak(samples))
     }
@@ -342,16 +332,21 @@ struct Playback {
 }
 
 impl Playback {
-    fn open() -> Result<Self> {
-        let stream = audio_stream(10, 0, &[])?;
+    fn open() -> Result<Option<Self>> {
+        // Use the standard Jack and HTTP routing shared with PTTS.
+        let stream = audio_stream(0, 0, &[])?;
+        // A shared producer slot can be occupied by another audio source.
+        if stream == PLAYBACK_BUSY {
+            return Ok(None);
+        }
         ensure!(stream > 0, "TRUEOS voice playback returned no stream");
         let now = Instant::now();
-        Ok(Self {
+        Ok(Some(Self {
             stream: Some(stream as u64),
             bytes: 0,
             buffered_until: now,
             finish_at: now,
-        })
+        }))
     }
 
     fn append(&mut self, pcm: &[u8], frames: usize) -> Result<()> {
@@ -399,7 +394,10 @@ fn audio_stream(action: u32, stream: u64, pcm: &[u8]) -> Result<i64> {
     // The syscall copies the bounded PCM synchronously and never retains the guest pointer.
     let result =
         unsafe { trueos_cabi_http_audio_stream_v1(action, stream, pcm.as_ptr(), pcm.len()) };
-    ensure!(result >= 0, "TRUEOS voice playback failed ({result})");
+    ensure!(
+        result >= 0 || (action == 0 && result == PLAYBACK_BUSY),
+        "TRUEOS voice playback failed ({result})"
+    );
     Ok(result)
 }
 

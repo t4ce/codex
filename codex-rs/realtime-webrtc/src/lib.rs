@@ -1,26 +1,28 @@
-#[cfg(all(feature = "voice", target_os = "trueos"))]
+#[cfg(all(feature = "native-media", target_os = "trueos"))]
 #[path = "../../voice-host/src/audio_track.rs"]
 mod audio_track;
+#[cfg(feature = "callex-protocol")]
+pub mod callex_protocol;
 #[cfg(feature = "voice")]
 mod client;
 #[cfg(feature = "voice")]
 mod helper_exit;
-#[cfg(all(feature = "voice", target_os = "trueos"))]
+#[cfg(all(feature = "native-media", target_os = "trueos"))]
 #[path = "../../voice-host/src/incoming.rs"]
 mod incoming;
 #[cfg(all(feature = "voice", any(target_os = "linux", test)))]
 mod linux_alsa;
 #[cfg(feature = "voice")]
 mod message_reader;
-#[cfg(all(feature = "voice", target_os = "trueos"))]
-mod native;
+#[cfg(all(feature = "native-media", target_os = "trueos"))]
+pub mod native;
 mod protocol;
 #[cfg(feature = "voice")]
 mod session;
-#[cfg(all(feature = "voice", target_os = "trueos"))]
+#[cfg(all(feature = "native-media", target_os = "trueos"))]
 #[path = "../../voice-host/src/transport.rs"]
 mod transport;
-#[cfg(all(feature = "voice", target_os = "trueos"))]
+#[cfg(all(feature = "native-media", target_os = "trueos"))]
 #[path = "../../voice-host/src/transport_runtime.rs"]
 mod transport_runtime;
 #[cfg(not(feature = "voice"))]
@@ -51,7 +53,12 @@ pub use session::RealtimeWebrtcSessionHandle;
 #[cfg(feature = "voice")]
 pub use session::StartedRealtimeWebrtcSession;
 #[cfg(not(feature = "voice"))]
-pub use voice_disabled::{
-    ConnectionError, RealtimeWebrtcSession, RealtimeWebrtcSessionHandle,
-    StartedRealtimeWebrtcSession, VoiceHost,
-};
+pub use voice_disabled::ConnectionError;
+#[cfg(not(feature = "voice"))]
+pub use voice_disabled::RealtimeWebrtcSession;
+#[cfg(not(feature = "voice"))]
+pub use voice_disabled::RealtimeWebrtcSessionHandle;
+#[cfg(not(feature = "voice"))]
+pub use voice_disabled::StartedRealtimeWebrtcSession;
+#[cfg(not(feature = "voice"))]
+pub use voice_disabled::VoiceHost;

@@ -1,4 +1,4 @@
-//! Synchronous UI handles for one helper-owning actor. Closing any handle or dropping the last
+//! Synchronous UI handles for one voice control actor. Closing any handle or dropping the last
 //! owner cancels pending I/O; bounded, ordered commands preserve every mute transition.
 //! A shared process-lifetime runtime keeps child reapers alive after an actor stops.
 
@@ -22,7 +22,10 @@ use crate::SessionDescription;
 #[cfg(not(target_os = "trueos"))]
 use crate::VoiceHost as SessionVoice;
 #[cfg(target_os = "trueos")]
-use crate::native::NativeVoice as SessionVoice;
+#[path = "callex_client.rs"]
+mod callex_client;
+#[cfg(target_os = "trueos")]
+use self::callex_client::CallexClient as SessionVoice;
 
 // Handshake (5s), runtime initialization (30s), offer gathering (20s), plus overhead.
 const STARTUP_WAIT: Duration = Duration::from_secs(/*secs*/ 60);
@@ -58,7 +61,7 @@ impl Drop for Owner {
     }
 }
 
-/// A cloned handle shares ownership; native media remains entirely inside the child process.
+/// A cloned handle shares ownership. Media stays inside the voice helper.
 #[derive(Clone)]
 pub struct RealtimeWebrtcSessionHandle(Arc<Owner>);
 
@@ -162,7 +165,10 @@ impl RealtimeWebrtcSession {
                         )?
                     };
                     #[cfg(target_os = "trueos")]
-                    let host = SessionVoice::new();
+                    let host = report_failure(
+                        ConnectionError::HelperStartup,
+                        SessionVoice::connect().await,
+                    )?;
                     let (host, sdp) =
                         report_failure(ConnectionError::Transport, host.start_transport().await)?;
                     offer
@@ -296,11 +302,7 @@ async fn run(
     selection: AudioDeviceSelection,
 ) -> Result<()> {
     let mut connected = false;
-    #[cfg(target_os = "trueos")]
-    let period = crate::native::AUDIO_PERIOD;
-    #[cfg(not(target_os = "trueos"))]
-    let period = Duration::from_millis(/*millis*/ 50);
-    let mut poll = tokio::time::interval(period);
+    let mut poll = tokio::time::interval(Duration::from_millis(/*millis*/ 50));
     poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         tokio::select! {
@@ -338,7 +340,9 @@ async fn run(
                 Some(Command::Answer(..)) => anyhow::bail!("voice answer already applied"),
                 None => return report_failure(ConnectionError::Shutdown, host.close().await),
             },
-            _ = poll.tick() => {
+            // Callex starts media after controls are restored. Before that,
+            // only the desktop helper needs inspection to detect child loss.
+            _ = poll.tick(), if !cfg!(target_os = "trueos") || connected => {
                 let audio = report_failure(ConnectionError::AudioSession, host.inspect_audio().await)?;
                 state.microphone.fetch_max(audio.microphone_peak, Ordering::Release);
                 state.speaker.fetch_max(audio.speaker_peak, Ordering::Release);
