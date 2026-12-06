@@ -34,6 +34,7 @@ const OPUS_MAX_FRAME_SAMPLES: usize = 5_760;
 const PLAYOUT_IDLE: Duration = Duration::from_millis(300);
 const MAX_PLAYOUT_BYTES: usize = SAMPLE_RATE as usize * CHANNELS * size_of::<i16>() * 100;
 const MAX_PACKETS_PER_POLL: usize = 8;
+const MAX_PLAYBACK_APPEND_BYTES: usize = 64 * 1024;
 const PLAYBACK_BUSY: i64 = -16;
 pub const AUDIO_PERIOD: Duration = Duration::from_millis(20);
 
@@ -104,6 +105,7 @@ impl NativeVoice {
             .incoming
             .set_suppressed(controls.speaker_suppressed)
             .map_err(anyhow::Error::msg)?;
+        audio.speaker_suppressed = controls.speaker_suppressed;
         if controls.speaker_suppressed {
             audio.playback = None;
             audio.last_sequence = None;
@@ -157,9 +159,21 @@ impl NativeVoice {
         Ok(state)
     }
 
-    pub async fn close(mut self) -> Result<()> {
+    pub fn play_cue(&mut self, pcm: &[u8]) {
+        if let Some(audio) = self.audio.as_mut() {
+            audio.play_cue(pcm);
+        }
+    }
+
+    pub async fn close(mut self, end_cue: Option<&[u8]>) -> Result<()> {
         let capture_result = match self.audio.take() {
             Some(mut audio) => {
+                if let Some(pcm) = end_cue {
+                    audio.play_cue(pcm);
+                    if let Some(playback) = audio.playback.take() {
+                        playback.finish();
+                    }
+                }
                 drop(audio.playback.take());
                 audio.capture.set_enabled(false).await
             }
@@ -187,6 +201,7 @@ impl Drop for NativeVoice {
 struct Audio {
     capture: Capture,
     playback: Option<Playback>,
+    speaker_suppressed: bool,
     last_sequence: Option<u16>,
     encoder: opus::Encoder,
     decoder: opus::Decoder,
@@ -204,6 +219,7 @@ impl Audio {
                 pending: VecDeque::with_capacity(FRAME_SAMPLES * 2),
             },
             playback: None,
+            speaker_suppressed: false,
             last_sequence: None,
             encoder: opus::Encoder::new(
                 SAMPLE_RATE,
@@ -217,6 +233,40 @@ impl Audio {
                 OPUS_MAX_FRAME_SAMPLES * CHANNELS * size_of::<i16>(),
             ),
         })
+    }
+
+    fn play_cue(&mut self, pcm: &[u8]) {
+        if self.speaker_suppressed {
+            return;
+        }
+        if let Err(error) = self.append_cue(pcm) {
+            self.playback = None;
+            trueos::logl::log_record(
+                trueos::logl::level::WARN,
+                "callex",
+                format_args!("voice cue playback: {error}"),
+            );
+        }
+    }
+
+    fn append_cue(&mut self, pcm: &[u8]) -> Result<()> {
+        if self.playback.is_none() {
+            self.playback = Playback::open()?;
+        }
+        let Some(playback) = self.playback.as_mut() else {
+            return Ok(());
+        };
+        // The stream ABI accepts heap-backed PCM. Reuse the decode output
+        // buffer and append cues on the same FIFO as remote audio.
+        for chunk in pcm.chunks(MAX_PLAYBACK_APPEND_BYTES) {
+            self.playback_bytes.clear();
+            self.playback_bytes.extend_from_slice(chunk);
+            playback.append(
+                &self.playback_bytes,
+                chunk.len() / (CHANNELS * size_of::<i16>()),
+            )?;
+        }
+        Ok(())
     }
 
     fn play(&mut self, packet: Packet) -> Result<u16> {

@@ -20,7 +20,8 @@ const POLL_INTERVAL: Duration = Duration::from_millis(200);
 const RETRY_INTERVAL: Duration = Duration::from_secs(2);
 const MAX_PROMPT_BYTES: usize = 16 * 1024;
 const OFFLINE_PATH: &str = "vFile:codex-input/offline";
-const VOICE_START: &[u8] = b"\0voice-start";
+// Retain the V3 wire tag sent by existing TRUEOS kernels.
+const VOICE_ACTIVATION: &[u8] = b"\0voice-start";
 // Older kernels return BAD_PARAM for a scope version they do not recognize.
 const FS_ERR_BAD_PARAM: i32 = -4;
 
@@ -47,7 +48,7 @@ struct Prompt {
 
 enum Input {
     Text(String),
-    StartVoice { epoch: u64 },
+    VoiceActivation { epoch: u64 },
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -166,8 +167,8 @@ impl PromptInbox {
                         if let Some(active_scope) = active_scope
                             && !bytes.is_empty()
                         {
-                            let input = if voice_request && bytes == VOICE_START {
-                                Ok(Input::StartVoice {
+                            let input = if voice_request && bytes == VOICE_ACTIVATION {
+                                Ok(Input::VoiceActivation {
                                     epoch: context.voice_epoch,
                                 })
                             } else {
@@ -338,23 +339,22 @@ impl PromptInbox {
         }
     }
 
-    pub(super) fn take_voice_start(&mut self, scope: Option<&PromptScope>) -> bool {
+    pub(super) fn take_voice_activation(&mut self, scope: Option<&PromptScope>) -> bool {
         let Some(Prompt {
             scope: owner,
-            input: Input::StartVoice { epoch },
+            input: Input::VoiceActivation { epoch },
             ..
         }) = self.pending.as_ref()
         else {
             return false;
         };
-        // Wake requests are transient. Once their view is gone, returning to it
-        // must never start a delayed microphone session.
+        // Wake requests are transient. Discard them once the view changes.
         let eligible = scope == Some(owner)
             && self.scope.as_ref().is_some_and(|sender| {
                 let context = sender.borrow();
                 context.voice_capable && context.voice_epoch == *epoch
             });
-        let prompt = self.pending.take().expect("pending voice start");
+        let prompt = self.pending.take().expect("pending voice activation");
         let _ = prompt.accepted.send(());
         eligible
     }
@@ -500,7 +500,7 @@ mod tests {
         assert_scope_path(v2, "main");
         assert_eq!(paths_rx.recv().await.unwrap(), "vFile:codex-input/main");
         inbox.receive().await;
-        assert!(!inbox.take_voice_start(Some(&original)));
+        assert!(!inbox.take_voice_activation(Some(&original)));
         inbox.try_deliver(Some(&original), |text| text == "older kernel prompt");
         assert!(inbox.can_receive());
     }
@@ -513,7 +513,7 @@ mod tests {
             let mut inbox = PromptInbox::spawn_with_reader(move |path| {
                 assert!(path.starts_with("vFile:codex-input/v3/"));
                 let bytes = if std::mem::take(&mut first) {
-                    VOICE_START.to_vec()
+                    VOICE_ACTIVATION.to_vec()
                 } else {
                     Vec::new()
                 };
@@ -528,8 +528,8 @@ mod tests {
             inbox.try_deliver(Some(&original), |_| {
                 panic!("voice control became prompt text")
             });
-            assert_eq!(inbox.take_voice_start(Some(&original)), !leave_view);
-            assert!(!inbox.take_voice_start(Some(&original)));
+            assert_eq!(inbox.take_voice_activation(Some(&original)), !leave_view);
+            assert!(!inbox.take_voice_activation(Some(&original)));
             assert!(inbox.can_receive());
         }
     }

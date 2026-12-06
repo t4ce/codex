@@ -24,6 +24,3 @@ impl ChatWidget {
         crate::terminal_image::detect_pet_image_support()
     }
 }
-
-/// The response tee performs no classification or Spirit calls in this Hull.
-pub(super) type ResponsePresentation = crate::trueos_lily::ResponsePresentation;

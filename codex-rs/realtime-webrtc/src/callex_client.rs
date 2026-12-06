@@ -41,7 +41,6 @@ impl CallexClient {
     pub(super) async fn connect() -> Result<Self> {
         let stream = timeout(STARTUP, async {
             let _gate = STARTUP_GATE.lock().await;
-            let mut install_queued = false;
             let mut launch_queued = false;
             loop {
                 if let Ok(Ok(stream)) = timeout(CONNECT_ATTEMPT, TcpStream::connect(ADDRESS)).await
@@ -49,26 +48,13 @@ impl CallexClient {
                     return Ok(stream);
                 }
                 if !launch_queued {
-                    match launch_with_destination("callex", "", LaunchDestination::Headless) {
+                    // Resolve cold launches through Apps so calls pick up a newly published worker.
+                    match launch_with_destination(
+                        "apps",
+                        "launch --headless callex\n",
+                        LaunchDestination::Headless,
+                    ) {
                         Ok(()) => launch_queued = true,
-                        // Apps imports the worker into AppDB. Keep checking for it
-                        // so subsequent calls can use the installed archive too.
-                        Err(-2) if !install_queued => {
-                            match launch_with_destination(
-                                "apps",
-                                "install callex\n",
-                                LaunchDestination::Headless,
-                            ) {
-                                Ok(()) => install_queued = true,
-                                Err(-16) => {}
-                                Err(status) => {
-                                    return Err(io::Error::other(format!(
-                                        "Callex installation request failed ({status})"
-                                    )));
-                                }
-                            }
-                        }
-                        Err(-2) => {}
                         // The kernel did not enqueue a request when its launch pool was full.
                         Err(-16) => {}
                         Err(status) => {

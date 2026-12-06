@@ -546,8 +546,6 @@ pub(crate) struct ChatWidget {
     codex_op_target: CodexOpTarget,
     bottom_pane: BottomPane,
     transcript: TranscriptState,
-    #[cfg(target_os = "trueos")]
-    spirit_response: spirit_trueos::ResponsePresentation,
     #[cfg(any(target_os = "trueos", test))]
     local_speech: crate::trueos_tts::ReadAloud,
     config: Config,

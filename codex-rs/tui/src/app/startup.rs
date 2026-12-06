@@ -1629,9 +1629,7 @@ See the Codex keymap documentation for supported actions and examples."
                         backends.native_prompt_legacy_owner(&app.config.features),
                         voice_capable,
                     );
-                    if native_prompt_inbox.take_voice_start(scope.as_ref())
-                        && app.voice_owner_thread_id().is_none()
-                    {
+                    if native_prompt_inbox.take_voice_activation(scope.as_ref()) {
                         app.cancel_transcript_browsing(tui);
                         app.control_voice(crate::app_event::VoiceControl::Toggle);
                     }

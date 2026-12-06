@@ -144,18 +144,6 @@ impl ChatWidget {
                             &notification.item_id,
                         ))
                 {
-                    #[cfg(target_os = "trueos")]
-                    if !from_replay
-                        && self
-                            .transcript
-                            .active_streamed_agent_message
-                            .as_ref()
-                            .is_some_and(|(turn, item)| {
-                                turn != &notification.turn_id || item != &notification.item_id
-                            })
-                    {
-                        self.spirit_response.clear();
-                    }
                     #[cfg(any(target_os = "trueos", test))]
                     if !from_replay
                         && self.should_speak_locally(&notification.turn_id)
@@ -171,10 +159,6 @@ impl ChatWidget {
                     }
                     self.transcript.active_streamed_agent_message =
                         Some((notification.turn_id, notification.item_id));
-                    #[cfg(target_os = "trueos")]
-                    if !from_replay {
-                        self.spirit_response.delta(&notification.delta);
-                    }
                     self.on_agent_message_delta(notification.delta);
                 }
             }
@@ -717,15 +701,7 @@ impl ChatWidget {
                 if self.transcript.active_streamed_agent_message.as_ref() != Some(&key)
                     && self.transcript.last_flushed_agent_message.as_ref() != Some(&key)
                 {
-                    #[cfg(target_os = "trueos")]
-                    if replay_kind.is_none() {
-                        self.spirit_response.clear();
-                    }
                     self.transcript.active_streamed_agent_message = Some(key);
-                    #[cfg(target_os = "trueos")]
-                    if replay_kind.is_none() {
-                        self.spirit_response.delta(&text);
-                    }
                     self.on_agent_message_delta(text);
                 }
             }

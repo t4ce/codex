@@ -122,8 +122,6 @@ impl ChatWidget {
                 skills: None,
             }),
             transcript: TranscriptState::new(active_cell),
-            #[cfg(target_os = "trueos")]
-            spirit_response: super::spirit_trueos::ResponsePresentation::default(),
             #[cfg(any(target_os = "trueos", test))]
             local_speech: crate::trueos_tts::ReadAloud::new(),
             raw_output_mode: local_settings.tui.raw_output_mode,

@@ -128,7 +128,8 @@ impl CueLedger {
             SpeechPhase::Thought => (&mut entry.thought, "startthink"),
             SpeechPhase::Talk => (&mut entry.talk, "starttalk"),
         };
-        let mut body = serde_json::json!({ "text": text });
+        // An explicit neutral label keeps Codex speech on PTTS's default tone.
+        let mut body = serde_json::json!({ "text": text, "label": "Static" });
         if spirit_talk {
             // A v4 UUID's variant bits make its low half nonzero.
             let turn = entry
@@ -751,7 +752,7 @@ mod tests {
                 health.turn_cues,
                 false
             ),
-            serde_json::json!({"text":"Hello."})
+            serde_json::json!({"text":"Hello.", "label":"Static"})
         );
         cues.speech_response(old.clone(), SpeechPhase::Talk, health.turn_cues, 100);
         assert!(cues.take_end(&old, true).is_none());
@@ -795,7 +796,7 @@ mod tests {
         let continuation = cues.speech_body(turn.clone(), SpeechPhase::Talk, "More.", true, true);
         assert_eq!(
             continuation,
-            serde_json::json!({"text":"More.", "spirit_turn":marker})
+            serde_json::json!({"text":"More.", "label":"Static", "spirit_turn":marker})
         );
         assert_eq!(
             cues.take_end(&turn, true),
