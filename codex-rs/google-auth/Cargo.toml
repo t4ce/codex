@@ -1,0 +1,39 @@
+[package]
+edition.workspace = true
+license.workspace = true
+name = "codex-google-auth"
+version.workspace = true
+
+# TRUEOS: Google credentials for the Gemini provider. Only crates built with
+# their `googleauth` feature depend on this crate, so default upstream builds
+# never compile it.
+
+[lib]
+doctest = false
+name = "codex_google_auth"
+path = "src/lib.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+base64 = { workspace = true }
+codex-login = { workspace = true }
+codex-transport = { workspace = true }
+codex-utils-paths = { workspace = true }
+http = { workspace = true }
+rand = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["sync"] }
+tracing = { workspace = true }
+url = { workspace = true }
+
+[target.'cfg(target_os = "trueos")'.dependencies]
+trueos = { workspace = true }
+
+[dev-dependencies]
+pretty_assertions = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt"] }

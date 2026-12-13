@@ -1,4 +1,7 @@
 pub(crate) mod images;
+// TRUEOS: Gemini generateContent endpoint.
+#[cfg(feature = "googleauth")]
+pub(crate) mod gemini;
 pub(crate) mod memories;
 pub(crate) mod models;
 pub(crate) mod realtime_call;
@@ -9,6 +12,8 @@ mod responses_websocket_probe;
 pub(crate) mod search;
 mod session;
 
+#[cfg(feature = "googleauth")]
+pub use gemini::GeminiClient;
 pub use images::ImageRequestError;
 pub use images::ImagesClient;
 pub use memories::MemoriesClient;

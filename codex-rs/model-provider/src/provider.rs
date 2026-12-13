@@ -478,6 +478,10 @@ pub(crate) fn create_model_provider_with_runtime(
     if provider_info.is_gcp() {
         return Arc::new(GcpModelProvider::new(provider_info, auth_manager));
     }
+    #[cfg(feature = "googleauth")]
+    if provider_info.is_gemini() {
+        return Arc::new(crate::gemini::GeminiModelProvider::new(provider_info));
+    }
     Arc::new(ConfiguredModelProvider::new(
         provider_info,
         auth_manager,

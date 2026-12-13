@@ -35,6 +35,10 @@ use std::sync::atomic::Ordering;
 
 #[path = "client_tool_metadata.rs"]
 mod tool_metadata;
+// TRUEOS: Gemini wire protocol (`googleauth` feature).
+#[cfg(feature = "googleauth")]
+#[path = "client_gemini.rs"]
+mod gemini;
 
 use crate::CodexResponsesHeaders;
 use crate::PromptCacheKey;
@@ -2659,6 +2663,26 @@ impl ModelClientSession {
                     )
                     .await
             }
+            #[cfg(feature = "googleauth")]
+            WireApi::Gemini => {
+                gemini::stream_gemini(
+                    &self.client,
+                    prompt,
+                    model_info,
+                    session_telemetry,
+                    effort,
+                    summary,
+                    responses_metadata,
+                    inference_trace,
+                )
+                .await
+            }
+            // A dependency enabled the Gemini wire protocol without this crate's feature.
+            #[cfg(not(feature = "googleauth"))]
+            #[allow(unreachable_patterns)]
+            _ => Err(CodexErr::InvalidRequest(format!(
+                "wire_api `{wire_api}` requires Codex built with the googleauth feature"
+            ))),
         }
     }
 

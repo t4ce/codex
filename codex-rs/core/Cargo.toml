@@ -8,6 +8,12 @@ version.workspace = true
 default = []
 external-reporting = ["codex-exec-server/external-reporting", "codex-otel/external-reporting", "codex-feedback/external-reporting", "codex-analytics/external-reporting"]
 voice = []
+# TRUEOS: Google Gemini provider (wire protocol, provider, Google credentials).
+googleauth = [
+    "codex-model-provider/googleauth",
+    "codex-model-provider-info/googleauth",
+    "codex-transport/googleauth",
+]
 
 [lib]
 name = "codex_core"

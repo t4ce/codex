@@ -87,6 +87,7 @@ members = [
     "keyring-store",
     "file-search",
     "file-watcher",
+    "google-auth",
     "linux-sandbox",
     "lmstudio",
     "login",
@@ -255,6 +256,7 @@ codex-install-context = { path = "install-context" }
 codex-file-search = { path = "file-search" }
 codex-file-watcher = { path = "file-watcher" }
 codex-git-utils = { path = "git-utils" }
+codex-google-auth = { path = "google-auth" }
 codex-guardian-context = { path = "guardian-context" }
 codex-hooks = { path = "hooks" }
 codex-history = { path = "history" }

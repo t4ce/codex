@@ -58,6 +58,8 @@ pub use crate::api::common::WS_REQUEST_HEADER_TRACEPARENT_CLIENT_METADATA_KEY;
 pub use crate::api::common::WS_REQUEST_HEADER_TRACESTATE_CLIENT_METADATA_KEY;
 pub use crate::api::common::create_text_param_for_request;
 pub use crate::api::common::response_create_client_metadata;
+#[cfg(feature = "googleauth")]
+pub use crate::api::endpoint::GeminiClient;
 pub use crate::api::endpoint::ImageRequestError;
 pub use crate::api::endpoint::ImagesClient;
 pub use crate::api::endpoint::MemoriesClient;

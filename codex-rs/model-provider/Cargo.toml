@@ -15,6 +15,12 @@ workspace = true
 [features]
 default = []
 bedrock = ["dep:codex-aws-auth"]
+# TRUEOS: Google Gemini provider with Google credentials.
+googleauth = [
+    "dep:codex-google-auth",
+    "codex-model-provider-info/googleauth",
+    "codex-transport/googleauth",
+]
 
 [dependencies]
 anyhow = { workspace = true }
@@ -24,6 +30,7 @@ codex-transport = { workspace = true }
 codex-agent-identity = { workspace = true }
 codex-aws-auth = { workspace = true, optional = true }
 codex-feedback = { workspace = true }
+codex-google-auth = { workspace = true, optional = true }
 codex-features = { workspace = true }
 codex-login = { workspace = true }
 codex-runtime-agent-instance = { workspace = true }

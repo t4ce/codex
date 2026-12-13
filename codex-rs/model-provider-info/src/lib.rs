@@ -36,12 +36,20 @@ use std::time::Duration;
 
 mod capabilities;
 mod gateway_oauth;
+#[cfg(feature = "googleauth")]
+mod gemini;
 mod oauth_session;
 pub use capabilities::ModelProviderCapabilities;
 pub use capabilities::RemoteCompactionSupport;
 pub use gateway_oauth::GatewayOAuthConfig;
 pub use gateway_oauth::GatewayOAuthDelivery;
 pub use gateway_oauth::GatewayOAuthSettings;
+#[cfg(feature = "googleauth")]
+pub use gemini::GEMINI_DEFAULT_BASE_URL;
+#[cfg(feature = "googleauth")]
+pub use gemini::GEMINI_PROVIDER_ID;
+#[cfg(feature = "googleauth")]
+pub use gemini::GEMINI_PROVIDER_NAME;
 pub use oauth_session::OAuthCredentialsStore;
 pub use oauth_session::OAuthSessionConfig;
 
@@ -118,12 +126,17 @@ pub enum WireApi {
     /// The Responses API exposed by OpenAI at `/v1/responses`.
     #[default]
     Responses,
+    /// TRUEOS: Google's `generateContent` API (`googleauth` feature).
+    #[cfg(feature = "googleauth")]
+    Gemini,
 }
 
 impl fmt::Display for WireApi {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let value = match self {
             Self::Responses => "responses",
+            #[cfg(feature = "googleauth")]
+            Self::Gemini => "gemini",
         };
         f.write_str(value)
     }
@@ -137,6 +150,8 @@ impl<'de> Deserialize<'de> for WireApi {
         let value = String::deserialize(deserializer)?;
         match value.as_str() {
             "responses" => Ok(Self::Responses),
+            #[cfg(feature = "googleauth")]
+            "gemini" => Ok(Self::Gemini),
             "chat" => Err(serde::de::Error::custom(CHAT_WIRE_API_REMOVED_ERROR)),
             _ => Err(serde::de::Error::unknown_variant(&value, &["responses"])),
         }
@@ -784,8 +799,23 @@ pub fn built_in_model_providers(
         ),
     ]
     .into_iter()
+    .chain(trueos_built_in_model_providers())
     .map(|(k, v)| (k.to_string(), v))
     .collect()
+}
+
+/// TRUEOS: Google Gemini is built in only with the `googleauth` feature.
+#[cfg(feature = "googleauth")]
+fn trueos_built_in_model_providers() -> Option<(&'static str, ModelProviderInfo)> {
+    Some((
+        gemini::GEMINI_PROVIDER_ID,
+        ModelProviderInfo::create_gemini_provider(),
+    ))
+}
+
+#[cfg(not(feature = "googleauth"))]
+fn trueos_built_in_model_providers() -> Option<(&'static str, ModelProviderInfo)> {
+    None
 }
 
 /// Merge configured providers into the built-in provider catalog.
