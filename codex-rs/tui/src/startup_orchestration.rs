@@ -251,23 +251,6 @@ pub(super) async fn run_main_inner(
         && loader_overrides_are_default(&launch_loader_overrides)
         && !strict_config
         && !cli.bypass_hook_trust;
-    let initial_screen = if cli.resume_picker || cli.fork_picker || cli.agents_overview {
-        startup_draft::StartupDraftInitialScreen::SessionPicker
-    } else if !cli.oss
-        && explicit_remote_endpoint.is_none()
-        && (reuse_implicit_local_daemon || search_only_config_override)
-        && launch_loader_overrides.packaged_defaults_path.is_none()
-        && startup_preflight::should_delay_startup_composer_for_first_login(
-            &codex_home,
-            codex_config::loader::system_config_toml_file(),
-            || codex_config::loader::has_local_managed_configuration(&codex_home),
-            |name| std::env::var_os(name),
-        )
-    {
-        startup_draft::StartupDraftInitialScreen::Onboarding
-    } else {
-        startup_draft::StartupDraftInitialScreen::Composer
-    };
     let session_action = if cli.fork_picker || cli.fork_last || cli.fork_session_id.is_some() {
         startup_draft::StartupDraftSessionAction::Fork
     } else if cli.resume_picker || cli.resume_last || cli.resume_session_id.is_some() {
@@ -336,19 +319,30 @@ pub(super) async fn run_main_inner(
             err
         }
     })?;
-    if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
-        codex_cloud_config::ensure_config_server_login(
-            embedded_network_policy.bind_bootstrap_auth(bootstrap_auth_config(
-                &codex_home,
-                &presentation.bootstrap_config,
-            )?),
-            presentation
-                .bootstrap_config
-                .config_layer_stack
-                .requirements_toml(),
-        )
-        .await?;
-    }
+    let saved_account = if !cli.oss
+        && explicit_remote_endpoint.is_none()
+        && !workload_identity_selected
+        && !cli.resume_picker
+        && !cli.fork_picker
+        && !cli.resume_last
+        && !cli.fork_last
+        && cli.resume_session_id.is_none()
+        && cli.fork_session_id.is_none()
+        && !cli.agents_overview
+        && std::io::stdin().is_terminal()
+        && std::io::stdout().is_terminal()
+    {
+        let auth_config = bootstrap_auth_config(&codex_home, &presentation.bootstrap_config)?;
+        let load_auth_config = auth_config.clone();
+        let account = tokio::task::spawn_blocking(move || {
+            startup_preflight::load_startup_account(&load_auth_config)
+        })
+        .await
+        .map_err(std::io::Error::other)??;
+        account.map(|account| (account, auth_config))
+    } else {
+        None
+    };
     codex_arg0::startup_timing::mark("presentation_config_done");
     codex_arg0::startup_timing::mark("terminal_init_begin");
     // Keep normal terminal signals available until local configuration is ready. Once raw
@@ -381,6 +375,28 @@ pub(super) async fn run_main_inner(
         screen.transcript_mode.is_owned(),
         screen.use_alt_screen,
     );
+    let initial_screen = if cli.resume_picker || cli.fork_picker || cli.agents_overview {
+        startup_draft::StartupDraftInitialScreen::SessionPicker
+    } else if saved_account.is_some() {
+        startup_draft::StartupDraftInitialScreen::AccountSelection
+    } else if !cli.oss
+        && explicit_remote_endpoint.is_none()
+        && (reuse_implicit_local_daemon || search_only_config_override)
+        && loader_overrides_are_default(&loader_overrides)
+        && loader_overrides.packaged_defaults_path.is_none()
+        && !strict_config
+        && !cli.bypass_hook_trust
+        && startup_preflight::should_delay_startup_composer_for_first_login(
+            &codex_home,
+            codex_config::loader::system_config_toml_file(),
+            || codex_config::loader::has_local_managed_configuration(&codex_home),
+            |name| std::env::var_os(name),
+        )
+    {
+        startup_draft::StartupDraftInitialScreen::Onboarding
+    } else {
+        startup_draft::StartupDraftInitialScreen::Composer
+    };
     let mut startup_draft = codex_arg0::startup_timing::measure("tui.first_frame", async {
         startup_draft::StartupDraft::new(
             initialized_terminal,
@@ -391,6 +407,32 @@ pub(super) async fn run_main_inner(
         )
     })
     .await?;
+    if let Some((account, auth_config)) = saved_account {
+        match startup_draft.select_startup_account(&account).await? {
+            crate::startup_account::StartupAccountChoice::Proceed => {}
+            crate::startup_account::StartupAccountChoice::Logout => {
+                tokio::task::spawn_blocking(move || {
+                    codex_login::logout(
+                        &auth_config.codex_home,
+                        auth_config.auth_credentials_store_mode,
+                        auth_config.keyring_backend_kind,
+                    )
+                })
+                .await
+                .map_err(std::io::Error::other)??;
+                startup_draft
+                    .set_initial_screen(startup_draft::StartupDraftInitialScreen::Onboarding)?;
+            }
+        }
+    }
+    if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
+        codex_cloud_config::ensure_config_server_login(
+            embedded_network_policy
+                .bind_bootstrap_auth(bootstrap_auth_config(&codex_home, &bootstrap_config)?),
+            bootstrap_config.config_layer_stack.requirements_toml(),
+        )
+        .await?;
+    }
 
     let implicit_connection = explicit_remote_endpoint.is_none();
     let default_daemon = if implicit_connection && reuse_implicit_local_daemon {

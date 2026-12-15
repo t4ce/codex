@@ -266,6 +266,7 @@ mod misalignment_policy;
 mod model_display_name_tests;
 #[path = "tests/model_picker_tests.rs"]
 mod model_picker_tests;
+mod native_images;
 #[path = "tests/permission_picker_tests.rs"]
 mod permission_picker_tests;
 #[path = "tests/permission_shortcuts_tests.rs"]
@@ -308,7 +309,6 @@ mod terminal_program_status;
 mod terminal_title;
 #[path = "tests/tool_activity_tests.rs"]
 mod tool_activity_tests;
-mod native_images;
 mod usage;
 #[path = "tests/worktree_picker_tests.rs"]
 mod worktree_picker;

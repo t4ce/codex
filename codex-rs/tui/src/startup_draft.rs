@@ -70,6 +70,7 @@ pub(crate) enum StartupDraftInitialScreen {
     Composer,
     Onboarding,
     SessionPicker,
+    AccountSelection,
 }
 
 /// Describes the session being prepared behind the provisional composer.
@@ -164,6 +165,7 @@ impl StartupDraft {
             StartupDraftInitialScreen::Composer => "editable_composer_visible",
             StartupDraftInitialScreen::Onboarding => "onboarding_provisional_frame",
             StartupDraftInitialScreen::SessionPicker => "picker_provisional_frame",
+            StartupDraftInitialScreen::AccountSelection => "account_selection_provisional_frame",
         });
         Ok(draft)
     }
@@ -179,6 +181,37 @@ impl StartupDraft {
     /// Capture queued draft edits before lending the terminal to another input owner.
     pub(crate) async fn flush_pending_events(&mut self) -> io::Result<()> {
         self.pump.flush_pending_events(&mut self.tui).await
+    }
+
+    /// Select the saved account action while startup has exclusive terminal ownership.
+    pub(crate) async fn select_startup_account(
+        &mut self,
+        account: &crate::startup_preflight::StartupAccount,
+    ) -> io::Result<crate::startup_account::StartupAccountChoice> {
+        self.tui.discard_pending_input_before_interactive_screen()?;
+        let choice = self
+            .tui
+            .with_restored(crate::tui::TerminalHandoff::Restore, || async {
+                crate::startup_account::select_startup_account(account)
+            })
+            .await?;
+        match choice {
+            crate::startup_account::StartupAccountChoice::Proceed => {
+                self.pump.show(&mut self.tui)?;
+            }
+            crate::startup_account::StartupAccountChoice::Logout => {
+                self.pump.initial_screen = StartupDraftInitialScreen::Onboarding;
+            }
+        }
+        Ok(choice)
+    }
+
+    pub(crate) fn set_initial_screen(
+        &mut self,
+        initial_screen: StartupDraftInitialScreen,
+    ) -> io::Result<()> {
+        self.pump.initial_screen = initial_screen;
+        self.pump.redraw_if_visible(&mut self.tui)
     }
 
     /// Apply the loaded editing preferences without enabling startup actions or submission.

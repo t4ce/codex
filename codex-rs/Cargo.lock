@@ -3711,6 +3711,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "codex-google-auth"
+version = "0.166.0"
+dependencies = [
+ "base64 0.22.1",
+ "codex-login",
+ "codex-transport",
+ "codex-utils-paths",
+ "http 1.5.0",
+ "pretty_assertions",
+ "rand 0.9.3",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "trueos",
+ "url",
+]
+
+[[package]]
 name = "codex-guardian-context"
 version = "0.166.0"
 dependencies = [
@@ -4316,6 +4337,7 @@ dependencies = [
  "codex-aws-auth",
  "codex-features",
  "codex-feedback",
+ "codex-google-auth",
  "codex-keyring-store",
  "codex-login",
  "codex-model-provider-info",

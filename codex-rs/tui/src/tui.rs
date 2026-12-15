@@ -101,12 +101,12 @@ mod size_monitor;
 mod startup_tests;
 #[cfg(target_os = "trueos")]
 mod terminal_reentry;
-#[cfg(target_os = "trueos")]
-mod trueos_collapse;
 mod terminal_stderr;
 #[cfg(test)]
 pub(crate) mod test_support;
 mod tmux;
+#[cfg(target_os = "trueos")]
+mod trueos_collapse;
 #[cfg(any(windows, test))]
 mod windows_console;
 #[cfg(any(windows, test))]

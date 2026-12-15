@@ -227,6 +227,7 @@ mod sidebar_chooser;
 mod sidebar_tab_strip;
 mod skills_helpers;
 mod slash_command;
+mod startup_account;
 mod startup_draft;
 mod startup_error;
 mod startup_hooks_review;

@@ -6,6 +6,9 @@ use std::ffi::OsString;
 use std::io;
 use std::path::Path;
 
+use codex_login::AuthConfig;
+use codex_login::AuthDotJson;
+use codex_protocol::auth::AuthMode;
 use codex_protocol::shell_environment::OPENAI_FEDERATION_RULE_ID_ENV_VAR;
 use codex_protocol::shell_environment::OPENAI_IDENTITY_TOKEN_FILE_ENV_VAR;
 use codex_utils_paths::absolute_path::AbsolutePathBuf;
@@ -16,6 +19,66 @@ pub(super) fn has_only_search_config_override(cli_kv_overrides: &[(String, toml:
         cli_kv_overrides,
         [(key, toml::Value::String(value))] if key == "web_search" && value == "live"
     )
+}
+
+/// A persisted account identity shown before Codex starts using credentials.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) struct StartupAccount {
+    pub(super) label: String,
+}
+
+impl StartupAccount {
+    fn from_auth(auth: &AuthDotJson) -> Option<Self> {
+        let mode = auth.auth_mode.unwrap_or_else(|| {
+            if auth.personal_access_token.is_some() {
+                AuthMode::PersonalAccessToken
+            } else if auth.bedrock_api_key.is_some() {
+                AuthMode::BedrockApiKey
+            } else if auth.bedrock_access_keys.is_some() {
+                AuthMode::BedrockAccessKeys
+            } else if auth.agent_identity.is_some() {
+                AuthMode::AgentIdentity
+            } else if auth.openai_api_key.is_some() {
+                AuthMode::ApiKey
+            } else {
+                AuthMode::Chatgpt
+            }
+        });
+        if mode != AuthMode::Chatgpt {
+            return None;
+        }
+        let tokens = auth.tokens.as_ref()?;
+        let label = tokens
+            .id_token
+            .email
+            .as_deref()
+            .or(tokens.account_id.as_deref())
+            .or(tokens.id_token.chatgpt_account_id.as_deref())
+            .unwrap_or("ChatGPT account")
+            .to_string();
+        Some(Self { label })
+    }
+}
+
+/// Load the saved ChatGPT identity without refreshing tokens or making network requests.
+pub(super) fn load_startup_account(
+    auth_config: &AuthConfig,
+) -> std::io::Result<Option<StartupAccount>> {
+    if codex_login::is_workload_identity_selected()
+        || codex_login::read_codex_access_token_from_env().is_some()
+        || codex_login::read_openai_api_key_from_env().is_some()
+    {
+        return Ok(None);
+    }
+    let Some(auth) = codex_login::load_auth_dot_json(
+        &auth_config.codex_home,
+        auth_config.auth_credentials_store_mode,
+        auth_config.keyring_backend_kind,
+    )?
+    else {
+        return Ok(None);
+    };
+    Ok(StartupAccount::from_auth(&auth))
 }
 
 /// Hide the composer when the default file-backed account cannot already be authenticated.
