@@ -120,6 +120,7 @@ pub(crate) struct OnboardingScreenArgs {
 pub(crate) struct OnboardingResult {
     pub directory_trust_persisted: bool,
     pub selected_gateway: Option<String>,
+    pub google_configured: bool,
     pub should_exit: bool,
 }
 
@@ -899,6 +900,23 @@ async fn run_onboarding_screen_inner(
             {
                 SignInState::GatewaySelected(id) => Some(id.clone()),
                 _ => None,
+            }
+        }),
+        google_configured: onboarding_screen.auth_widget_mut().is_some_and(|widget| {
+            #[cfg(feature = "googleauth")]
+            {
+                matches!(
+                    &*widget
+                        .sign_in_state
+                        .read()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner),
+                    SignInState::GoogleConfigured
+                )
+            }
+            #[cfg(not(feature = "googleauth"))]
+            {
+                let _ = widget;
+                false
             }
         }),
         should_exit: onboarding_screen.should_exit(),

@@ -90,6 +90,12 @@ pub(crate) enum SignInState {
     ChatGptSuccess,
     ApiKeyEntry(ApiKeyInputState),
     ApiKeyConfigured,
+    #[cfg(feature = "googleauth")]
+    GoogleApiKeyEntry(ApiKeyInputState),
+    #[cfg(feature = "googleauth")]
+    GoogleSaving,
+    #[cfg(feature = "googleauth")]
+    GoogleConfigured,
     Bedrock(BedrockState),
     BedrockConfigured,
     Gcp(GcpState),
@@ -111,6 +117,8 @@ pub(crate) enum SignInOption {
     ChatGpt,
     DeviceCode,
     OtherMethods,
+    #[cfg(feature = "googleauth")]
+    Google,
     ApiKey,
     Bedrock,
     Gcp,
@@ -119,7 +127,12 @@ pub(crate) enum SignInOption {
 
 impl SignInOption {
     fn is_alternative(self) -> bool {
-        !matches!(self, Self::ChatGpt | Self::DeviceCode | Self::OtherMethods)
+        match self {
+            Self::ChatGpt | Self::DeviceCode | Self::OtherMethods => false,
+            #[cfg(feature = "googleauth")]
+            Self::Google => false,
+            Self::ApiKey | Self::Bedrock | Self::Gcp | Self::Gateway => true,
+        }
     }
 }
 
@@ -221,6 +234,10 @@ impl KeyboardHandler for AuthModeWidget {
         if self.handle_api_key_entry_key_event(&key_event) {
             return;
         }
+        #[cfg(feature = "googleauth")]
+        if self.handle_google_api_key_entry_key_event(&key_event) {
+            return;
+        }
 
         if keys::MOVE_UP.is_pressed(key_event) {
             self.move_highlight(/*delta*/ -1);
@@ -292,6 +309,12 @@ impl KeyboardHandler for AuthModeWidget {
             SignInState::ApiKeyEntry(_) => {
                 drop(state);
                 let _ = self.handle_api_key_entry_paste(pasted);
+                return;
+            }
+            #[cfg(feature = "googleauth")]
+            SignInState::GoogleApiKeyEntry(_) => {
+                drop(state);
+                let _ = self.handle_google_api_key_entry_paste(pasted);
                 return;
             }
             _ => None,
@@ -377,6 +400,8 @@ impl AuthModeWidget {
         }
         self.sign_in_state.read().is_ok_and(|guard| match &*guard {
             SignInState::ApiKeyEntry(_) => true,
+            #[cfg(feature = "googleauth")]
+            SignInState::GoogleApiKeyEntry(_) => true,
             SignInState::Bedrock(state) => state.is_text_entry_active(),
             SignInState::Gcp(state) => state.is_text_entry_active(),
             _ => false,
@@ -393,6 +418,8 @@ impl AuthModeWidget {
         }
         self.sign_in_state.read().is_ok_and(|guard| match &*guard {
             SignInState::ApiKeyEntry(state) => !state.value.is_empty(),
+            #[cfg(feature = "googleauth")]
+            SignInState::GoogleApiKeyEntry(state) => !state.value.is_empty(),
             SignInState::Bedrock(state) => state.is_text_entry_active(),
             SignInState::Gcp(state) => state.is_text_entry_active(),
             _ => false,
@@ -437,6 +464,8 @@ impl AuthModeWidget {
         }
         if self.is_api_login_allowed() {
             options.push(SignInOption::OtherMethods);
+            #[cfg(feature = "googleauth")]
+            options.push(SignInOption::Google);
         }
         options
     }
@@ -511,6 +540,14 @@ impl AuthModeWidget {
             SignInOption::ApiKey => {
                 if self.is_api_login_allowed() {
                     self.start_api_key_entry();
+                } else {
+                    self.disallow_api_login();
+                }
+            }
+            #[cfg(feature = "googleauth")]
+            SignInOption::Google => {
+                if self.is_api_login_allowed() {
+                    self.start_google_api_key_entry();
                 } else {
                     self.disallow_api_login();
                 }
@@ -638,6 +675,15 @@ impl AuthModeWidget {
                         option,
                         "Sign in with Device Code",
                         device_code_description,
+                    ));
+                }
+                #[cfg(feature = "googleauth")]
+                SignInOption::Google => {
+                    lines.extend(create_mode_item(
+                        idx,
+                        option,
+                        "Sign in with Google Gemini",
+                        "Use a Gemini API key",
                     ));
                 }
                 SignInOption::ApiKey => {
@@ -1082,6 +1128,293 @@ impl AuthModeWidget {
         self.request_frame.schedule_frame();
     }
 
+    #[cfg(feature = "googleauth")]
+    fn render_google_api_key_entry(&self, area: Rect, buf: &mut Buffer, state: &ApiKeyInputState) {
+        let [intro_area, input_area, footer_area] = Layout::vertical([
+            Constraint::Min(4),
+            Constraint::Length(3),
+            Constraint::Min(2),
+        ])
+        .areas(area);
+
+        let mut intro_lines: Vec<Line> = vec![
+            Line::from(vec!["> ".into(), "Use your Google Gemini API key".bold()]),
+            "".into(),
+            "  Paste or type your Gemini API key below.".into(),
+            "".into(),
+        ];
+        if state.prepopulated_from_env {
+            intro_lines.push("  Detected existing Gemini API key.".into());
+            intro_lines.push(
+                "  Paste a different key if you prefer to use another key."
+                    .dim()
+                    .into(),
+            );
+            intro_lines.push("".into());
+        }
+        Paragraph::new(intro_lines)
+            .wrap(Wrap { trim: false })
+            .render(intro_area, buf);
+
+        let content_line: Line = if state.value.is_empty() {
+            vec!["Paste or type your Gemini API key".dim()].into()
+        } else {
+            Line::from(state.value.clone())
+        };
+        Paragraph::new(content_line)
+            .wrap(Wrap { trim: false })
+            .block(
+                Block::default()
+                    .title("Gemini API key")
+                    .borders(Borders::ALL)
+                    .border_type(BorderType::Rounded)
+                    .border_style(Style::default().fg(Color::Cyan)),
+            )
+            .render(input_area, buf);
+
+        let mut footer_lines: Vec<Line> = vec![
+            Line::from(vec![
+                "  Press ".dim(),
+                self.confirm_binding().into(),
+                " to save".dim(),
+            ]),
+            Line::from(vec![
+                "  Press ".dim(),
+                self.cancel_binding().into(),
+                " to go back".dim(),
+            ]),
+        ];
+        if let Some(error) = self.error_message() {
+            footer_lines.push("".into());
+            footer_lines.push(error.red().into());
+        }
+        Paragraph::new(footer_lines)
+            .wrap(Wrap { trim: false })
+            .render(footer_area, buf);
+    }
+
+    #[cfg(feature = "googleauth")]
+    fn handle_google_api_key_entry_key_event(&mut self, key_event: &KeyEvent) -> bool {
+        let mut should_save: Option<String> = None;
+        let mut should_request_frame = false;
+
+        {
+            let mut guard = self.sign_in_state.write().unwrap();
+            if let SignInState::GoogleApiKeyEntry(state) = &mut *guard {
+                if keys::CANCEL.is_pressed(*key_event) {
+                    *guard = SignInState::PickMode;
+                    self.set_error(/*message*/ None);
+                    should_request_frame = true;
+                } else if key_event.kind == KeyEventKind::Press
+                    && keys::CONFIRM.is_pressed(*key_event)
+                {
+                    let trimmed = state.value.trim().to_string();
+                    if trimmed.is_empty() {
+                        self.set_error(Some("API key cannot be empty".to_string()));
+                        should_request_frame = true;
+                    } else {
+                        should_save = Some(trimmed);
+                    }
+                } else {
+                    match key_event.code {
+                        KeyCode::Backspace => {
+                            if state.prepopulated_from_env {
+                                state.value.clear();
+                                state.prepopulated_from_env = false;
+                            } else {
+                                state.value.pop();
+                            }
+                            self.set_error(/*message*/ None);
+                            should_request_frame = true;
+                        }
+                        KeyCode::Char(c)
+                            if key_event.kind == KeyEventKind::Press
+                                && !key_event.modifiers.contains(KeyModifiers::SUPER)
+                                && !key_event.modifiers.contains(KeyModifiers::CONTROL)
+                                && !key_event.modifiers.contains(KeyModifiers::ALT) =>
+                        {
+                            if state.prepopulated_from_env {
+                                state.value.clear();
+                                state.prepopulated_from_env = false;
+                            }
+                            state.value.push(c);
+                            self.set_error(/*message*/ None);
+                            should_request_frame = true;
+                        }
+                        _ => {}
+                    }
+                }
+            } else {
+                return false;
+            }
+        }
+
+        if let Some(api_key) = should_save {
+            self.save_google_api_key(api_key);
+        } else if should_request_frame {
+            self.request_frame.schedule_frame();
+        }
+        true
+    }
+
+    #[cfg(feature = "googleauth")]
+    fn handle_google_api_key_entry_paste(&mut self, pasted: String) -> bool {
+        let trimmed = pasted.trim();
+        if trimmed.is_empty() {
+            return false;
+        }
+
+        let mut guard = self.sign_in_state.write().unwrap();
+        if let SignInState::GoogleApiKeyEntry(state) = &mut *guard {
+            if state.prepopulated_from_env {
+                state.value = trimmed.to_string();
+                state.prepopulated_from_env = false;
+            } else {
+                state.value.push_str(trimmed);
+            }
+            self.set_error(/*message*/ None);
+        } else {
+            return false;
+        }
+
+        drop(guard);
+        self.request_frame.schedule_frame();
+        true
+    }
+
+    #[cfg(feature = "googleauth")]
+    fn start_google_api_key_entry(&mut self) {
+        if !self.is_api_login_allowed() {
+            self.disallow_api_login();
+            return;
+        }
+        self.set_error(/*message*/ None);
+        let prefill = read_google_api_key_prefill(&self.auth_config.codex_home);
+        let mut guard = self.sign_in_state.write().unwrap();
+        match &mut *guard {
+            SignInState::GoogleApiKeyEntry(state) => {
+                if state.value.is_empty() {
+                    if let Some(prefill) = prefill {
+                        state.value = prefill;
+                        state.prepopulated_from_env = true;
+                    } else {
+                        state.prepopulated_from_env = false;
+                    }
+                }
+            }
+            _ => {
+                *guard = SignInState::GoogleApiKeyEntry(ApiKeyInputState {
+                    value: prefill.clone().unwrap_or_default(),
+                    prepopulated_from_env: prefill.is_some(),
+                });
+            }
+        }
+        drop(guard);
+        self.request_frame.schedule_frame();
+    }
+
+    #[cfg(feature = "googleauth")]
+    fn save_google_api_key(&mut self, api_key: String) {
+        if !self.is_api_login_allowed() {
+            self.disallow_api_login();
+            return;
+        }
+        self.set_error(/*message*/ None);
+        *self.sign_in_state.write().unwrap() = SignInState::GoogleSaving;
+        let codex_home = self.auth_config.codex_home.clone();
+        let request_handle = self.app_server_request_handle.clone();
+        let sign_in_state = self.sign_in_state.clone();
+        let error = self.error.clone();
+        let request_frame = self.request_frame.clone();
+        tokio::spawn(async move {
+            let credential = codex_google_auth::GoogleCredential::ApiKey {
+                api_key: api_key.clone(),
+            };
+            let auth =
+                codex_google_auth::GoogleAuthProvider::new(codex_home.clone(), credential.clone());
+            let models = match codex_google_auth::list_models(&auth).await {
+                Ok(models) => models,
+                Err(err) => {
+                    *error.write().unwrap() = Some(err);
+                    *sign_in_state.write().unwrap() =
+                        SignInState::GoogleApiKeyEntry(ApiKeyInputState {
+                            value: api_key,
+                            prepopulated_from_env: false,
+                        });
+                    request_frame.schedule_frame();
+                    return;
+                }
+            };
+            let default_model =
+                codex_google_auth::pick_default_model(&models).map(|model| model.id.clone());
+            let save_home = codex_home.clone();
+            let save_models = models;
+            let save_credential = credential;
+            let save_result = tokio::task::spawn_blocking(move || {
+                codex_google_auth::save_credential(&save_home, &save_credential)?;
+                let _ = codex_google_auth::save_model_cache(&save_home, &save_models);
+                Ok::<(), std::io::Error>(())
+            })
+            .await
+            .map_err(std::io::Error::other)
+            .and_then(|res| res);
+            if let Err(err) = save_result {
+                *error.write().unwrap() = Some(format!("Failed to save Gemini API key: {err}"));
+                *sign_in_state.write().unwrap() =
+                    SignInState::GoogleApiKeyEntry(ApiKeyInputState {
+                        value: api_key,
+                        prepopulated_from_env: false,
+                    });
+                request_frame.schedule_frame();
+                return;
+            }
+
+            let edits = vec![
+                codex_app_server_protocol::ConfigEdit {
+                    key_path: "model_provider".to_string(),
+                    value: serde_json::json!(codex_model_provider_info::GEMINI_PROVIDER_ID),
+                    merge_strategy: codex_app_server_protocol::MergeStrategy::Replace,
+                },
+                codex_app_server_protocol::ConfigEdit {
+                    key_path: "model".to_string(),
+                    value: default_model
+                        .map_or(serde_json::Value::Null, |model| serde_json::json!(model)),
+                    merge_strategy: codex_app_server_protocol::MergeStrategy::Replace,
+                },
+            ];
+            match request_handle
+                .request_typed::<codex_app_server_protocol::ConfigWriteResponse>(
+                    ClientRequest::ConfigBatchWrite {
+                        request_id: onboarding_request_id(),
+                        params: codex_app_server_protocol::ConfigBatchWriteParams {
+                            edits,
+                            file_path: None,
+                            expected_version: None,
+                            reload_user_config: true,
+                        },
+                    },
+                )
+                .await
+            {
+                Ok(_) => {
+                    *error.write().unwrap() = None;
+                    *sign_in_state.write().unwrap() = SignInState::GoogleConfigured;
+                }
+                Err(err) => {
+                    *error.write().unwrap() =
+                        Some(format!("Failed to save Gemini configuration: {err}"));
+                    *sign_in_state.write().unwrap() =
+                        SignInState::GoogleApiKeyEntry(ApiKeyInputState {
+                            value: api_key,
+                            prepopulated_from_env: false,
+                        });
+                }
+            }
+            request_frame.schedule_frame();
+        });
+        self.request_frame.schedule_frame();
+    }
+
     fn handle_existing_chatgpt_login(&mut self) -> bool {
         if matches!(
             self.login_status,
@@ -1217,12 +1550,16 @@ impl StepStateProvider for AuthModeWidget {
             | SignInState::Gcp(_)
             | SignInState::GatewayOAuth { .. }
             | SignInState::GatewayOAuthFailed { .. } => StepState::InProgress,
+            #[cfg(feature = "googleauth")]
+            SignInState::GoogleApiKeyEntry(_) | SignInState::GoogleSaving => StepState::InProgress,
             SignInState::ChatGptSuccess
             | SignInState::ApiKeyConfigured
             | SignInState::BedrockConfigured
             | SignInState::GcpConfigured
             | SignInState::GatewaySelected(_)
             | SignInState::GatewayConfigured => StepState::Complete,
+            #[cfg(feature = "googleauth")]
+            SignInState::GoogleConfigured => StepState::Complete,
         }
     }
 }
@@ -1255,6 +1592,22 @@ impl WidgetRef for AuthModeWidget {
             }
             SignInState::ApiKeyConfigured => {
                 self.render_api_key_configured(area, buf);
+            }
+            #[cfg(feature = "googleauth")]
+            SignInState::GoogleApiKeyEntry(state) => {
+                self.render_google_api_key_entry(area, buf, state);
+            }
+            #[cfg(feature = "googleauth")]
+            SignInState::GoogleSaving => {
+                Paragraph::new("  Validating Gemini API key and saving configuration…")
+                    .wrap(Wrap { trim: false })
+                    .render(area, buf);
+            }
+            #[cfg(feature = "googleauth")]
+            SignInState::GoogleConfigured => {
+                Paragraph::new("✓ Google Gemini configured".green())
+                    .wrap(Wrap { trim: false })
+                    .render(area, buf);
             }
             SignInState::Bedrock(state) => {
                 state.render(area, buf, self.error_message());
@@ -1305,6 +1658,21 @@ impl WidgetRef for AuthModeWidget {
             }
         }
     }
+}
+
+#[cfg(feature = "googleauth")]
+fn read_google_api_key_prefill(codex_home: &std::path::Path) -> Option<String> {
+    for var in codex_google_auth::API_KEY_ENV_VARS {
+        if let Ok(value) = std::env::var(var) {
+            let trimmed = value.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    codex_google_auth::read_api_key_upload(codex_home)
+        .ok()
+        .flatten()
 }
 
 fn show_chatgpt_login_in_browser(
@@ -1541,12 +1909,23 @@ mod tests {
     async fn bedrock_option_requires_feature_and_api_login_permission() {
         let (mut widget, codex_home) = widget_forced_chatgpt().await;
         widget.auth_config.forced_login_method = None;
+        #[cfg(not(feature = "googleauth"))]
         assert_eq!(
             widget.displayed_sign_in_options(),
             vec![
                 SignInOption::ChatGpt,
                 SignInOption::DeviceCode,
                 SignInOption::OtherMethods,
+            ]
+        );
+        #[cfg(feature = "googleauth")]
+        assert_eq!(
+            widget.displayed_sign_in_options(),
+            vec![
+                SignInOption::ChatGpt,
+                SignInOption::DeviceCode,
+                SignInOption::OtherMethods,
+                SignInOption::Google,
             ]
         );
 
@@ -1581,41 +1960,91 @@ mod tests {
         widget.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
         widget.move_highlight(/*delta*/ 1);
 
-        let area = Rect::new(0, 0, 76, 19);
-        let mut buffer = Buffer::empty(area);
-        widget.render_pick_mode(area, &mut buffer);
-        let mut rows = (area.top()..area.bottom())
-            .map(|row| {
-                (area.left()..area.right())
-                    .map(|column| buffer[(column, row)].symbol())
-                    .collect::<String>()
-                    .trim_end()
-                    .to_string()
-            })
-            .collect::<Vec<_>>();
-        while rows.last().is_some_and(String::is_empty) {
-            rows.pop();
+        #[cfg(not(feature = "googleauth"))]
+        {
+            let area = Rect::new(0, 0, 76, 19);
+            let mut buffer = Buffer::empty(area);
+            widget.render_pick_mode(area, &mut buffer);
+            let mut rows = (area.top()..area.bottom())
+                .map(|row| {
+                    (area.left()..area.right())
+                        .map(|column| buffer[(column, row)].symbol())
+                        .collect::<String>()
+                        .trim_end()
+                        .to_string()
+                })
+                .collect::<Vec<_>>();
+            while rows.last().is_some_and(String::is_empty) {
+                rows.pop();
+            }
+            insta::assert_snapshot!(rows.join("\n"), @r###"
+              Choose how you want to use Codex.
+
+            > 1. Sign in with ChatGPT
+                 Usage included with Plus, Pro, Business, and Enterprise plans
+
+              2. Sign in with Device Code
+                 Sign in from another device with a one-time code
+
+              3. Sign in another way
+                 Use an API key or another provider
+
+              Press enter to continue
+            "###);
         }
-        insta::assert_snapshot!(rows.join("\n"), @r###"
-          Choose how you want to use Codex.
-
-        > 1. Sign in with ChatGPT
-             Usage included with Plus, Pro, Business, and Enterprise plans
-
-          2. Sign in with Device Code
-             Sign in from another device with a one-time code
-
-          3. Sign in another way
-             Use an API key or another provider
-
-          Press enter to continue
-        "###);
 
         widget.auth_config.forced_login_method = Some(ForcedLoginMethod::Chatgpt);
         assert_eq!(
             widget.displayed_sign_in_options(),
             vec![SignInOption::ChatGpt, SignInOption::DeviceCode]
         );
+    }
+
+    #[cfg(feature = "googleauth")]
+    #[tokio::test]
+    async fn google_sign_in_option_is_shown_and_accepts_api_key_entry() {
+        let (mut widget, _tmp) = widget_forced_chatgpt().await;
+        assert_eq!(
+            widget.displayed_sign_in_options(),
+            vec![SignInOption::ChatGpt, SignInOption::DeviceCode]
+        );
+
+        widget.auth_config.forced_login_method = None;
+        assert_eq!(
+            widget.displayed_sign_in_options(),
+            vec![
+                SignInOption::ChatGpt,
+                SignInOption::DeviceCode,
+                SignInOption::OtherMethods,
+                SignInOption::Google,
+            ]
+        );
+
+        widget.handle_key_event(KeyEvent::new(KeyCode::Char('4'), KeyModifiers::NONE));
+        assert!(matches!(
+            &*widget.sign_in_state.read().unwrap(),
+            SignInState::GoogleApiKeyEntry(_)
+        ));
+        assert!(widget.is_text_entry_active());
+
+        widget.handle_key_event(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!(
+            widget.error_message().as_deref(),
+            Some("API key cannot be empty")
+        );
+
+        widget.handle_paste("AIzaTestKey123".to_string());
+        assert!(widget.should_suppress_printable_quit());
+        assert!(matches!(
+            &*widget.sign_in_state.read().unwrap(),
+            SignInState::GoogleApiKeyEntry(state) if state.value == "AIzaTestKey123"
+        ));
+
+        widget.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        assert!(matches!(
+            &*widget.sign_in_state.read().unwrap(),
+            SignInState::PickMode
+        ));
     }
 
     #[tokio::test]

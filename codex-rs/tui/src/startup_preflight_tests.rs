@@ -317,3 +317,47 @@ fn startup_keeps_composer_when_managed_configuration_is_possible() -> std::io::R
     ));
     Ok(())
 }
+
+#[cfg(feature = "googleauth")]
+#[tokio::test]
+async fn startup_detects_saved_google_credential_and_clears_on_delete() -> std::io::Result<()> {
+    let temporary_directory = TempDir::new()?;
+    let config = crate::legacy_core::config::ConfigBuilder::default()
+        .codex_home(temporary_directory.path().to_path_buf())
+        .build()
+        .await?;
+    let auth_config = config.auth_config();
+
+    assert_eq!(
+        super::load_startup_account(&auth_config, Some("gemini"))?,
+        None
+    );
+
+    codex_google_auth::save_credential(
+        temporary_directory.path(),
+        &codex_google_auth::GoogleCredential::ApiKey {
+            api_key: "AIzaTest".to_string(),
+        },
+    )?;
+
+    assert_eq!(
+        super::load_startup_account(&auth_config, Some("gemini"))?,
+        Some(super::StartupAccount {
+            label: "Google Gemini (Gemini API key)".to_string(),
+            kind: super::StartupAccountKind::Google,
+        })
+    );
+    assert_eq!(
+        super::load_startup_account(&auth_config, Some("openai"))?,
+        None
+    );
+
+    assert!(codex_google_auth::delete_credential(
+        temporary_directory.path()
+    )?);
+    assert_eq!(
+        super::load_startup_account(&auth_config, Some("gemini"))?,
+        None
+    );
+    Ok(())
+}

@@ -21,10 +21,19 @@ pub(super) fn has_only_search_config_override(cli_kv_overrides: &[(String, toml:
     )
 }
 
+/// Which provider's persisted credential is being offered at startup.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum StartupAccountKind {
+    Chatgpt,
+    #[cfg(feature = "googleauth")]
+    Google,
+}
+
 /// A persisted account identity shown before Codex starts using credentials.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct StartupAccount {
     pub(super) label: String,
+    pub(super) kind: StartupAccountKind,
 }
 
 impl StartupAccount {
@@ -56,14 +65,32 @@ impl StartupAccount {
             .or(tokens.id_token.chatgpt_account_id.as_deref())
             .unwrap_or("ChatGPT account")
             .to_string();
-        Some(Self { label })
+        Some(Self {
+            label,
+            kind: StartupAccountKind::Chatgpt,
+        })
     }
 }
 
-/// Load the saved ChatGPT identity without refreshing tokens or making network requests.
+/// Load the saved startup identity without refreshing tokens or making network requests.
 pub(super) fn load_startup_account(
     auth_config: &AuthConfig,
+    model_provider: Option<&str>,
 ) -> std::io::Result<Option<StartupAccount>> {
+    #[cfg(feature = "googleauth")]
+    if model_provider == Some(codex_model_provider_info::GEMINI_PROVIDER_ID) {
+        return Ok(
+            codex_google_auth::load_credential(&auth_config.codex_home)?.map(|credential| {
+                StartupAccount {
+                    label: format!("Google Gemini ({})", credential.describe()),
+                    kind: StartupAccountKind::Google,
+                }
+            }),
+        );
+    }
+    #[cfg(not(feature = "googleauth"))]
+    let _ = model_provider;
+
     if codex_login::is_workload_identity_selected()
         || codex_login::read_codex_access_token_from_env().is_some()
         || codex_login::read_openai_api_key_from_env().is_some()

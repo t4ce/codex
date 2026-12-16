@@ -5273,6 +5273,7 @@ dependencies = [
  "codex-feedback",
  "codex-file-search",
  "codex-git-utils",
+ "codex-google-auth",
  "codex-history",
  "codex-install-context",
  "codex-login",

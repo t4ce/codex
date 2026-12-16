@@ -334,8 +334,13 @@ pub(super) async fn run_main_inner(
     {
         let auth_config = bootstrap_auth_config(&codex_home, &presentation.bootstrap_config)?;
         let load_auth_config = auth_config.clone();
+        let model_provider = presentation
+            .bootstrap_config
+            .config_toml
+            .model_provider
+            .clone();
         let account = tokio::task::spawn_blocking(move || {
-            startup_preflight::load_startup_account(&load_auth_config)
+            startup_preflight::load_startup_account(&load_auth_config, model_provider.as_deref())
         })
         .await
         .map_err(std::io::Error::other)??;
@@ -411,12 +416,38 @@ pub(super) async fn run_main_inner(
         match startup_draft.select_startup_account(&account).await? {
             crate::startup_account::StartupAccountChoice::Proceed => {}
             crate::startup_account::StartupAccountChoice::Logout => {
-                tokio::task::spawn_blocking(move || {
-                    codex_login::logout(
+                #[cfg(feature = "googleauth")]
+                let clear_gemini_model = bootstrap_config
+                    .config_toml
+                    .model
+                    .as_deref()
+                    .is_some_and(|model| model.starts_with("gemini-"));
+                tokio::task::spawn_blocking(move || match account.kind {
+                    startup_preflight::StartupAccountKind::Chatgpt => codex_login::logout(
                         &auth_config.codex_home,
                         auth_config.auth_credentials_store_mode,
                         auth_config.keyring_backend_kind,
                     )
+                    .map(|_| ()),
+                    #[cfg(feature = "googleauth")]
+                    startup_preflight::StartupAccountKind::Google => {
+                        codex_google_auth::delete_credential(&auth_config.codex_home)?;
+                        let mut edits =
+                            vec![crate::legacy_core::config::edit::ConfigEdit::ClearPath {
+                                segments: vec!["model_provider".to_string()],
+                            }];
+                        if clear_gemini_model {
+                            edits.push(crate::legacy_core::config::edit::ConfigEdit::ClearPath {
+                                segments: vec!["model".to_string()],
+                            });
+                        }
+                        crate::legacy_core::config::edit::ConfigEditsBuilder::new(
+                            &auth_config.codex_home,
+                        )
+                        .with_edits(edits)
+                        .apply_blocking()
+                        .map_err(std::io::Error::other)
+                    }
                 })
                 .await
                 .map_err(std::io::Error::other)??;

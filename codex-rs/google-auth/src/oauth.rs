@@ -225,12 +225,15 @@ async fn request_token(
     token_uri: &str,
     parameters: &[(&str, &str)],
 ) -> Result<TokenResponse, String> {
-    let mut form = url::form_urlencoded::Serializer::new(String::new());
-    form.extend_pairs(parameters.iter().copied());
+    let body = {
+        let mut form = url::form_urlencoded::Serializer::new(String::new());
+        form.extend_pairs(parameters.iter().copied());
+        form.finish()
+    };
     let response = http
         .post(token_uri)
         .header("Content-Type", "application/x-www-form-urlencoded")
-        .body(form.finish())
+        .body(body)
         .send()
         .await
         .map_err(|err| format!("Could not reach Google: {err}"))?;

@@ -1594,6 +1594,40 @@ async fn run_ratatui_app(
             }
             startup_model_provider = selected_id;
             app_server = Some(server);
+        } else if onboarding_result.google_configured {
+            let mut selected = startup_draft
+                .run_until(
+                    &mut tui,
+                    load_config_or_exit_with_fallback_cwd(
+                        cli_kv_overrides.clone(),
+                        overrides.clone(),
+                        loader_overrides.clone(),
+                        cloud_config_bundle.clone(),
+                        strict_config,
+                        /*fallback_cwd*/ None,
+                        managed_worktree.as_ref(),
+                    ),
+                )
+                .await?;
+            embedded_network_policy.bind_config(&mut selected);
+            shutdown_app_server_if_present(app_server.take()).await;
+            let client = startup_draft
+                .run_until(
+                    &mut tui,
+                    connect(
+                        &mut app_server_target,
+                        &selected,
+                        &cloud_config_bundle,
+                        &mut state_db,
+                    ),
+                )
+                .await??;
+            let server =
+                AppServerSession::new(backend_id, client, app_server_target.thread_params_mode())
+                    .with_local_codex_home(&selected.codex_home)
+                    .with_remote_cwd_override(remote_cwd_override.clone());
+            startup_model_provider = selected.model_provider_id.clone();
+            app_server = Some(server);
         }
         let reloaded_config = startup_draft
             .run_until(&mut tui, async {

@@ -25,6 +25,7 @@ default = ["system-clipboard", "install-update"]
 install-update = ["dep:codex-app-server-daemon"]
 local-models = ["codex-utils-oss/local-models"]
 voice = ["codex-realtime-webrtc/voice"]
+googleauth = ["dep:codex-google-auth", "codex-model-provider-info/googleauth"]
 
 [lints]
 workspace = true
@@ -55,6 +56,7 @@ codex-features = { workspace = true }
 codex-feedback = { workspace = true }
 codex-file-search = { workspace = true }
 codex-git-utils = { workspace = true }
+codex-google-auth = { workspace = true, optional = true }
 codex-transport = { workspace = true }
 codex-login = { workspace = true }
 codex-mermaid = { workspace = true }

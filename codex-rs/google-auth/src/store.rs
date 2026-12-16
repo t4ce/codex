@@ -118,7 +118,12 @@ fn assert_private_path(_path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn read_optional(path: &Path) -> io::Result<Option<String>> {
+fn read_optional(codex_home: &Path, path: &Path) -> io::Result<Option<String>> {
+    let dir = google_dir(codex_home);
+    if !dir.exists() {
+        assert_private_path(&dir)?;
+        return Ok(None);
+    }
     assert_private_path(path)?;
     match std::fs::read_to_string(path) {
         Ok(contents) => Ok(Some(contents)),
@@ -130,7 +135,7 @@ fn read_optional(path: &Path) -> io::Result<Option<String>> {
 /// Loads the stored credential, if any.
 pub fn load_credential(codex_home: &Path) -> io::Result<Option<GoogleCredential>> {
     let path = credentials_path(codex_home);
-    let Some(contents) = read_optional(&path)? else {
+    let Some(contents) = read_optional(codex_home, &path)? else {
         return Ok(None);
     };
     serde_json::from_str(&contents).map(Some).map_err(|err| {
@@ -143,10 +148,11 @@ pub fn load_credential(codex_home: &Path) -> io::Result<Option<GoogleCredential>
 
 /// Atomically replaces the stored credential. Readers see the old or the new file.
 pub fn save_credential(codex_home: &Path, credential: &GoogleCredential) -> io::Result<()> {
+    let dir = google_dir(codex_home);
+    assert_private_path(&dir)?;
+    std::fs::create_dir_all(&dir)?;
     let path = credentials_path(codex_home);
     assert_private_path(&path)?;
-    let dir = google_dir(codex_home);
-    std::fs::create_dir_all(&dir)?;
     let json = serde_json::to_string_pretty(credential)?;
     // tempfile creates a 0600 file on Unix hosts; on TRUEOS it inherits the native
     // workspace's access key.
@@ -159,6 +165,11 @@ pub fn save_credential(codex_home: &Path, credential: &GoogleCredential) -> io::
 
 /// Removes the stored credential. Uploaded key and client files are left alone.
 pub fn delete_credential(codex_home: &Path) -> io::Result<bool> {
+    let dir = google_dir(codex_home);
+    if !dir.exists() {
+        assert_private_path(&dir)?;
+        return Ok(false);
+    }
     let path = credentials_path(codex_home);
     assert_private_path(&path)?;
     match std::fs::remove_file(&path) {
@@ -170,7 +181,7 @@ pub fn delete_credential(codex_home: &Path) -> io::Result<bool> {
 
 /// Reads `$CODEX_HOME/google/api_key`, accepting the key alone or `KEY=value` lines.
 pub fn read_api_key_upload(codex_home: &Path) -> io::Result<Option<String>> {
-    let Some(contents) = read_optional(&api_key_upload_path(codex_home))? else {
+    let Some(contents) = read_optional(codex_home, &api_key_upload_path(codex_home))? else {
         return Ok(None);
     };
     Ok(parse_api_key_text(&contents))

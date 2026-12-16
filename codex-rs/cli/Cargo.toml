@@ -79,8 +79,8 @@ install-update = ["dep:codex-app-server-daemon", "codex-tui/install-update"]
 bedrock = ["codex-exec-server-cli/bedrock", "dep:codex-aws-auth", "codex-model-provider/bedrock", "codex-app-server/bedrock"]
 local-models = ["codex-tui/local-models", "codex-exec/local-models"]
 voice = ["codex-core/voice", "codex-tui/voice"]
-# TRUEOS: Google Gemini provider. Not yet in `trueos-blueprint`; the TUI sign-in comes first.
-googleauth = ["codex-core/googleauth"]
+# TRUEOS: Google Gemini provider and TUI sign-in.
+googleauth = ["codex-core/googleauth", "codex-tui/googleauth"]
 external-agent-imports = ["codex-app-server/external-agent-imports"]
 external-reporting = ["codex-core/external-reporting", "codex-app-server/external-reporting"]
 
