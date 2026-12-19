@@ -19,13 +19,8 @@ use codex_async_utils::THREAD_STACK_SIZE_BYTES;
 use codex_exec_server::CODEX_ARG0_EXEC_HELPER_ARG1;
 use codex_exec_server::CODEX_FS_HELPER_ARG1;
 use codex_install_context::InstallContext;
-<<<<<<< HEAD
 use codex_sandboxing::landlock::CODEX_LINUX_SANDBOX_ARG0;
 use codex_utils_paths::home_dir::find_codex_home;
-=======
-use codex_sandboxing::linux::CODEX_LINUX_SANDBOX_ARG0;
-use codex_utils_home_dir::find_codex_home;
->>>>>>> upstream/main
 #[cfg(target_os = "windows")]
 use codex_windows_sandbox::CODEX_WINDOWS_SANDBOX_ARG1;
 #[cfg(unix)]
@@ -395,8 +390,10 @@ where
             Err(dotenvy::Error::Io(err)) if err.kind() != std::io::ErrorKind::InvalidData => break,
             Err(_) => continue,
         };
-<<<<<<< HEAD
-        if !key.to_ascii_uppercase().starts_with(ILLEGAL_ENV_VAR_PREFIX) {
+        if !key.to_ascii_uppercase().starts_with(ILLEGAL_ENV_VAR_PREFIX)
+            && !key.eq_ignore_ascii_case(TERMINAL_RESUME_TOKEN_ENV)
+            && !key.eq_ignore_ascii_case(LEGACY_RESUME_TOKEN_ENV)
+        {
             // Kernel launch identity and access scope are immutable. Match the
             // kernel's case-sensitive namespace before calling set_var().
             #[cfg(target_os = "trueos")]
@@ -407,12 +404,6 @@ where
                 }
                 continue;
             }
-=======
-        if !key.to_ascii_uppercase().starts_with(ILLEGAL_ENV_VAR_PREFIX)
-            && !key.eq_ignore_ascii_case(TERMINAL_RESUME_TOKEN_ENV)
-            && !key.eq_ignore_ascii_case(LEGACY_RESUME_TOKEN_ENV)
-        {
->>>>>>> upstream/main
             // It is safe to call set_var() because our process is
             // single-threaded at this point in its execution.
             unsafe { std::env::set_var(&key, &value) };

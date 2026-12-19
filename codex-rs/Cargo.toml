@@ -319,12 +319,8 @@ codex-thread-store = { path = "thread-store" }
 codex-tool-call-id = { path = "tool-call-id" }
 codex-tools = { path = "tools" }
 codex-tcp-tunnel = { path = "tcp-tunnel" }
-<<<<<<< HEAD
 codex-tui = { path = "tui", default-features = false }
-=======
-codex-tui = { path = "tui" }
 codex-turn-milestones = { path = "turn-milestones" }
->>>>>>> upstream/main
 codex-uds = { path = "uds" }
 codex-utils-approval-presets = { path = "utils/approval-presets" }
 codex-utils-audio = { path = "utils/audio" }
@@ -349,11 +345,8 @@ codex-utils-sandbox-summary = { path = "utils/sandbox-summary" }
 codex-worktree = { path = "worktree" }
 codex-utils-sleep-inhibitor = { path = "utils/sleep-inhibitor" }
 codex-utils-string = { path = "utils/string" }
-<<<<<<< HEAD
-=======
 codex-utils-template = { path = "utils/template" }
 codex-user-input = { path = "user-input" }
->>>>>>> upstream/main
 codex-user-verification = { path = "user-verification" }
 codex-workload-identity = { path = "workload-identity" }
 codex-windows-sandbox = { path = "windows-sandbox-rs" }
@@ -492,13 +485,8 @@ regex = "1.12.3"
 regex-automata = { version = "0.4.13", default-features = false, features = ["std", "syntax", "unicode", "nfa-pikevm"] }
 regex-lite = "0.1.8"
 regex-syntax = "0.8.8"
-<<<<<<< HEAD
 reqwest = { path = "../../TRUEOS-Buildins/vendor/reqwest-0.13.3", version = "=0.13.3", default-features = false, features = ["cookies", "http2", "query", "form", "charset", "rustls"] }
 rmcp = { git = "https://github.com/modelcontextprotocol/rust-sdk", rev = "98a54789b80110ad210495c4ad845c89e1980471", version = "=3.5.1", default-features = false }
-=======
-reqwest = { version = "0.12", features = ["cookies"] }
-rmcp = { git = "https://github.com/modelcontextprotocol/rust-sdk", rev = "3a03a8418e431cea9329c0956e4f680c99e6047b", version = "=3.14.0", default-features = false }
->>>>>>> upstream/main
 runfiles = { git = "https://github.com/dzbarsky/rules_rust", rev = "b56cbaa8465e74127f1ea216f813cd377295ad81" }
 rustix = { version = "1.1.4", features = ["net"] }
 rustls = { version = "0.23.46", default-features = false, features = [
@@ -534,32 +522,14 @@ symphonia = { version = "0.6.0", default-features = false, features = [
 ] }
 symphonia-common = "0.6.0"
 # Keep SQLx versions in sync; when bumping, audit the SQLite constructor deny list in clippy.toml.
-<<<<<<< HEAD
 # Blueprint materializes inherited dependency declarations one line at a time.
 sqlx = { version = "=0.9.0", default-features = false, features = ["chrono", "json", "migrate", "runtime-tokio", "tls-rustls", "sqlite-bundled", "time", "uuid"] }
-=======
-sqlx = { version = "=0.9.1", default-features = false, features = [
-    "chrono",
-    "json",
-    "migrate",
-    "runtime-tokio",
-    "tls-rustls",
-    "sqlite-bundled",
-    "time",
-    "uuid",
-] }
->>>>>>> upstream/main
 # Derives and migration embedding do not need query macros or a host SQLite driver.
 sqlx-macros = { version = "=0.9.1", default-features = false, features = ["derive", "migrate"] }
 # Preserve the target driver's query-description support without building it on the host.
-<<<<<<< HEAD
 sqlx-sqlite = { version = "=0.9.0", default-features = false, features = ["offline"] }
 starlark = { path = "../../TRUEOS-Blueprints/vendor/starlark-0.14.2-trueos", version = "=0.14.2", default-features = false }
-=======
-sqlx-sqlite = { version = "=0.9.1", default-features = false, features = ["offline"] }
-starlark = { version = "0.14.2", default-features = false }
 string_cache = "0.11"
->>>>>>> upstream/main
 strum = "0.27.2"
 strum_macros = "0.28.0"
 supports-color = "3.0.2"
@@ -728,23 +698,16 @@ rustls-rustcrypto = { path = "../../TRUEOS/vendor/rustls-rustcrypto-0.0.2-alpha"
 rama-tls-rustls = { path = "../../TRUEOS-Blueprints/vendor/rama-tls-rustls-0.3.0-alpha.4-rustcrypto" }
 # Uncomment to debug local changes.
 # ratatui = { path = "../../ratatui" }
-<<<<<<< HEAD
 crossterm = { git = "https://github.com/openai-oss-forks/crossterm", rev = "ed1cdab335221515706178d68495bba2aed1924f" }
 # Use the SQLx core revision paired with transact-rs/sqlx#4502. The TRUEOS
 # driver vendor carries the matching libsqlite3-sys version range.
 sqlx-core = { git = "https://github.com/transact-rs/sqlx", rev = "10462fa4414c6c7f1ed1d39bb31678e3b726878c" }
-=======
-crossterm = { git = "https://github.com/openai-oss-forks/crossterm", rev = "dba8a0c326f197ff20ad2653cbecd736eb8374d0" }
 tokio-tungstenite = { git = "https://github.com/openai-oss-forks/tokio-tungstenite", rev = "7a920470d62138955446b64220c7609e46ad770e" }
 tungstenite = { git = "https://github.com/openai-oss-forks/tungstenite-rs", rev = "e19950ef7828cb311e6d51a6bedcebf0192e055c" }
->>>>>>> upstream/main
 v8 = { git = "https://github.com/openai-oss-forks/rusty_v8.git", rev = "90a65f887a0c0f048f3784afbcb320b373c8a2e0" }
 
 # Uncomment to debug local changes.
 # rmcp = { path = "../../rust-sdk/crates/rmcp" }
 
 [patch."ssh://git@github.com/openai-oss-forks/tungstenite-rs.git"]
-<<<<<<< HEAD
-=======
-tungstenite = { git = "https://github.com/openai-oss-forks/tungstenite-rs", rev = "e19950ef7828cb311e6d51a6bedcebf0192e055c" }
->>>>>>> upstream/main
+

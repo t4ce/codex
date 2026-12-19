@@ -350,9 +350,8 @@ async fn ensure_owner_only_permissions(_file: &File) -> Result<()> {
     Ok(())
 }
 
-<<<<<<< HEAD
-async fn history_metadata_for_file(path: &Path) -> (u64, usize) {
-    let log_id = match fs::metadata(path).await {
+fn history_metadata_for_file(path: &Path) -> (u64, usize) {
+    let log_id = match std::fs::metadata(path) {
         Ok(metadata) => {
             #[cfg(target_os = "trueos")]
             {
@@ -367,11 +366,6 @@ async fn history_metadata_for_file(path: &Path) -> (u64, usize) {
             }
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return (0, 0),
-=======
-fn history_metadata_for_file(path: &Path) -> (u64, usize) {
-    let log_id = match std::fs::metadata(path) {
-        Ok(metadata) => log_identity(&metadata).unwrap_or(0),
->>>>>>> upstream/main
         Err(_) => return (0, 0),
     };
 

@@ -8,14 +8,7 @@
 //! API provider construction applies the process-wide managed residency policy also
 //! used by default HTTP headers.
 
-<<<<<<< HEAD
-=======
-use codex_client::OPENAI_ORGANIZATION_HEADER;
-use codex_client::OPENAI_PROJECT_HEADER;
-use codex_client::Provider as ApiProvider;
-use codex_client::RetryConfig as ApiRetryConfig;
-pub use codex_client::is_azure_provider_name;
->>>>>>> upstream/main
+
 use codex_protocol::auth::AuthMode;
 use codex_protocol::config_types::ModelProviderAuthInfo;
 use codex_protocol::error::CodexErr;
@@ -52,16 +45,13 @@ pub use capabilities::RemoteCompactionSupport;
 pub use gateway_oauth::GatewayOAuthConfig;
 pub use gateway_oauth::GatewayOAuthDelivery;
 pub use gateway_oauth::GatewayOAuthSettings;
-<<<<<<< HEAD
+pub use gateway_oauth::OpenAiDelivery;
 #[cfg(feature = "googleauth")]
 pub use gemini::GEMINI_DEFAULT_BASE_URL;
 #[cfg(feature = "googleauth")]
 pub use gemini::GEMINI_PROVIDER_ID;
 #[cfg(feature = "googleauth")]
 pub use gemini::GEMINI_PROVIDER_NAME;
-=======
-pub use gateway_oauth::OpenAiDelivery;
->>>>>>> upstream/main
 pub use oauth_session::OAuthCredentialsStore;
 pub use oauth_session::OAuthSessionConfig;
 

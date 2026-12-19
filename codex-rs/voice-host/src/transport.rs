@@ -126,33 +126,22 @@ impl Transport {
         let check_interval = Duration::from_millis(/*millis*/ 200);
         let attempts = u16::try_from(WAIT.as_millis() / check_interval.as_millis())
             .map_err(|_| "invalid voice ICE attempt budget")?;
-<<<<<<< HEAD
-        let mut settings = webrtc::peer_connection::SettingEngine::default();
-        // The native peer advertises its IPv4 address and has no multicast DNS socket.
-        #[cfg(target_os = "trueos")]
-        settings.set_multicast_dns_mode(rtc::ice::mdns::MulticastDnsMode::Disabled);
-        settings.set_ice_connection_attempts(Some(check_interval), Some(attempts));
-=======
-        let settings = webrtc::peer_connection::SettingEngineBuilder::new()
+        let mut settings = webrtc::peer_connection::SettingEngineBuilder::new()
             .with_ice_connection_attempts(Some(check_interval), Some(attempts))
             .with_sctp_max_receive_buffer_size(/*size*/ 64 * 1024)
             .build();
->>>>>>> upstream/main
+        // The native peer advertises its IPv4 address and has no multicast DNS socket.
+        #[cfg(target_os = "trueos")]
+        settings.set_multicast_dns_mode(rtc::ice::mdns::MulticastDnsMode::Disabled);
         let connection: Arc<dyn PeerConnection> = Arc::new(
             PeerConnectionBuilder::new()
                 .with_interceptor_registry(ingress.into_registry())
                 .with_media_engine(media)
                 .with_runtime(runtime)
                 .with_setting_engine(settings)
-<<<<<<< HEAD
-                .with_handler(Arc::new(Events(gathered.clone())))
+                .with_handler(events.clone())
                 .with_udp_addrs(udp_addrs)
                 .with_tcp_addrs(tcp_addrs)
-=======
-                .with_handler(events.clone())
-                .with_udp_addrs(vec!["0.0.0.0:0", "[::]:0"])
-                .with_tcp_addrs(vec!["0.0.0.0:0", "[::]:0"])
->>>>>>> upstream/main
                 .with_data_channel_send_buffer_limit(/*bytes*/ 64 * 1024)
                 .build()
                 .await
