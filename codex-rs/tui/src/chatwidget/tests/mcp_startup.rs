@@ -2,12 +2,14 @@ use super::helpers::drain_insert_history_transcript as drain_insert_history;
 use super::*;
 use pretty_assertions::assert_eq;
 
-fn notify_mcp_status(chat: &mut ChatWidget, name: &str, status: McpServerStartupState) {
+pub(super) fn notify_mcp_status(chat: &mut ChatWidget, name: &str, status: McpServerStartupState) {
     chat.handle_server_notification(
         ServerNotification::McpServerStatusUpdated(McpServerStatusUpdatedNotification {
+            environment_id: None,
             thread_id: Some("thread-1".to_string()),
             name: name.to_string(),
             status,
+            duration_ms: None,
             error: None,
             failure_reason: None,
         }),
@@ -18,9 +20,11 @@ fn notify_mcp_status(chat: &mut ChatWidget, name: &str, status: McpServerStartup
 fn notify_mcp_status_error(chat: &mut ChatWidget, name: &str, error: &str) {
     chat.handle_server_notification(
         ServerNotification::McpServerStatusUpdated(McpServerStatusUpdatedNotification {
+            environment_id: None,
             thread_id: Some("thread-1".to_string()),
             name: name.to_string(),
             status: McpServerStartupState::Failed,
+            duration_ms: None,
             error: Some(error.to_string()),
             failure_reason: None,
         }),
@@ -48,9 +52,11 @@ async fn mcp_startup_ignores_status_for_other_thread() {
     ] {
         chat.handle_server_notification(
             ServerNotification::McpServerStatusUpdated(McpServerStatusUpdatedNotification {
+                environment_id: None,
                 thread_id: Some(child_thread_id.to_string()),
                 name: "sentry".to_string(),
                 status,
+                duration_ms: None,
                 error: matches!(status, McpServerStartupState::Failed)
                     .then(|| "sentry is not logged in".to_string()),
                 failure_reason: None,
@@ -78,9 +84,11 @@ async fn mcp_apps_readiness_retries_an_in_flight_installed_mention_lookup() {
 
     chat.refresh_connector_mentions(/*force_refresh*/ false);
     chat.on_mcp_server_status_updated(McpServerStatusUpdatedNotification {
+        environment_id: None,
         thread_id: None,
         name: "codex_apps".to_string(),
         status: McpServerStartupState::Ready,
+        duration_ms: None,
         error: None,
         failure_reason: None,
     });
@@ -149,10 +157,14 @@ async fn mcp_startup_header_booting_snapshot() {
 }
 
 #[tokio::test]
-async fn mcp_startup_updates_preserve_streaming_status_suppression() {
+async fn mcp_startup_updates_preserve_plan_stream_status_suppression() {
     let (mut chat, _rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
+    chat.set_feature_enabled(Feature::CollaborationModes, /*enabled*/ true);
+    let plan_mask = collaboration_modes::mask_for_kind(chat.model_catalog.as_ref(), ModeKind::Plan)
+        .expect("expected plan collaboration mask");
+    chat.set_collaboration_mask(plan_mask);
     handle_turn_started(&mut chat, "turn-1");
-    chat.on_agent_message_delta("Partial response\n".into());
+    chat.on_plan_delta("- Step 1\n".to_string());
     chat.on_commit_tick();
     assert!(!chat.bottom_pane.status_indicator_visible());
 
@@ -221,7 +233,7 @@ async fn review_opens_during_mcp_startup() {
         chat.bottom_pane
             .set_composer_text("/review".to_string(), Vec::new(), Vec::new());
         chat.bottom_pane
-            .set_remote_image_urls(vec!["https://example.com/image.png".to_string()]);
+            .set_remote_image_urls(vec![Arc::from("https://example.com/image.png")]);
         if dismiss_completion {
             chat.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
         }
@@ -291,14 +303,14 @@ async fn review_and_fork_during_mcp_startup_preserve_drafts_when_foreground_work
             chat.bottom_pane
                 .set_composer_text(draft.to_string(), Vec::new(), Vec::new());
             chat.bottom_pane
-                .set_remote_image_urls(vec!["https://example.com/image.png".to_string()]);
+                .set_remote_image_urls(vec![Arc::from("https://example.com/image.png")]);
 
             chat.handle_key_event(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
 
             assert_eq!(chat.bottom_pane.composer_text(), draft);
             assert_eq!(
                 chat.bottom_pane.remote_image_urls(),
-                vec!["https://example.com/image.png".to_string()]
+                vec![Arc::<str>::from("https://example.com/image.png")]
             );
             let errors = drain_insert_history(&mut rx)
                 .iter()
@@ -540,47 +552,75 @@ async fn turn_start_replaces_idle_completed_mcp_startup_header() {
 async fn app_server_mcp_startup_failure_renders_warning_history() {
     let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
     chat.show_welcome_banner = false;
+    let width: u16 = 120;
 
-    notify_mcp_status(&mut chat, "beta", McpServerStartupState::Starting);
-    notify_mcp_status(&mut chat, "alpha", McpServerStartupState::Starting);
+    for environment_id in ["env-a", "env-b"] {
+        chat.on_mcp_server_status_updated(McpServerStatusUpdatedNotification {
+            thread_id: None,
+            name: "notes".to_string(),
+            environment_id: Some(environment_id.to_string()),
+            status: McpServerStartupState::Starting,
+            duration_ms: None,
+            error: None,
+            failure_reason: None,
+        });
+    }
+    assert_eq!(
+        chat.status_state.current_status.header,
+        "Starting MCP servers (0/2): notes (environment env-a), notes (environment env-b)"
+    );
 
     assert!(drain_insert_history(&mut rx).is_empty());
     assert!(chat.bottom_pane.is_task_running());
 
-    notify_mcp_status_error(
-        &mut chat,
-        "alpha",
-        "MCP client for `alpha` failed to start: handshake failed",
-    );
-    notify_mcp_status_error(
-        &mut chat,
-        "alpha",
-        "MCP client for `alpha` failed to start: handshake failed",
-    );
+    for _ in 0..2 {
+        chat.on_mcp_server_status_updated(McpServerStatusUpdatedNotification {
+            thread_id: None,
+            name: "notes".to_string(),
+            environment_id: Some("env-a".to_string()),
+            status: McpServerStartupState::Failed,
+            duration_ms: None,
+            error: Some("MCP client for `notes` failed to start: handshake failed".to_string()),
+            failure_reason: None,
+        });
+    }
 
-    let failure_cells = drain_insert_history(&mut rx);
+    let failure_cells = drain_insert_history_with(&mut rx, |cell| cell.transcript_lines(width));
     let failure_text = failure_cells
         .iter()
         .map(|lines| lines_to_single_string(lines))
         .collect::<String>();
-    assert!(failure_text.contains("MCP client for `alpha` failed to start: handshake failed"));
+    assert_eq!(
+        failure_text,
+        "⚠ notes (environment env-a): MCP client for `notes` failed to start: handshake failed\n"
+    );
     assert!(!failure_text.contains("MCP startup incomplete"));
     assert!(chat.bottom_pane.is_task_running());
 
     assert!(drain_insert_history(&mut rx).is_empty());
     assert!(chat.bottom_pane.is_task_running());
 
-    notify_mcp_status(&mut chat, "beta", McpServerStartupState::Ready);
+    chat.on_mcp_server_status_updated(McpServerStatusUpdatedNotification {
+        thread_id: None,
+        name: "notes".to_string(),
+        environment_id: Some("env-b".to_string()),
+        status: McpServerStartupState::Ready,
+        duration_ms: None,
+        error: None,
+        failure_reason: None,
+    });
 
     let summary_cells = drain_insert_history(&mut rx);
     let summary_text = summary_cells
         .iter()
         .map(|lines| lines_to_single_string(lines))
         .collect::<String>();
-    assert_eq!(summary_text, "⚠ MCP startup incomplete (failed: alpha)\n");
+    assert_eq!(
+        summary_text,
+        "⚠ MCP startup incomplete (failed: notes (environment env-a))\n"
+    );
     assert!(!chat.bottom_pane.is_task_running());
 
-    let width: u16 = 120;
     let ui_height: u16 = chat.desired_height(width);
     let vt_height: u16 = ui_height.saturating_add(1).max(10);
     let viewport = Rect::new(0, vt_height - ui_height - 1, width, ui_height);
@@ -947,4 +987,17 @@ async fn app_server_mcp_startup_next_reported_start_reactivates_progress() {
     assert!(summary_text.contains("MCP client for `runtime` failed to start: handshake failed"));
     assert!(summary_text.contains("MCP startup incomplete (failed: runtime)"));
     assert!(!chat.bottom_pane.is_task_running());
+}
+
+#[tokio::test]
+async fn disconnect_drops_stale_mcp_activity_but_keeps_an_active_turn_busy() {
+    for running in [false, true] {
+        let (mut chat, _rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
+        notify_mcp_status(&mut chat, "slow", McpServerStartupState::Starting);
+        if running {
+            handle_turn_started(&mut chat, "turn-1");
+        }
+        chat.pause_for_disconnect();
+        assert_eq!(chat.bottom_pane.is_task_running(), running);
+    }
 }

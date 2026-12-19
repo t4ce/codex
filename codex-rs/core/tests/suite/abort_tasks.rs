@@ -13,12 +13,15 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use codex_protocol::RequestCountry;
 use codex_protocol::models::ResponseItem;
 use codex_protocol::protocol::EventMsg;
 use codex_protocol::protocol::Op;
 use codex_protocol::protocol::ThreadHistoryMode;
+use codex_protocol::protocol::ThreadSettingsOverrides;
 use codex_protocol::user_input::UserInput;
 use core_test_support::ThreadIdle;
+use core_test_support::responses::assert_predecessors;
 use core_test_support::responses::ev_assistant_message;
 use core_test_support::responses::ev_completed;
 use core_test_support::responses::ev_function_call;
@@ -307,7 +310,7 @@ async fn root_turn_suspension_preserves_unfinished_turn_history(fail_child_write
         codex_rollout::parse_rollout_line(line)
             .expect("parse child rollout")
             .item,
-        RolloutItem::EventMsg(EventMsg::TurnAborted(_))
+        RolloutItem::EventMsg { event: EventMsg::TurnAborted(_), .. }
     )));
     let rollout_path = codex.rollout_path().expect("rollout path");
     let rollout = tokio::fs::read_to_string(&rollout_path)
@@ -323,7 +326,10 @@ async fn root_turn_suspension_preserves_unfinished_turn_history(fail_child_write
         .collect::<Vec<_>>();
     assert!(items.iter().all(|item| !matches!(
         item,
-        RolloutItem::EventMsg(EventMsg::TurnAborted(_) | EventMsg::TurnComplete(_))
+        RolloutItem::EventMsg {
+            event: EventMsg::TurnAborted(_) | EventMsg::TurnComplete(_),
+            ..
+        }
     )));
     test.thread_manager
         .remove_thread(&test.session_configured.thread_id)
@@ -491,9 +497,16 @@ async fn graceful_suspend_preserves_a_finishing_child_result(
     }
     let server = start_mock_server().await;
     let response = mount_sse_once(&server, sse(vec![ev_completed("received")])).await;
+    let germany = RequestCountry::from_iso_code("DE")?;
+    let initial_country = if scenario == ChildHandoff::GrandchildFinishes {
+        germany.clone()
+    } else {
+        RequestCountry::default()
+    };
     let replacement = test_codex()
         .with_model("gpt-5.6-sol")
         .with_config(|config| {
+            config.model_provider.include_internal_metadata = true;
             config.multi_agent_v2.max_concurrent_threads_per_session = 2;
             config
                 .features
@@ -503,7 +516,23 @@ async fn graceful_suspend_preserves_a_finishing_child_result(
         .restart_with_auto_env(&server, &source)
         .await?;
     let root = replacement.codex.clone();
+    if !initial_country.is_omitted() {
+        root.update_thread_settings(ThreadSettingsOverrides {
+            request_country: Some(initial_country.clone()),
+            ..Default::default()
+        })
+        .await?;
+    }
+    assert_eq!(
+        root.config_snapshot().await.request_country,
+        initial_country
+    );
     if scenario == ChildHandoff::ParentEvicted {
+        root.update_thread_settings(ThreadSettingsOverrides {
+            request_country: Some(germany.clone()),
+            ..Default::default()
+        })
+        .await?;
         // The cold worker has one child slot. Load the grandchild through its real
         // parent and release the parent's slot before admitting the grandchild.
         let leaf_id =
@@ -527,6 +556,8 @@ async fn graceful_suspend_preserves_a_finishing_child_result(
             leaf.thread.session_source().parent_thread_id(),
             Some(worker_id)
         );
+        assert_eq!(root.config_snapshot().await.request_country, germany);
+        assert_eq!(leaf.thread.config_snapshot().await.request_country, germany);
         assert!(
             replacement
                 .thread_manager
@@ -537,10 +568,19 @@ async fn graceful_suspend_preserves_a_finishing_child_result(
         return Ok(());
     }
     let parent = if scenario == ChildHandoff::GrandchildFinishes {
+        root.update_thread_settings(ThreadSettingsOverrides {
+            request_country: Some(RequestCountry::default()),
+            ..Default::default()
+        })
+        .await?;
         let loaded = replacement
             .thread_manager
             .load_suspended_agent(&root, worker_id)
             .await?;
+        assert_eq!(
+            loaded.thread.config_snapshot().await.request_country,
+            RequestCountry::default()
+        );
         assert_matches!(loaded.thread.recover_turn_if_idle(RecoverTurnRequest { turn_id: worker_turn.clone(), thread_settings: Default::default(), trace: None, prompt_cache_ttl: None, cyber_access_program: None }).await?,
             codex_core::StartIfIdleSubmission::Started { turn_id, .. } if turn_id == worker_turn);
         Arc::clone(&loaded.thread)
@@ -548,7 +588,13 @@ async fn graceful_suspend_preserves_a_finishing_child_result(
         assert_eq!(
             history
                 .iter()
-                .filter(|item| matches!(item, RolloutItem::EventMsg(EventMsg::TurnStarted(_))))
+                .filter(|item| matches!(
+                    item,
+                    RolloutItem::EventMsg {
+                        event: EventMsg::TurnStarted(_),
+                        ..
+                    }
+                ))
                 .count(),
             1
         );
@@ -557,9 +603,10 @@ async fn graceful_suspend_preserves_a_finishing_child_result(
         root
     };
     wait_for_event(&parent, |event| matches!(event, EventMsg::TurnComplete(_))).await;
+    let request = response.single_request();
+    assert_predecessors(&request.body_json(), /*expected*/ None)?;
     assert_eq!(
-        response
-            .single_request()
+        request
             .inputs_of_type("agent_message")
             .into_iter()
             .filter(|item| item["author"] == sender)

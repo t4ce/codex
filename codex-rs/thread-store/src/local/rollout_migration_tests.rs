@@ -1,3 +1,4 @@
+use codex_thread_context_ids_test_support::thread_context_ids;
 use std::fs;
 use std::io::Write;
 use std::path::Path;
@@ -46,14 +47,15 @@ use codex_protocol::protocol::TurnStartedEvent;
 use codex_protocol::protocol::UserMessageAudioKind;
 use codex_protocol::protocol::UserMessageEvent;
 use codex_protocol::protocol::UserMessageImageKind;
+use codex_protocol::user_input::ByteRange;
+use codex_protocol::user_input::TextElement;
 use codex_protocol::user_input::UserInput;
-use codex_protocol_test_support::uuid_v7_item_id_generator_for_test;
 use codex_rollout::CompactedItem;
 use codex_rollout::RetainedContextEvent;
 use codex_rollout::RolloutConfig;
 use codex_rollout::RolloutItem;
 use codex_rollout::RolloutLine;
-use codex_utils_paths::absolute_path::AbsolutePathBuf;
+use codex_utils_path_uri::LegacyAppPathString;
 use pretty_assertions::assert_eq;
 use serde_json::json;
 use tempfile::TempDir;
@@ -171,6 +173,7 @@ fn user_message(text: &str) -> RolloutItem {
 
 fn agent_message(text: &str) -> RolloutItem {
     RolloutItem::EventMsg(EventMsg::AgentMessage(AgentMessageEvent {
+        file_environment: None,
         moderation: None,
         message: text.to_string(),
         phase: None,
@@ -240,6 +243,7 @@ fn started(turn_id: &str) -> RolloutItem {
     RolloutItem::EventMsg(EventMsg::TurnStarted(TurnStartedEvent {
         turn_attribution: None,
         turn_id: turn_id.to_string(),
+        client_turn_id: None,
         root_turn_id: None,
         trace_id: None,
         started_at: Some(1_735_905_600),
@@ -269,6 +273,7 @@ fn completed(turn_id: &str) -> RolloutItem {
     RolloutItem::EventMsg(EventMsg::TurnComplete(TurnCompleteEvent {
         root_turn_id: None,
         turn_id: turn_id.to_string(),
+        client_turn_id: None,
         last_agent_message: None,
         error: None,
         started_at: Some(1_735_905_600),
@@ -335,11 +340,18 @@ async fn list_active_summary_turns(store: &LocalThreadStore, thread_id: ThreadId
 
 #[tokio::test]
 async fn migration_publishes_canonical_projected_history_and_is_idempotent() {
+    assert_migrated_user_message("first question", Vec::new()).await;
+    let element = TextElement::new(ByteRange { start: 0, end: 0 }, Some("selection".into()));
+    assert_migrated_user_message("", vec![element]).await;
+}
+
+async fn assert_migrated_user_message(message: &str, text_elements: Vec<TextElement>) {
     let home = TempDir::new().expect("create Codex home");
     let thread_id = ThreadId::new();
     let user_event = UserMessageEvent {
-        message: "first question".to_string(),
-        images: Some(vec!["https://example.com/image.png".to_string()]),
+        message: message.to_string(),
+        text_elements: text_elements.clone(),
+        images: Some(vec![Arc::from("https://example.com/image.png")]),
         image_details: vec![Some(ImageDetail::Original)],
         file_ids: Some(vec!["file_123".to_string()]),
         file_id_details: vec![Some(ImageDetail::High)],
@@ -384,21 +396,31 @@ async fn migration_publishes_canonical_projected_history_and_is_idempotent() {
     assert_eq!(
         lines
             .iter()
-            .filter(|line| matches!(line.item, RolloutItem::EventMsg(EventMsg::ItemCompleted(_))))
+            .filter(|line| matches!(
+                line.item,
+                RolloutItem::EventMsg {
+                    event: EventMsg::ItemCompleted(_),
+                    ..
+                }
+            ))
             .count(),
         2
     );
     let user_item = lines.iter().find_map(|line| match &line.item {
-        RolloutItem::EventMsg(EventMsg::ItemCompleted(ItemCompletedEvent {
-            item: TurnItem::UserMessage(item),
+        RolloutItem::EventMsg {
+            event:
+                EventMsg::ItemCompleted(ItemCompletedEvent {
+                    item: TurnItem::UserMessage(item),
+                    ..
+                }),
             ..
-        })) => Some(item),
+        } => Some(item),
         _ => None,
     });
     let expected_content = vec![
         UserInput::Text {
-            text: "first question".to_string(),
-            text_elements: Vec::new(),
+            text: message.to_string(),
+            text_elements,
         },
         UserInput::Image {
             image: ImageReference::File {
@@ -408,7 +430,7 @@ async fn migration_publishes_canonical_projected_history_and_is_idempotent() {
         },
         UserInput::Image {
             image: ImageReference::Inline {
-                image_url: "https://example.com/image.png".to_string(),
+                image_url: Arc::from("https://example.com/image.png"),
             },
             detail: Some(ImageDetail::Original),
         },
@@ -516,9 +538,9 @@ async fn migration_projects_explicit_and_implicit_legacy_completed_items() {
     assert_eq!(items.items[0].turn_id, "explicit");
     assert_eq!(items.items[3].turn_id, turns.turns[1].turn_id);
     let command: serde_json::Value =
-        serde_json::from_slice(&items.items[0].item_json).expect("parse projected command");
+        serde_json::to_value(&items.items[0].payload).expect("parse projected command");
     let reasoning: serde_json::Value =
-        serde_json::from_slice(&items.items[3].item_json).expect("parse projected reasoning");
+        serde_json::to_value(&items.items[3].payload).expect("parse projected reasoning");
     assert_eq!(command["type"], "commandExecution");
     let aggregated_output = command["aggregatedOutput"]
         .as_str()
@@ -533,7 +555,7 @@ async fn migration_projects_explicit_and_implicit_legacy_completed_items() {
     for (item, model) in items.items[1..3].iter().zip([None, Some("gpt-5")]) {
         assert_eq!(item.turn_id, "explicit");
         assert_eq!(
-            serde_json::from_slice::<serde_json::Value>(&item.item_json).unwrap(),
+            serde_json::to_value(&item.payload).unwrap(),
             json!({
                 "type": "subAgentActivity",
                 "id": if model.is_some() { "spawn" } else { "old-spawn" },
@@ -556,7 +578,7 @@ async fn migration_preserves_image_generation_failure_metadata() {
         status: "failed".to_string(),
         revised_prompt: Some("paint a blue whale".to_string()),
         image: GeneratedImageRef::Inline {
-            result: String::new(),
+            result: Arc::default(),
         },
         transparent_background: None,
         failure: Some(ImageGenerationFailure::UsageLimitExceeded {
@@ -564,9 +586,12 @@ async fn migration_preserves_image_generation_failure_metadata() {
             resets_at: Some(1_786_150_800),
         }),
         saved_path: None,
+        saved_path_display: None,
+        saved_path_uri: None,
         input_images: Vec::new(),
         imagegen_request_id: None,
         generation_id: None,
+        image_metadata: Default::default(),
     };
     let image_completion =
         RolloutItem::EventMsg(EventMsg::ImageGenerationEnd(ImageGenerationEndEvent {
@@ -577,8 +602,10 @@ async fn migration_preserves_image_generation_failure_metadata() {
             transparent_background: expected_item.transparent_background,
             failure: expected_item.failure.clone(),
             saved_path: expected_item.saved_path.clone(),
+            saved_path_uri: expected_item.saved_path_uri.clone(),
             input_images: Vec::new(),
             generation_id: expected_item.generation_id.clone(),
+            image_metadata: expected_item.image_metadata.clone(),
         }));
     let path = write_rollout(
         home.path(),
@@ -600,7 +627,10 @@ async fn migration_preserves_image_generation_failure_metadata() {
     let migrated_item = read_rollout(&path)
         .into_iter()
         .find_map(|line| match line.item {
-            RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) => Some(event.item),
+            RolloutItem::EventMsg {
+                event: EventMsg::ItemCompleted(event),
+                ..
+            } => Some(event.item),
             _ => None,
         })
         .expect("migrated image completion");
@@ -619,18 +649,31 @@ async fn migration_preserves_image_generation_input_observations() {
         status: "completed".to_string(),
         revised_prompt: Some("paint a blue whale".to_string()),
         image: GeneratedImageRef::Inline {
-            result: "cG5n".to_string(),
+            result: Arc::from("cG5n"),
         },
         transparent_background: None,
         failure: None,
-        saved_path: None,
+        saved_path: Some(LegacyAppPathString::from_string("/work/out.png")),
+        saved_path_display: None,
+        saved_path_uri: Some(Box::new(
+            "env://build/work/out.png".to_owned().try_into().unwrap(),
+        )),
         input_images: vec![ImageGenerationInputImage {
-            path: AbsolutePathBuf::from_absolute_path(home.path().join("reference.png"))
-                .expect("absolute input path"),
+            path: LegacyAppPathString::from_string("/work/reference.png"),
+            path_uri: Some(
+                "env://build/work/reference.png"
+                    .to_owned()
+                    .try_into()
+                    .unwrap(),
+            ),
             sha256: "ab".repeat(32),
         }],
         imagegen_request_id: None,
         generation_id: Some("gen-image-123".to_string()),
+        image_metadata: serde_json::Map::from_iter([(
+            "futureKey".to_string(),
+            json!({"nestedKey": [0, false, null]}),
+        )]),
     };
     let image_completion =
         RolloutItem::EventMsg(EventMsg::ImageGenerationEnd(ImageGenerationEndEvent {
@@ -641,8 +684,10 @@ async fn migration_preserves_image_generation_input_observations() {
             transparent_background: expected_item.transparent_background,
             failure: expected_item.failure.clone(),
             saved_path: expected_item.saved_path.clone(),
+            saved_path_uri: expected_item.saved_path_uri.clone(),
             input_images: expected_item.input_images.clone(),
             generation_id: expected_item.generation_id.clone(),
+            image_metadata: expected_item.image_metadata.clone(),
         }));
     let path = write_rollout(
         home.path(),
@@ -664,7 +709,10 @@ async fn migration_preserves_image_generation_input_observations() {
     let migrated_item = read_rollout(&path)
         .into_iter()
         .find_map(|line| match line.item {
-            RolloutItem::EventMsg(EventMsg::ItemCompleted(event)) => Some(event.item),
+            RolloutItem::EventMsg {
+                event: EventMsg::ItemCompleted(event),
+                ..
+            } => Some(event.item),
             _ => None,
         })
         .expect("migrated image completion");
@@ -714,7 +762,10 @@ async fn migration_keeps_late_completions_in_their_original_turn() {
     let started_turn_ids = read_rollout(&path)
         .into_iter()
         .filter_map(|line| match line.item {
-            RolloutItem::EventMsg(EventMsg::TurnStarted(event)) => Some(event.turn_id),
+            RolloutItem::EventMsg {
+                event: EventMsg::TurnStarted(event),
+                ..
+            } => Some(event.turn_id),
             _ => None,
         })
         .collect::<Vec<_>>();
@@ -838,7 +889,13 @@ async fn migration_preserves_valid_final_record_without_newline() {
     assert_eq!(
         read_rollout(&path)
             .iter()
-            .filter(|line| matches!(line.item, RolloutItem::EventMsg(EventMsg::ItemCompleted(_))))
+            .filter(|line| matches!(
+                line.item,
+                RolloutItem::EventMsg {
+                    event: EventMsg::ItemCompleted(_),
+                    ..
+                }
+            ))
             .count(),
         2
     );
@@ -883,7 +940,10 @@ async fn migration_applies_historical_rollbacks_before_sqlite_projection() {
     let lines = read_rollout(&path);
     assert!(!lines.iter().any(|line| matches!(
         line.item,
-        RolloutItem::EventMsg(EventMsg::ThreadRolledBack(_))
+        RolloutItem::EventMsg {
+            event: EventMsg::ThreadRolledBack(_),
+            ..
+        }
     )));
     let turns = list_active_summary_turns(&store, thread_id).await;
     assert_eq!(
@@ -941,6 +1001,10 @@ async fn migration_rolls_back_response_and_inter_agent_user_boundaries() {
             rollout_response_item(input_response_message(
                 "developer",
                 "<managed_developer_instructions>context only</managed_developer_instructions>",
+            )),
+            rollout_response_item(input_response_message(
+                "developer",
+                "<catalog_apps_instructions>context only</catalog_apps_instructions>",
             )),
             rollout_response_item(input_response_message(
                 "developer",
@@ -1168,26 +1232,26 @@ async fn migration_keeps_late_completions_for_surviving_turns_across_rollback() 
     let lines = read_rollout(&path);
     assert!(!lines.iter().any(|line| matches!(
         &line.item,
-        RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
+        RolloutItem::EventMsg { event: EventMsg::ItemCompleted(event), .. }
             if event.item.id() == "call-remove"
     )));
     assert!(lines.iter().any(|line| matches!(
         &line.item,
-        RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
+        RolloutItem::EventMsg { event: EventMsg::ItemCompleted(event), .. }
             if event.turn_id == "old" && event.item.id() == "call-old"
     )));
     assert!(lines.iter().any(|line| matches!(
         &line.item,
-        RolloutItem::EventMsg(EventMsg::ItemCompleted(event))
+        RolloutItem::EventMsg { event: EventMsg::ItemCompleted(event), .. }
             if event.turn_id == "old" && event.item.id() == "reason-old"
     )));
     assert!(lines.iter().any(|line| matches!(
         &line.item,
-        RolloutItem::EventMsg(EventMsg::TurnComplete(event)) if event.turn_id == "old"
+        RolloutItem::EventMsg { event: EventMsg::TurnComplete(event), .. } if event.turn_id == "old"
     )));
     assert!(!lines.iter().any(|line| matches!(
         &line.item,
-        RolloutItem::EventMsg(EventMsg::TurnComplete(event)) if event.turn_id == "remove"
+        RolloutItem::EventMsg { event: EventMsg::TurnComplete(event), .. } if event.turn_id == "remove"
     )));
     let turns = store
         .list_turns(ListTurnsParams {
@@ -1334,8 +1398,8 @@ async fn migration_rolls_back_pre_compaction_turns_from_sqlite_history() {
         .retained_context
         .as_mut()
         .expect("retained context");
-    context.record(&answer_event, &uuid_v7_item_id_generator_for_test());
-    context.record(&wake_answer_event, &uuid_v7_item_id_generator_for_test());
+    context.record(&answer_event, &thread_context_ids());
+    context.record(&wake_answer_event, &thread_context_ids());
     let path = write_rollout(
         home.path(),
         thread_id,
@@ -1433,7 +1497,7 @@ async fn migration_preserves_answers_before_a_rolled_back_steer() {
             .retained_context
             .as_mut()
             .expect("retained context")
-            .record(&answer, &uuid_v7_item_id_generator_for_test());
+            .record(&answer, &thread_context_ids());
         answers.push(answer);
     }
     // Delayed delivery must use the original call boundary, not the turn's latest steer.
@@ -1555,13 +1619,13 @@ async fn migration_rolls_back_nested_deliveries_by_acceptance_order() {
             }))
             .expect("retained instruction"),
             codex_rollout::RetainedInputSource::Local(Some(order)),
-            &uuid_v7_item_id_generator_for_test(),
+            &thread_context_ids(),
         );
     }
-    context.record(&deliveries[0], &uuid_v7_item_id_generator_for_test());
+    context.record(&deliveries[0], &thread_context_ids());
     let first_retained_message =
         serde_json::to_value(&*context).expect("retained context")["assistant_messages"][0].clone();
-    context.record(&deliveries[1], &uuid_v7_item_id_generator_for_test());
+    context.record(&deliveries[1], &thread_context_ids());
     let outer_call = serde_json::from_value(json!({
         "type": "function_call", "call_id": "exec", "name": "exec", "arguments": "{}"
     }))
@@ -1734,6 +1798,76 @@ async fn migration_preserves_reverse_replay_anchor_after_pre_compaction_rollback
         })
         .expect("retained compaction");
     assert!(replacement_history.is_empty());
+}
+
+#[tokio::test]
+async fn migration_does_not_count_session_end_input_in_checkpoint_rollback() {
+    let first = input_response_message("user", "first turn");
+    let tail = input_response_message(
+        "user",
+        "<environment_context>saved speech</environment_context>",
+    );
+    let next = input_response_message("user", "next turn");
+    let mut saved_tail = codex_rollout::ResponseItemEnvelope::new(tail.clone());
+    saved_tail
+        .metadata
+        .get_or_insert_default()
+        .realtime_session_end_input = true;
+
+    let migrated = migrate_after_rollback(vec![
+        rollout_response_item(first.clone()),
+        RolloutItem::ResponseItem(saved_tail.clone()),
+        rollout_response_item(next.clone()),
+    ])
+    .await;
+    assert!(migrated.iter().any(|item| {
+        matches!(item, RolloutItem::ResponseItem(response) if response == &saved_tail)
+    }));
+
+    for (before_checkpoint, after_checkpoint, expected) in [
+        (
+            vec![rollout_response_item(first.clone())],
+            Vec::new(),
+            Vec::new(),
+        ),
+        (
+            vec![rollout_response_item(first.clone())],
+            vec![
+                started("next-turn"),
+                rollout_response_item(next.clone()),
+                completed("next-turn"),
+            ],
+            vec![first.clone(), tail],
+        ),
+    ] {
+        let mut checkpoint = compacted(Vec::new());
+        let RolloutItem::Compacted(item) = &mut checkpoint else {
+            unreachable!();
+        };
+        item.replacement_history = Some(vec![first.clone().into(), saved_tail.clone()]);
+        let migrated = migrate_after_rollback(
+            before_checkpoint
+                .into_iter()
+                .chain([checkpoint])
+                .chain(after_checkpoint)
+                .collect(),
+        )
+        .await;
+        let replacement = migrated
+            .into_iter()
+            .find_map(|item| match item {
+                RolloutItem::Compacted(item) => item.replacement_history,
+                _ => None,
+            })
+            .expect("surviving checkpoint");
+        assert_eq!(
+            replacement
+                .into_iter()
+                .map(codex_rollout::ResponseItemEnvelope::into_item)
+                .collect::<Vec<_>>(),
+            expected
+        );
+    }
 }
 
 #[tokio::test]
@@ -2085,7 +2219,10 @@ async fn migration_applies_cumulative_and_overflowing_rollbacks() {
     assert_eq!(turns.turns.len(), 1);
     assert!(!read_rollout(&path).iter().any(|line| matches!(
         line.item,
-        RolloutItem::EventMsg(EventMsg::ThreadRolledBack(_))
+        RolloutItem::EventMsg {
+            event: EventMsg::ThreadRolledBack(_),
+            ..
+        }
     )));
 }
 
@@ -2318,7 +2455,13 @@ async fn migration_keeps_small_uncompacted_subagent_replay_as_prefix() {
     assert_eq!(
         lines
             .iter()
-            .filter(|line| matches!(line.item, RolloutItem::EventMsg(EventMsg::ItemCompleted(_))))
+            .filter(|line| matches!(
+                line.item,
+                RolloutItem::EventMsg {
+                    event: EventMsg::ItemCompleted(_),
+                    ..
+                }
+            ))
             .count(),
         2
     );
@@ -2671,6 +2814,7 @@ async fn migration_preserves_legacy_displayed_thread_names() {
         }
         let page = store
             .list_threads(ListThreadsParams {
+                included_thread_ids: None,
                 page_size: 10,
                 cursor: None,
                 sort_key: ThreadSortKey::CreatedAt,

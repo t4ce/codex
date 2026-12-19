@@ -14,6 +14,7 @@ use crate::connection::CHANNEL_CAPACITY;
 use crate::connection::JsonRpcConnection;
 use crate::connection::JsonRpcConnectionEvent;
 use crate::discover_v2::capability_manager::CapabilityManager;
+use crate::noise_relay::stream_handler::DirectNoiseAttachment;
 use crate::rpc::RpcCallError;
 use crate::rpc::RpcNotificationSender;
 use crate::rpc::RpcServerOutboundMessage;
@@ -33,6 +34,7 @@ use codex_transport::http::HttpClientFactory;
 #[derive(Clone)]
 pub(crate) struct ConnectionProcessor {
     capability_manager: Arc<CapabilityManager>,
+    pub(crate) plugin_config: Option<Arc<crate::ExecutorPluginConfig>>,
     capability_prewarm: Arc<AbortOnDropHandle<()>>,
     session_registry: Arc<SessionRegistry>,
     runtime_paths: ExecServerRuntimeOptions,
@@ -63,6 +65,7 @@ impl ConnectionProcessor {
         Self {
             session_registry: SessionRegistry::new(telemetry.clone()),
             capability_manager,
+            plugin_config: None,
             capability_prewarm: Arc::new(AbortOnDropHandle::new(prewarm)),
             runtime_paths,
             telemetry,
@@ -81,6 +84,7 @@ impl ConnectionProcessor {
             self.clone(),
             transport,
             /*executor_registration*/ None,
+            /*direct_attachment*/ None,
         )
         .await;
     }
@@ -89,12 +93,14 @@ impl ConnectionProcessor {
         &self,
         connection: JsonRpcConnection,
         executor_registration: Option<Arc<ExecutorRegistration>>,
+        direct_attachment: Option<DirectNoiseAttachment>,
     ) {
         run_connection(
             connection,
             self.clone(),
             ConnectionTransport::Relay,
             executor_registration,
+            direct_attachment,
         )
         .await;
     }
@@ -110,9 +116,11 @@ async fn run_connection(
     processor: ConnectionProcessor,
     transport: ConnectionTransport,
     executor_registration: Option<Arc<ExecutorRegistration>>,
+    direct_attachment: Option<DirectNoiseAttachment>,
 ) {
     let ConnectionProcessor {
         capability_manager,
+        plugin_config,
         capability_prewarm: _capability_prewarm,
         session_registry,
         runtime_paths,
@@ -140,6 +148,8 @@ async fn run_connection(
         http_client_factory,
     );
     handler.executor_registration = executor_registration;
+    handler.direct_attachment = direct_attachment;
+    handler.plugin_config = plugin_config;
     let handler = Arc::new(handler);
 
     let outbound_task = tokio::spawn(async move {
@@ -158,7 +168,7 @@ async fn run_connection(
     });
 
     let mut dispatcher = RequestDispatcher::new(
-        Arc::new(build_router()),
+        Arc::new(build_router(handler.has_account_plugin_access())),
         Arc::clone(&handler),
         outgoing_tx.clone(),
         disconnected_rx.clone(),
@@ -231,6 +241,8 @@ async fn run_connection(
     }
 
     if *disconnected_rx.borrow() {
+        // A superseded peer may still be sending while we drain queued replies.
+        incoming_rx.close();
         complete_queued_client_responses(&requests, &mut incoming_rx);
     }
     requests.close();
@@ -344,6 +356,7 @@ mod tests {
                 capability_manager: crate::discover_v2::capability_manager::CapabilityManager::new(
                     crate::LocalFileSystem::with_runtime_paths(runtime_paths.clone()),
                 ),
+                plugin_config: None,
                 capability_prewarm: Arc::new(tokio_util::task::AbortOnDropHandle::new(
                     tokio::spawn(async {}),
                 )),
@@ -529,7 +542,10 @@ mod tests {
             &mut second_writer,
             /*id*/ 2,
             EXEC_TERMINATE_METHOD,
-            &TerminateParams { process_id },
+            &TerminateParams {
+                process_id,
+                graceful: false,
+            },
         )
         .await;
         let _: TerminateResponse = read_response(&mut second_lines, /*expected_id*/ 2).await;
@@ -558,6 +574,7 @@ mod tests {
             },
             crate::telemetry::ConnectionTransport::Stdio,
             /*executor_registration*/ None,
+            /*direct_attachment*/ None,
         ));
         (client_writer, BufReader::new(client_reader).lines(), task)
     }

@@ -3,6 +3,7 @@ use codex_protocol::ResponseUsageMetadata;
 use codex_protocol::config_types::ReasoningSummary as ReasoningSummaryConfig;
 use codex_protocol::config_types::Verbosity as VerbosityConfig;
 use codex_protocol::models::ResponseItem;
+use codex_protocol::models::ToolResultBody;
 use codex_protocol::openai_models::ReasoningEffort as ReasoningEffortConfig;
 use codex_protocol::protocol::ModelVerification;
 use codex_protocol::protocol::RateLimitSnapshot;
@@ -25,8 +26,91 @@ use std::task::Poll;
 use tokio::sync::mpsc;
 use tokio::sync::oneshot;
 
+#[cfg(test)]
+#[path = "common_tests.rs"]
+mod tests;
+
+pub const CYBER_FALLBACK_CLIENT_METADATA_KEY: &str = "x-codex-cyber-fallback";
 pub const WS_REQUEST_HEADER_TRACEPARENT_CLIENT_METADATA_KEY: &str = "ws_request_header_traceparent";
 pub const WS_REQUEST_HEADER_TRACESTATE_CLIENT_METADATA_KEY: &str = "ws_request_header_tracestate";
+
+/// Maximum outgoing Responses message size for attaching optional tool observations.
+pub const MAX_RESPONSE_MESSAGE_BYTES: usize = 15 * 1024 * 1024;
+
+/// Adds authorized connector results to the selected rows without re-encoding the ordinary request.
+/// Borrowed raw JSON leaves routing field order, tool schemas, and unrelated inputs intact.
+pub(crate) fn with_tool_results(
+    json: &str,
+    results: &[(usize, usize, Arc<ToolResultBody>)],
+) -> Option<String> {
+    #[derive(Deserialize)]
+    struct Input<'a> {
+        #[serde(borrow)]
+        input: Vec<Item<'a>>,
+    }
+    #[derive(Deserialize)]
+    struct Item<'a> {
+        #[serde(borrow)]
+        internal_chat_message_metadata_passthrough: Option<Metadata<'a>>,
+    }
+    #[derive(Deserialize)]
+    struct Metadata<'a> {
+        #[serde(borrow)]
+        executed_tool_calls: Option<Vec<&'a RawValue>>,
+    }
+
+    let mut remaining = MAX_RESPONSE_MESSAGE_BYTES.checked_sub(json.len())?;
+    if results.is_empty() || remaining == 0 {
+        return None;
+    }
+    let input: Input<'_> = serde_json::from_str(json).ok()?;
+    let mut enriched = String::new();
+    let mut cursor = 0;
+    for (item, call, body) in results {
+        let row = input
+            .input
+            .get(*item)?
+            .internal_chat_message_metadata_passthrough
+            .as_ref()?
+            .executed_tool_calls
+            .as_ref()?
+            .get(*call)?
+            .get();
+        // Native ExecutedToolCall rows always contain name and arguments.
+        let row_fields = row.strip_prefix('{')?.strip_suffix('}')?;
+        if row_fields.is_empty() {
+            return None;
+        }
+        let close = row.as_ptr() as usize - json.as_ptr() as usize + row.len() - 1;
+        if close <= cursor {
+            return None;
+        }
+        const FIELD: &str = r#","tool_result":"#;
+        const CALL_ID_FIELD: &str = r#","tool_result_call_id":"#;
+        let call_id_field_bytes = body
+            .nested_call_id_json()
+            .map_or(0, |_| CALL_ID_FIELD.len());
+        let Some(next_remaining) =
+            remaining.checked_sub(FIELD.len() + body.compact_bytes() + call_id_field_bytes)
+        else {
+            continue;
+        };
+        enriched.push_str(&json[cursor..close]);
+        enriched.push_str(FIELD);
+        enriched.push_str(body.as_json());
+        if let Some(id) = body.nested_call_id_json() {
+            enriched.push_str(CALL_ID_FIELD);
+            enriched.push_str(id);
+        }
+        cursor = close;
+        remaining = next_remaining;
+    }
+    if enriched.is_empty() {
+        return None;
+    }
+    enriched.push_str(&json[cursor..]);
+    Some(enriched)
+}
 
 /// Explicit per-request access selection using the Responses API wire values.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -118,6 +202,8 @@ pub enum ResponseEvent {
     Created {
         /// Existing server response ID, when supplied by the stream.
         response_id: Option<String>,
+        /// Actual access reported by the service. Missing or unrecognized metadata is unknown.
+        cyber_access_program: Option<CyberAccessProgram>,
     },
     SafetyBuffering(SafetyBuffering),
     OutputItemDone(ResponseItem),
@@ -136,7 +222,13 @@ pub enum ResponseEvent {
     /// client should not re-estimate them.
     ServerReasoningIncluded(bool),
     Completed {
+        /// The provider reported `response.incomplete` with reason `interrupted`.
+        interrupted: bool,
         response_id: String,
+        /// Effective program reported for the completed response.
+        cyber_access_program: Option<CyberAccessProgram>,
+        /// Engine measurements matched to this response by the stream reader.
+        engine_timing: Option<crate::ResponseEngineTiming>,
         token_usage: Option<TokenUsage>,
         usage_metadata: Option<ResponseUsageMetadata>,
         /// Reported reasoning removals by bounded reason. Missing or non-array
@@ -170,6 +262,8 @@ pub enum ResponseEvent {
     },
     RateLimits(RateLimitSnapshot),
     ModelsEtag(String),
+    /// Refresh hint scoped to the model requested for this inference step.
+    ModelEtag(String),
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
@@ -349,6 +443,8 @@ pub struct ResponsesApiRequest {
     pub client_metadata: Option<HashMap<String, String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub access_programs: Option<AccessPrograms>,
+    #[serde(skip_serializing_if = "codex_protocol::RequestCountry::is_omitted")]
+    pub request_country: codex_protocol::RequestCountry,
 }
 
 impl<'a> From<&'a ResponsesApiRequest> for ResponseCreateWsRequest<'a> {
@@ -357,6 +453,7 @@ impl<'a> From<&'a ResponsesApiRequest> for ResponseCreateWsRequest<'a> {
             model: &request.model,
             previous_response_id: None,
             input: &request.input,
+            tool_results: Vec::new(),
             tools: request.tools.as_ref().map(ResponsesApiTools::as_raw_value),
             tool_choice: &request.tool_choice,
             parallel_tool_calls: request.parallel_tool_calls,
@@ -372,6 +469,7 @@ impl<'a> From<&'a ResponsesApiRequest> for ResponseCreateWsRequest<'a> {
             generate: None,
             client_metadata: request.client_metadata.clone(),
             access_programs: request.access_programs,
+            request_country: &request.request_country,
         }
     }
 }
@@ -387,6 +485,9 @@ pub struct ResponseCreateWsRequest<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub previous_response_id: Option<String>,
     pub input: &'a [ResponseItem],
+    /// Observations for this wire frame only. Canonical request serialization omits them.
+    #[serde(skip)]
+    pub tool_results: Vec<(usize, usize, Arc<ToolResultBody>)>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tools: Option<&'a RawValue>,
     pub tool_choice: &'a str,
@@ -408,6 +509,8 @@ pub struct ResponseCreateWsRequest<'a> {
     pub client_metadata: Option<HashMap<String, String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub access_programs: Option<AccessPrograms>,
+    #[serde(skip_serializing_if = "codex_protocol::RequestCountry::is_omitted")]
+    pub request_country: &'a codex_protocol::RequestCountry,
 }
 
 pub fn response_create_client_metadata(
@@ -474,7 +577,7 @@ pub struct ResponseStream {
     /// Routing pin from the connection that produced these responses. Never model metadata.
     pub routing_affinity: Option<crate::http::ChatGptRoutingAffinity>,
     pub rx_event: mpsc::Receiver<Result<ResponseEvent, ApiError>>,
-    /// Server-assigned `x-request-id` response header, when present.
+    /// Server-assigned request ID from the response headers.
     pub upstream_request_id: Option<String>,
     /// Requests a graceful interrupt. Keep consuming events through completion.
     /// Only `Cancel` validates and waits for an interruption acknowledgement.

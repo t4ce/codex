@@ -7,6 +7,7 @@ use crate::compact::build_compaction_replacement_history;
 use crate::context::world_state::split_prefix_updates;
 use crate::context_manager::updates::merge_world_state_updates;
 use crate::session::CompactedHistoryInstallation;
+use crate::session::PrefixCompactionInstallation;
 use codex_rollout_trace::CompactionCheckpointTracePayload;
 
 #[cfg(test)]
@@ -26,6 +27,19 @@ pub(super) async fn run_compaction(
     candidate: Option<BackgroundCompactionCandidate>,
     fallback: CompactionFallback,
 ) -> CodexResult<bool> {
+    let candidate = if candidate.is_none() && fallback != CompactionFallback::Skip {
+        let pending = crate::session::async_compaction::wait_for_pending(sess, step_context);
+        // Let the turn runner record the initial prompt before interrupt cleanup.
+        let prepared = if matches!(compaction_metadata.phase(), CompactionPhase::PreTurn) {
+            pending.or_cancel(&step_context.turn_cancellation).await?
+        } else {
+            pending.await
+        };
+        prepared.map(|candidate| *candidate)
+    } else {
+        candidate
+    };
+    let mut installed_prefix = false;
     if let Some(candidate) = candidate {
         let installed = build_and_install_compaction(
             sess,
@@ -40,12 +54,19 @@ pub(super) async fn run_compaction(
         )
         .await?;
         if installed {
+            installed_prefix = true;
             let status = crate::session::context_window::context_window_token_status(
                 sess,
                 &replacement_step_context.turn,
             )
             .await;
-            if !status.token_limit_reached {
+            let input_overflow = match fallback {
+                CompactionFallback::BeforeInput(tokens) => {
+                    status.input_reaches_limit(tokens, /*already_compacted*/ true)
+                }
+                CompactionFallback::Foreground | CompactionFallback::Skip => false,
+            };
+            if !status.token_limit_reached && !input_overflow {
                 return Ok(true);
             }
             // The live suffix can leave an adopted prefix over budget. Try the existing
@@ -55,7 +76,7 @@ pub(super) async fn run_compaction(
             return Ok(false);
         }
     }
-    build_and_install_compaction(
+    let foreground = build_and_install_compaction(
         sess,
         step_context,
         replacement_step_context,
@@ -66,7 +87,11 @@ pub(super) async fn run_compaction(
         started_item,
         /*candidate*/ None,
     )
-    .await
+    .await;
+    match foreground {
+        Ok(installed) => Ok(installed_prefix || installed),
+        Err(err) => Err(err),
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -103,7 +128,8 @@ async fn build_and_install_compaction(
             }),
         turn_context.provider.info().name.as_str(),
     );
-    if needs_start && candidate.is_none() {
+    let defer_start = sess.defer_compaction_start(turn_context, compaction_metadata.phase());
+    if needs_start && candidate.is_none() && !defer_start {
         sess.emit_turn_item_started(turn_context, &compaction_item)
             .await;
     }
@@ -123,7 +149,11 @@ async fn build_and_install_compaction(
             )),
         )
     } else {
+        let mut request = crate::hook_runtime::sampling::SamplingRequest::new(
+            codex_hooks::SamplingKind::ForegroundCompaction,
+        );
         let attempt = run_remote_compact_v2_attempt(
+            &mut request,
             sess,
             step_context,
             &compaction_trace,
@@ -149,6 +179,7 @@ async fn build_and_install_compaction(
                         fallback_turn_context.provider.info().name.as_str(),
                     );
                 let fallback_result = run_remote_compact_v2_attempt(
+                    &mut request,
                     sess,
                     replacement_step_context,
                     &fallback_compaction_trace,
@@ -167,6 +198,14 @@ async fn build_and_install_compaction(
                 );
                 match fallback_result {
                     Ok(attempt) => (attempt, fallback_turn_context),
+                    Err(fallback_error)
+                        if crate::tasks::ends_turn_as_interrupted(&fallback_error)
+                            || crate::responses_retry::is_terminal_sampling_outcome(
+                                &fallback_error,
+                            ) =>
+                    {
+                        return Err(fallback_error);
+                    }
                     Err(_) => return Err(error),
                 }
             }
@@ -185,16 +224,15 @@ async fn build_and_install_compaction(
         owned_client_session: _owned_client_session,
     } = attempt;
     if prefix.is_none()
-        && let Some(token_usage) = token_usage.as_ref()
+        && let Some(usage) = &token_usage
     {
-        sess.record_rollout_budget_usage(&compaction_turn_context.sub_id, token_usage)
-            .await?;
-        analytics_details.active_context_tokens_before = Some(token_usage.input_tokens);
+        analytics_details.active_context_tokens_before = Some(usage.input_tokens);
     }
     let (compacted_history, retained_images) = build_v2_compacted_history(
-        prompt_input,
-        prompt_input_metadata,
+        &ActiveInputContext::from_history(&sess.clone_history().await),
+        (prompt_input, prompt_input_metadata),
         compaction_output,
+        sess.services.model_client.quotes_guardian_replies(),
         sess.features().get(),
         if sess.enabled(Feature::CompactionImageBudget) {
             RetainedImageBudget::Enabled
@@ -218,10 +256,14 @@ async fn build_and_install_compaction(
             replacement_step_context.to_turn_context_item(),
             world_state_baseline,
             rejected_audio_file_ids,
-            CompactedHistoryInstallation::Prefix {
+            CompactedHistoryInstallation::Prefix(PrefixCompactionInstallation {
                 prefix,
                 prefix_context,
                 initial_context,
+                window_prefix_ids: cutoff_world_state
+                    .window_prefix_ids()
+                    .chain(world_state.window_prefix_ids())
+                    .collect(),
                 reset_world_state_sections: world_state
                     .full_context_excluded_section_ids()
                     .chain(cutoff_world_state.full_context_excluded_section_ids())
@@ -231,7 +273,7 @@ async fn build_and_install_compaction(
                 reviewer_compaction_hash,
                 turn_context,
                 started_item: needs_start.then_some(&compaction_item),
-            },
+            }),
         )
         .await
     } else {
@@ -252,6 +294,10 @@ async fn build_and_install_compaction(
             compaction_model_hash: compaction_turn_context.model_info().comp_hash.clone(),
             reviewer_compaction_hash,
         };
+        if needs_start && defer_start {
+            sess.emit_turn_item_started(turn_context, &compaction_item)
+                .await;
+        }
         sess.replace_compacted_history(
             new_history,
             replacement_step_context.to_turn_context_item(),
@@ -300,7 +346,9 @@ async fn reviewer_compaction_hash(sess: &Session, turn_context: &TurnContext) ->
         // reviewer, including model changes accepted while compaction was running.
         let mut review_context = crate::guardian::GuardianReviewContext::from(&review_turn);
         review_context.model_info = review_turn.capture_current_model_info();
-        let (_, reviewer) = crate::guardian::resolve_review_model(sess, &review_context).await;
+        let (_, reviewer) = crate::guardian::resolve_review_model(sess, &review_context)
+            .await
+            .ok()?;
         reviewer.comp_hash.clone()
     } else {
         None

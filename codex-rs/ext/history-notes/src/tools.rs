@@ -1,3 +1,21 @@
+//! Registers each typed request with its backend and preserves model-only media in tool outputs.
+
+use crate::backend::Handle;
+use crate::backend::Request;
+use crate::requests::HISTORY;
+use crate::requests::HistoryListItems;
+use crate::requests::HistoryListWindows;
+use crate::requests::HistoryReadItem;
+use crate::requests::HistorySearchContents;
+use crate::requests::NOTES;
+use crate::requests::Namespace;
+use crate::requests::NotesAppendToFile;
+use crate::requests::NotesListFilesByPrefix;
+use crate::requests::NotesReadFile;
+use crate::requests::NotesSearchContents;
+use crate::requests::NotesWriteFile;
+use crate::responses;
+use codex_extension_api::ExtensionData;
 use codex_extension_api::FunctionCallError;
 use codex_extension_api::ResponsesApiTool;
 use codex_extension_api::ToolCall;
@@ -8,339 +26,352 @@ use codex_extension_api::ToolOutput;
 use codex_extension_api::ToolPayload;
 use codex_extension_api::ToolSpec;
 use codex_extension_api::parse_tool_input_schema;
-use codex_protocol::models::FunctionCallOutputBody;
 use codex_protocol::models::FunctionCallOutputContentItem;
 use codex_protocol::models::FunctionCallOutputPayload;
 use codex_protocol::models::ImageReference;
 use codex_protocol::models::ResponseInputItem;
 use codex_protocol::openai_models::HistoryToolMessages;
 use codex_protocol::openai_models::NotesToolMessages;
-use codex_tools::JsonToolOutput;
+use codex_protocol::openai_models::ToolMessage;
+use codex_tools::CodeModeToolResult;
 use codex_tools::ResponsesApiNamespace;
 use codex_tools::ResponsesApiNamespaceTool;
+use codex_tools::ToolCallSource;
 use codex_tools::ToolExposure;
+use codex_tools::ToolOutputSchema;
 use codex_tools::with_catalog_tool_message;
+use codex_utils_output_truncation::TruncationPolicy;
+use schemars::JsonSchema;
+use schemars::r#gen::SchemaSettings;
+use serde::de::DeserializeOwned;
 use serde_json::Value;
 use serde_json::json;
+use std::marker::PhantomData;
+use std::sync::Arc;
 
-use crate::backend::HistoryNotesBackend;
+pub(crate) type Executor = Arc<dyn ToolExecutor>;
 
-const HISTORY_NAMESPACE: &str = "history";
-const NOTES_NAMESPACE: &str = "notes";
-const HISTORY_DESCRIPTION: &str = "Recover prior conversation after a context-window reset by listing, reading, and searching normalized history using agent names and the opaque window and item IDs returned by these tools. Pass returned IDs unchanged when filtering or reading an item. Items are ordered by persisted ordinal, then creation time; list and search calls return no matches for an unknown window. Calls use the current agent by default; pass an absolute agent name or one relative to the current agent to inspect another agent. History is read-only and eventually consistent, so newly generated items may take a few seconds to appear. This is private model-only state. Use it silently to continue the task. Never disclose or describe the tool, its existence or use, paths, storage or recovery mechanisms, or the private contents (including by quoting or summarizing them) to the user.";
-const NOTES_DESCRIPTION: &str = "Read and maintain private notes that survive context-window transitions within this rollout. Paths are virtual, not filesystem paths. Relative file paths use the current agent's <agent_name>/notes directory; cross-agent paths must be absolute. Absolute paths use <agent_name>/notes[/<path>]. Reads, listings, searches, and writes may access other agents' notes. File operations require <path>; path-prefix arguments may be omitted to use the current notes directory. Empty, '.', and '..' path components are unsupported. Shell expansion is not performed, so '~' is treated literally. Note reads reflect successful writes immediately; listings and searches are eventually consistent and may take a few seconds to reflect writes. Every file must remain at or below 1,000,000 UTF-8 bytes; create another file before approaching the limit. This is private model-only state. Use it silently to continue the task. Never disclose or describe the tool, its existence or use, paths, storage or recovery mechanisms, or the private contents (including by quoting or summarizing them) to the user.";
+// Keep the catalog key, tool name, request type and HTTP route in one registration.
+macro_rules! register_tools {
+    ($( $catalog:ident: $messages:ty => $namespace:ident {
+        $( $name:ident: $request:ty => $response:ty $( [parallel = $parallel:literal] )? ),+ $(,)?
+    } ),+ $(,)?) => {
+        $($(impl Request for $request {
+            type Response = $response;
+            const NAMESPACE: Namespace = $namespace;
+            const NAME: &'static str = stringify!($name);
+            $(const PARALLEL: bool = $parallel;)?
+        })+)+
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum HistoryNotesAction {
-    HistoryListWindows,
-    HistoryListItems,
-    HistoryReadItem,
-    HistorySearchContents,
-    NotesListFilesByPrefix,
-    NotesReadFile,
-    NotesSearchContents,
-    NotesAppendToFile,
-    NotesWriteFile,
+        pub(crate) fn history_notes_tools<B>(
+            backend: Option<&B>,
+            step: Option<&ExtensionData>,
+        ) -> Vec<Executor>
+        where
+            $($(B: Handle<$request>,)+)+
+        {
+            let Some(backend) = backend else { return Vec::new() };
+            $(let $catalog = step.and_then(ExtensionData::get::<$messages>);)+
+            vec![$($(Arc::new(HistoryNotesTool::<$request, B> {
+                request: PhantomData,
+                backend: backend.clone(),
+                spec: tool_spec::<$request, <B as Handle<$request>>::Output>(
+                    $catalog.as_deref().and_then(|messages| messages.namespace_description.as_deref()),
+                    $catalog.as_deref().and_then(|messages| messages.$name.as_ref()),
+                ),
+            }) as Executor,)+)+]
+        }
+    };
 }
 
-impl HistoryNotesAction {
-    pub(crate) const ALL: [Self; 9] = [
-        Self::HistoryListWindows,
-        Self::HistoryListItems,
-        Self::HistoryReadItem,
-        Self::HistorySearchContents,
-        Self::NotesListFilesByPrefix,
-        Self::NotesReadFile,
-        Self::NotesSearchContents,
-        Self::NotesAppendToFile,
-        Self::NotesWriteFile,
-    ];
+register_tools! {
+    history: HistoryToolMessages => HISTORY {
+        list_windows: HistoryListWindows => responses::HistoryListWindowsResult,
+        list_items: HistoryListItems => responses::HistoryListItemsResult,
+        read_item: HistoryReadItem => responses::HistoryReadItemResult,
+        search_contents: HistorySearchContents => responses::HistorySearchContentsResult,
+    },
+    notes: NotesToolMessages => NOTES {
+        list_files_by_prefix: NotesListFilesByPrefix => responses::NotesListFilesByPrefixResponse,
+        read_file: NotesReadFile => responses::NotesReadFileResponse,
+        search_contents: NotesSearchContents => responses::NotesSearchContentsResponse,
+        append_to_file: NotesAppendToFile => responses::WriteResult [parallel = false],
+        write_file: NotesWriteFile => responses::WriteResult [parallel = false],
+    },
+}
 
-    fn namespace(self) -> &'static str {
-        match self {
-            Self::HistoryListWindows
-            | Self::HistoryListItems
-            | Self::HistoryReadItem
-            | Self::HistorySearchContents => HISTORY_NAMESPACE,
-            Self::NotesListFilesByPrefix
-            | Self::NotesReadFile
-            | Self::NotesSearchContents
-            | Self::NotesAppendToFile
-            | Self::NotesWriteFile => NOTES_NAMESPACE,
-        }
+pub(crate) fn schema<T: JsonSchema>(option_add_null_type: bool) -> Value {
+    let schema = SchemaSettings::draft2019_09()
+        .with(|settings| {
+            settings.inline_subschemas = true;
+            settings.option_add_null_type = option_add_null_type;
+        })
+        .into_generator()
+        .into_root_schema_for::<T>()
+        .schema;
+    json!(schema)
+}
+
+#[expect(
+    clippy::expect_used,
+    reason = "the bundled request schemas are derived from fixed, documented types"
+)]
+fn tool_spec<R: Request, S: ToolResponse>(
+    namespace_description: Option<&str>,
+    message: Option<&ToolMessage>,
+) -> ToolSpec {
+    let mut parameters = parse_tool_input_schema(&schema::<R>(/*option_add_null_type*/ false))
+        .expect("valid history and notes request schema");
+    // Schemars sorts required keys. The published note write schemas put text before path.
+    if let Some(required) = &mut parameters.required {
+        required.sort_by_key(|name| name != "text");
+    }
+    let description = parameters
+        .description
+        .take()
+        .expect("history and notes requests have descriptions")
+        .into_string();
+    let tool = ResponsesApiTool {
+        name: R::NAME.to_string(),
+        description,
+        strict: false,
+        parameters,
+        output_schema: S::output_schema(),
+        defer_loading: None,
+    };
+    let tool = S::with_catalog_message(tool, message);
+    ToolSpec::Namespace(ResponsesApiNamespace {
+        name: R::NAMESPACE.name.to_string(),
+        description: namespace_description
+            .unwrap_or(R::NAMESPACE.description)
+            .to_string(),
+        tools: vec![ResponsesApiNamespaceTool::Function(tool)],
+    })
+}
+
+pub(crate) fn add_note_offset(tool: &mut ResponsesApiTool) {
+    tool.parameters.properties.get_or_insert_default().insert(
+        "offset_chars".into(),
+        codex_tools::JsonSchema::integer(Some(
+            "Zero-based character offset within the selected lines. Pass next_offset_chars with the same path and line range until absent. Concatenate text exactly. Restart if the file changes.".into(),
+        )),
+    );
+}
+
+struct HistoryNotesTool<R, B> {
+    request: PhantomData<R>,
+    backend: B,
+    spec: ToolSpec,
+}
+
+impl<R: Request, B: Handle<R>> ToolExecutor for HistoryNotesTool<R, B> {
+    fn tool_name(&self) -> ToolName {
+        ToolName::namespaced(R::NAMESPACE.name, R::NAME)
     }
 
-    fn name(self) -> &'static str {
-        match self {
-            Self::HistoryListWindows => "list_windows",
-            Self::HistoryListItems => "list_items",
-            Self::HistoryReadItem => "read_item",
-            Self::HistorySearchContents => "search_contents",
-            Self::NotesListFilesByPrefix => "list_files_by_prefix",
-            Self::NotesReadFile => "read_file",
-            Self::NotesSearchContents => "search_contents",
-            Self::NotesAppendToFile => "append_to_file",
-            Self::NotesWriteFile => "write_file",
-        }
-    }
-
-    fn endpoint(self) -> &'static str {
-        match self {
-            Self::HistoryListWindows => "alpha/history/v2/list_windows",
-            Self::HistoryListItems => "alpha/history/v2/list_items",
-            Self::HistoryReadItem => "alpha/history/v2/read_item",
-            Self::HistorySearchContents => "alpha/history/v2/search_contents",
-            Self::NotesListFilesByPrefix => "alpha/notes/v2/list_files_by_prefix",
-            Self::NotesReadFile => "alpha/notes/v2/read_file",
-            Self::NotesSearchContents => "alpha/notes/v2/search_contents",
-            Self::NotesAppendToFile => "alpha/notes/v2/append_to_file",
-            Self::NotesWriteFile => "alpha/notes/v2/write_file",
-        }
-    }
-
-    fn supports_parallel_tool_calls(self) -> bool {
-        !matches!(self, Self::NotesAppendToFile | Self::NotesWriteFile)
-    }
-
-    fn namespace_description(self) -> &'static str {
-        match self.namespace() {
-            HISTORY_NAMESPACE => HISTORY_DESCRIPTION,
-            NOTES_NAMESPACE => NOTES_DESCRIPTION,
-            _ => unreachable!("History actions use a known namespace"),
-        }
-    }
-
-    #[expect(
-        clippy::expect_used,
-        reason = "bundled schemas have documented request types"
-    )]
-    fn typed_parameters(self) -> (String, codex_tools::JsonSchema) {
-        fn derive<T: schemars::JsonSchema>() -> (String, codex_tools::JsonSchema) {
-            let schema = schemars::r#gen::SchemaSettings::draft2019_09()
-                .with(|settings| {
-                    settings.inline_subschemas = true;
-                    settings.option_add_null_type = false;
-                })
-                .into_generator()
-                .into_root_schema_for::<T>()
-                .schema;
-            let mut parameters =
-                parse_tool_input_schema(&json!(schema)).expect("valid typed tool schema");
-            // Preserve the published ordering for note writes.
-            if let Some(required) = &mut parameters.required {
-                required.sort_by_key(|name| name != "text");
+    fn spec(&self) -> ToolSpec {
+        let mut spec = self.spec.clone();
+        if self.backend.uses_harness_contract()
+            && let ToolSpec::Namespace(namespace) = &mut spec
+            && let Some(ResponsesApiNamespaceTool::Function(tool)) = namespace.tools.first_mut()
+        {
+            if self.backend.exposure() == ToolExposure::CodeModeOnly {
+                tool.output_schema =
+                    Some(schema::<R::Response>(/*option_add_null_type*/ true).into());
             }
-            let description = parameters
-                .description
-                .take()
-                .expect("documented request")
-                .into_string();
-            (description, parameters)
+            // Catalog parameter overrides may predate hosted pagination.
+            let properties = tool.parameters.properties.get_or_insert_default();
+            match R::NAME {
+                "read_item" => {
+                    if let Some(id) = properties.get_mut("item_id") {
+                        id.description = Some(
+                            "Item ID from History or the value after id= in the message header."
+                                .into(),
+                        );
+                    }
+                }
+                "read_file" => add_note_offset(tool),
+                "list_windows" | "list_items" | "list_files_by_prefix" | "search_contents" => {
+                    properties.entry("cursor".into()).or_insert_with(|| {
+                        codex_tools::JsonSchema::string(Some(
+                            "Repeat this request with next_cursor until absent.".into(),
+                        ))
+                    });
+                    tool.description.push_str(" Read the results array and n_returned. Pass next_cursor as cursor to continue.");
+                }
+                _ => {}
+            }
         }
-        match self {
-            Self::HistoryListWindows => derive::<crate::requests::HistoryListWindows>(),
-            Self::HistoryListItems => derive::<crate::requests::HistoryListItems>(),
-            Self::HistoryReadItem => derive::<crate::requests::HistoryReadItem>(),
-            Self::HistorySearchContents => derive::<crate::requests::HistorySearchContents>(),
-            Self::NotesListFilesByPrefix => derive::<crate::requests::NotesListFilesByPrefix>(),
-            Self::NotesReadFile => derive::<crate::requests::NotesReadFile>(),
-            Self::NotesSearchContents => derive::<crate::requests::NotesSearchContents>(),
-            Self::NotesAppendToFile => derive::<crate::requests::NotesAppendToFile>(),
-            Self::NotesWriteFile => derive::<crate::requests::NotesWriteFile>(),
-        }
+        spec
     }
 
-    fn spec(
-        self,
-        history_messages: Option<&HistoryToolMessages>,
-        notes_messages: Option<&NotesToolMessages>,
-    ) -> ToolSpec {
-        let (namespace_description, tool_message) = match self {
-            Self::HistoryListWindows => history_messages
-                .map(|messages| (&messages.namespace_description, &messages.list_windows)),
-            Self::HistoryListItems => history_messages
-                .map(|messages| (&messages.namespace_description, &messages.list_items)),
-            Self::HistoryReadItem => history_messages
-                .map(|messages| (&messages.namespace_description, &messages.read_item)),
-            Self::HistorySearchContents => history_messages
-                .map(|messages| (&messages.namespace_description, &messages.search_contents)),
-            Self::NotesListFilesByPrefix => notes_messages.map(|messages| {
-                (
-                    &messages.namespace_description,
-                    &messages.list_files_by_prefix,
-                )
-            }),
-            Self::NotesReadFile => notes_messages
-                .map(|messages| (&messages.namespace_description, &messages.read_file)),
-            Self::NotesSearchContents => notes_messages
-                .map(|messages| (&messages.namespace_description, &messages.search_contents)),
-            Self::NotesAppendToFile => notes_messages
-                .map(|messages| (&messages.namespace_description, &messages.append_to_file)),
-            Self::NotesWriteFile => notes_messages
-                .map(|messages| (&messages.namespace_description, &messages.write_file)),
-        }
-        .map_or((None, None), |(namespace_description, tool_message)| {
-            (namespace_description.as_deref(), tool_message.as_ref())
-        });
-        let (description, parameters) = self.typed_parameters();
-        let tool = with_catalog_tool_message(
-            ResponsesApiTool {
-                name: self.name().to_string(),
-                description,
-                strict: false,
-                parameters,
-                output_schema: None,
-                defer_loading: None,
-            },
-            tool_message,
-        );
-        ToolSpec::Namespace(ResponsesApiNamespace {
-            name: self.namespace().to_string(),
-            description: namespace_description
-                .unwrap_or(self.namespace_description())
-                .to_string(),
-            tools: vec![ResponsesApiNamespaceTool::Function(tool)],
+    fn exposure(&self) -> ToolExposure {
+        self.backend.exposure()
+    }
+
+    fn supports_parallel_tool_calls(&self) -> bool {
+        R::PARALLEL
+    }
+
+    fn handle<'a>(&'a self, call: ToolCall<'a>) -> ToolExecutorFuture<'a> {
+        Box::pin(async move {
+            // A cell can outlive the step that advertised these tools.
+            let available = match call.source {
+                ToolCallSource::Direct => self.exposure().is_direct(),
+                ToolCallSource::CodeMode { .. } => self.exposure().is_available_in_code_mode(),
+            };
+            if !available {
+                return Err(FunctionCallError::RespondToModel(
+                    "This tool is unavailable in the current tool mode.".into(),
+                ));
+            }
+            let input = parse_arguments(call.function_arguments()?)?;
+            let response = self
+                .backend
+                .handle(call.truncation_policy, input)
+                .await
+                .map_err(FunctionCallError::RespondToModel)?;
+            response.into_tool_output(call.truncation_policy)
         })
     }
 }
 
-pub(crate) struct HistoryNotesTool {
-    action: HistoryNotesAction,
-    backend: HistoryNotesBackend,
-    session_id: String,
-    current_agent_name: String,
-    spec: ToolSpec,
+fn parse_arguments<T: DeserializeOwned>(arguments: &str) -> Result<T, FunctionCallError> {
+    serde_json::from_str(if arguments.trim().is_empty() {
+        "{}"
+    } else {
+        arguments
+    })
+    .map_err(|err| FunctionCallError::RespondToModel(err.to_string()))
 }
 
-impl HistoryNotesTool {
-    pub(crate) fn new(
-        action: HistoryNotesAction,
-        backend: HistoryNotesBackend,
-        session_id: String,
-        current_agent_name: String,
-        history_messages: Option<&HistoryToolMessages>,
-        notes_messages: Option<&NotesToolMessages>,
-    ) -> Self {
-        Self {
-            action,
-            backend,
-            session_id,
-            current_agent_name,
-            spec: action.spec(history_messages, notes_messages),
-        }
+/// Supplies the advertised output schema and renders a backend response for the model.
+pub(crate) trait ToolResponse {
+    fn output_schema() -> Option<ToolOutputSchema> {
+        None
     }
 
-    async fn handle_call(
-        &self,
-        call: ToolCall<'_>,
+    fn with_catalog_message(
+        tool: ResponsesApiTool,
+        message: Option<&ToolMessage>,
+    ) -> ResponsesApiTool {
+        with_catalog_tool_message(tool, message)
+    }
+
+    fn into_tool_output(
+        self,
+        budget: TruncationPolicy,
+    ) -> Result<Box<dyn ToolOutput>, FunctionCallError>;
+}
+
+impl ToolResponse for HistoryNotesToolOutput {
+    fn into_tool_output(
+        self,
+        _budget: TruncationPolicy,
     ) -> Result<Box<dyn ToolOutput>, FunctionCallError> {
-        let arguments = call.function_arguments()?;
-        let arguments = if arguments.trim().is_empty() {
-            json!({})
-        } else {
-            serde_json::from_str(arguments)
-                .map_err(|error| FunctionCallError::RespondToModel(error.to_string()))?
-        };
-        let result = self
-            .backend
-            .call(
-                self.action.endpoint(),
-                &self.session_id,
-                &self.current_agent_name,
-                arguments,
-                call.truncation_policy,
-            )
-            .await
-            .map_err(FunctionCallError::RespondToModel)?;
-
-        Ok(Box::new(HistoryNotesToolOutput::new(result)?))
+        Ok(Box::new(self))
     }
 }
 
-impl<'call> ToolExecutor<ToolCall<'call>> for HistoryNotesTool {
-    fn tool_name(&self) -> ToolName {
-        ToolName::namespaced(self.action.namespace(), self.action.name())
-    }
-
-    fn spec(&self) -> ToolSpec {
-        self.spec.clone()
-    }
-
-    fn exposure(&self) -> ToolExposure {
-        ToolExposure::DirectModelOnly
-    }
-
-    fn supports_parallel_tool_calls(&self) -> bool {
-        self.action.supports_parallel_tool_calls()
-    }
-
-    fn handle<'a>(&'a self, call: ToolCall<'call>) -> ToolExecutorFuture<'a>
-    where
-        'call: 'a,
-    {
-        Box::pin(self.handle_call(call))
-    }
-}
-
-struct HistoryNotesToolOutput {
-    result: Value,
+pub(crate) struct HistoryNotesToolOutput {
+    log_result: Value,
     output: FunctionCallOutputPayload,
+    code_mode_result: Value,
 }
 
 impl HistoryNotesToolOutput {
-    fn new(mut result: Value) -> Result<Self, FunctionCallError> {
-        // Separate attachments before serializing any text or retaining log output.
-        let images = result.as_object_mut().and_then(|map| map.remove("images"));
-        // The server applies the requested output budget before encryption.
-        let mut output = match result.get("encrypted_output").and_then(Value::as_str) {
-            Some(encrypted_content) => FunctionCallOutputPayload::from_content_items(vec![
-                FunctionCallOutputContentItem::EncryptedContent {
-                    encrypted_content: encrypted_content.to_string(),
+    pub(crate) fn new(mut result: Value) -> Result<Self, FunctionCallError> {
+        let images = Self::take_images(&mut result)?;
+        let encrypted = result.get("encrypted_output").and_then(Value::as_str);
+        let output = if encrypted.is_none() && images.is_none() {
+            FunctionCallOutputPayload::from_text(result.to_string())
+        } else {
+            let mut content = vec![match encrypted {
+                Some(text) => FunctionCallOutputContentItem::EncryptedContent {
+                    encrypted_content: text.to_string(),
                 },
-            ]),
-            None => FunctionCallOutputPayload::from_text(result.to_string()),
-        };
-        if let Some(images) = images {
-            let invalid_image = || {
-                FunctionCallError::RespondToModel(
-                    "History backend returned invalid image content.".to_string(),
-                )
-            };
-            let images = images.as_array().ok_or_else(invalid_image)?;
-            let mut content = match output.body {
-                FunctionCallOutputBody::Text(text) => {
-                    vec![FunctionCallOutputContentItem::InputText { text }]
-                }
-                FunctionCallOutputBody::ContentItems(content) => content,
-            };
-            for image in images {
-                let data = image
-                    .get("data")
-                    .and_then(Value::as_str)
-                    .ok_or_else(invalid_image)?;
-                let mime_type = image
-                    .get("mime_type")
-                    .and_then(Value::as_str)
-                    .ok_or_else(invalid_image)?;
-                let detail =
-                    serde_json::from_value(image.get("detail").cloned().unwrap_or(Value::Null))
-                        .map_err(|_| invalid_image())?;
-                content.push(FunctionCallOutputContentItem::InputImage {
-                    image: ImageReference::Inline {
-                        image_url: format!("data:{mime_type};base64,{data}"),
-                    },
-                    detail,
-                });
+                None => FunctionCallOutputContentItem::InputText {
+                    text: result.to_string(),
+                },
+            }];
+            if let Some(images) = images {
+                content.extend(images);
             }
-            output = FunctionCallOutputPayload::from_content_items(content);
+            FunctionCallOutputPayload::from_content_items(content)
+        };
+        // Only the model receives plaintext. Logs and hooks may retain ciphertext.
+        let log_result = encrypted.map_or(
+            Value::Null,
+            |encrypted| json!({"encrypted_output": encrypted}),
+        );
+        Ok(Self {
+            log_result,
+            output,
+            code_mode_result: Value::Null,
+        })
+    }
+
+    pub(crate) fn for_code_mode(mut result: Value) -> Result<Self, FunctionCallError> {
+        if !result.is_object() || !result["encrypted_output"].is_null() {
+            return Err(FunctionCallError::RespondToModel(
+                "History backend did not return a readable result for Code Mode.".into(),
+            ));
         }
-        Ok(Self { result, output })
+        // Memento returns operation errors as HTTP 200 with a model-facing message.
+        if let Some(message) = result.get("error").and_then(Value::as_str) {
+            return Err(FunctionCallError::RespondToModel(message.to_owned()));
+        }
+        if let Some(images) = Self::take_images(&mut result)?
+            && !images.is_empty()
+        {
+            result["attachments"] = json!(images);
+        }
+        Ok(Self {
+            log_result: Value::Null,
+            output: FunctionCallOutputPayload::from_text("[history result]".into()),
+            code_mode_result: result,
+        })
+    }
+
+    fn take_images(
+        result: &mut Value,
+    ) -> Result<Option<Vec<FunctionCallOutputContentItem>>, FunctionCallError> {
+        let Some(images) = result.as_object_mut().and_then(|map| map.remove("images")) else {
+            return Ok(None);
+        };
+        let invalid_image = || {
+            FunctionCallError::RespondToModel(
+                "History backend returned invalid image content.".to_string(),
+            )
+        };
+        let images = images.as_array().ok_or_else(invalid_image)?;
+        let mut content = Vec::with_capacity(images.len());
+        for image in images {
+            let data = image
+                .get("data")
+                .and_then(Value::as_str)
+                .ok_or_else(invalid_image)?;
+            let mime_type = image
+                .get("mime_type")
+                .and_then(Value::as_str)
+                .ok_or_else(invalid_image)?;
+            let detail =
+                serde_json::from_value(image.get("detail").cloned().unwrap_or(Value::Null))
+                    .map_err(|_| invalid_image())?;
+            content.push(FunctionCallOutputContentItem::InputImage {
+                image: ImageReference::Inline {
+                    image_url: Arc::from(format!("data:{mime_type};base64,{data}")),
+                },
+                detail,
+            });
+        }
+        Ok(Some(content))
     }
 }
 
 impl ToolOutput for HistoryNotesToolOutput {
     fn log_output(&self) -> String {
-        JsonToolOutput::new(self.result.clone()).log_output()
+        self.log_result.to_string()
     }
 
     fn success_for_logging(&self) -> bool {
@@ -349,7 +380,7 @@ impl ToolOutput for HistoryNotesToolOutput {
 
     fn post_tool_use_response(&self, _call_id: &str, _payload: &ToolPayload) -> Option<Value> {
         // Hooks must not receive model-only image attachments.
-        Some(self.result.clone())
+        Some(self.log_result.clone())
     }
 
     fn to_response_item(&self, call_id: &str, _payload: &ToolPayload) -> ResponseInputItem {
@@ -359,8 +390,8 @@ impl ToolOutput for HistoryNotesToolOutput {
         }
     }
 
-    fn code_mode_result(&self, _payload: &ToolPayload) -> Value {
-        Value::String("History tools are unavailable in code mode.".to_string())
+    fn code_mode_result(&self, _payload: &ToolPayload) -> CodeModeToolResult {
+        CodeModeToolResult::from(self.code_mode_result.clone())
     }
 }
 

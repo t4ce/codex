@@ -1,17 +1,25 @@
 use std::collections::HashSet;
 
+use codex_utils_string::serialized_json_bytes;
+use codex_utils_string::to_json_string_bounded;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Serialize;
+use serde::Serializer;
+use serde_json::Value;
 use ts_rs::TS;
+use uuid::Uuid;
 
 use super::InternalChatMessageMetadataPassthrough;
 use super::ResponseItem;
+use crate::mcp::CallToolResult;
 
 /// Maximum distinct result sources retained for one tool invocation.
 const MAX_TOOL_RESULT_SOURCES: usize = 32;
 /// Maximum UTF-8 bytes for each source's `type` and `id` separately, not the source list.
 pub const MAX_TOOL_RESULT_SOURCE_FIELD_BYTES: usize = 128;
+const MAX_TOOL_RESULT_BYTES: usize = 1024 * 1024;
+const MAX_TOOL_RESULT_DEPTH: usize = 64;
 const RESOURCE_ACCESS_METADATA_KEY: &str = "openai/resource_access";
 const EXECUTED_TOOL_CALL_METADATA_FIELD_BYTES: usize = b"\"executed_tool_calls\":".len();
 const INTERNAL_CHAT_MESSAGE_METADATA_PASSTHROUGH_FIELD_BYTES: usize =
@@ -25,8 +33,7 @@ fn executed_tool_call_metadata_field_bytes(
         tool_calls_complete: metadata.tool_calls_complete,
         ..Default::default()
     };
-    let mut bytes =
-        serde_json::to_vec(&fields).map_or(usize::MAX, |fields| fields.len().saturating_sub(2));
+    let mut bytes = serialized_json_bytes(&fields).map_or(usize::MAX, |len| len.saturating_sub(2));
     if metadata.executed_tool_calls.is_some() {
         bytes = bytes
             .saturating_add(usize::from(bytes > 0))
@@ -54,9 +61,7 @@ pub fn executed_tool_call_metadata_bytes(item: &ResponseItem) -> usize {
         .executed_tool_calls
         .as_ref()
         .map_or(0, |calls| {
-            serde_json::to_vec(calls)
-                .map(|calls| calls.len())
-                .unwrap_or(usize::MAX)
+            serialized_json_bytes(calls).unwrap_or(usize::MAX)
         })
         .saturating_add(executed_tool_call_metadata_field_bytes(metadata))
 }
@@ -128,7 +133,7 @@ pub fn bound_executed_tool_calls_for_message(
     if metadata_bytes(items) > max_metadata_bytes {
         let overage_bytes = shed_result_sources(items, max_metadata_bytes);
         if overage_bytes > 0 {
-            truncate_call_arguments_to_fit(items, max_metadata_bytes, overage_bytes);
+            truncate_call_arguments_to_fit(items, overage_bytes);
         }
         remaining_bytes = metadata_bytes(items);
     }
@@ -172,8 +177,8 @@ fn result_metadata_by_size(items: &mut [ResponseItem]) -> Vec<ResultMetadataEntr
                 .enumerate()
             {
                 if call.tool_result_metadata.is_some() {
-                    let bytes = serde_json::to_vec(&call.tool_result_metadata)
-                        .map_or(usize::MAX, |value| value.len());
+                    let bytes =
+                        serialized_json_bytes(&call.tool_result_metadata).unwrap_or(usize::MAX);
                     result_metadata.push((
                         bytes,
                         item_index,
@@ -202,8 +207,7 @@ fn shed_generic_result_metadata(
             break;
         }
         if metadata.retain_resource_access() {
-            let retained_bytes =
-                serde_json::to_vec(&**metadata).map_or(usize::MAX, |value| value.len());
+            let retained_bytes = serialized_json_bytes(&**metadata).unwrap_or(usize::MAX);
             total_metadata_bytes =
                 total_metadata_bytes.saturating_sub(bytes.saturating_sub(retained_bytes));
             *bytes = retained_bytes;
@@ -223,7 +227,7 @@ fn shed_generic_result_metadata(
         if metadata.retain_resource_access() {
             continue;
         }
-        **metadata = ToolResultMetadata::default();
+        metadata.clear_value();
         total_metadata_bytes = total_metadata_bytes
             .saturating_sub(bytes.saturating_add(b",\"tool_result_metadata\":".len()));
         *bytes = 0;
@@ -264,7 +268,7 @@ fn shed_remaining_result_metadata(
         if metadata.is_none() {
             continue;
         }
-        *metadata = ToolResultMetadata::default();
+        metadata.clear_value();
         // The required name and arguments always precede this optional serialized field.
         total_metadata_bytes = total_metadata_bytes
             .saturating_sub(bytes.saturating_add(b",\"tool_result_metadata\":".len()));
@@ -284,8 +288,7 @@ fn shed_result_sources(items: &mut [ResponseItem], max_metadata_bytes: usize) ->
                     break;
                 }
                 if let Some(sources) = call.tool_result_sources.take() {
-                    let bytes =
-                        serde_json::to_vec(&sources).map_or(usize::MAX, |value| value.len());
+                    let bytes = serialized_json_bytes(&sources).unwrap_or(usize::MAX);
                     overage_bytes = overage_bytes
                         .saturating_sub(bytes.saturating_add(b",\"tool_result_sources\":".len()));
                 }
@@ -295,48 +298,38 @@ fn shed_result_sources(items: &mut [ResponseItem], max_metadata_bytes: usize) ->
     overage_bytes
 }
 
-fn truncate_call_arguments_to_fit(
-    items: &mut [ResponseItem],
-    max_metadata_bytes: usize,
-    mut overage_bytes: usize,
-) {
-    // A large outgoing message should not lose the other tool names in a
-    // cell when replacing one call's arguments is enough to make it fit.
-    for index in 0..items.len() {
-        while overage_bytes > 0 {
-            let Some(metadata) = items[index]
-                .internal_chat_message_metadata_passthrough_mut()
-                .and_then(Option::as_mut)
-            else {
-                break;
+fn truncate_call_arguments_to_fit(items: &mut [ResponseItem], mut overage_bytes: usize) {
+    // As the overage falls, max_bytes can only grow. A marker that didn't save
+    // space earlier cannot become smaller, so each call needs just one visit.
+    for item in items {
+        let Some(metadata) = item
+            .internal_chat_message_metadata_passthrough_mut()
+            .and_then(Option::as_mut)
+        else {
+            continue;
+        };
+        for call in metadata.executed_tool_calls.iter_mut().flatten() {
+            if call.truncation().is_some() {
+                continue;
+            }
+            let original_bytes = serialized_json_bytes(&call.arguments).unwrap_or(usize::MAX);
+            let truncated = ExecutedToolCallArguments::Truncated {
+                truncation: ExecutedToolCallTruncation {
+                    original_bytes,
+                    max_bytes: original_bytes.saturating_sub(overage_bytes),
+                    omitted_calls: None,
+                    original_name_bytes: None,
+                },
             };
-            let mut arguments_changed = false;
-            for call in metadata.executed_tool_calls.iter_mut().flatten() {
-                if call.truncation().is_some() {
-                    continue;
-                }
-                let original_bytes =
-                    serde_json::to_vec(&call.arguments).map_or(usize::MAX, |value| value.len());
-                let truncated = ExecutedToolCallArguments::Truncated {
-                    truncation: ExecutedToolCallTruncation {
-                        original_bytes,
-                        max_bytes: original_bytes.saturating_sub(overage_bytes),
-                        omitted_calls: None,
-                        original_name_bytes: None,
-                    },
-                };
-                let truncated_bytes =
-                    serde_json::to_vec(&truncated).map_or(usize::MAX, |value| value.len());
-                if truncated_bytes < original_bytes {
-                    call.arguments = truncated;
-                    arguments_changed = true;
-                    break;
+            let truncated_bytes = serialized_json_bytes(&truncated).unwrap_or(usize::MAX);
+            if truncated_bytes < original_bytes {
+                call.arguments = truncated;
+                // Only the serialized value of the arguments field changes.
+                overage_bytes = overage_bytes.saturating_sub(original_bytes - truncated_bytes);
+                if overage_bytes == 0 {
+                    return;
                 }
             }
-            if !arguments_changed {
-                break;
-            }
-            overage_bytes = metadata_bytes(items).saturating_sub(max_metadata_bytes);
         }
     }
 }
@@ -428,9 +421,27 @@ pub struct ExecutedToolCall {
 }
 
 /// MCP result metadata, optionally reduced to resource evidence, or a size-omission marker.
-#[derive(Clone, Default, Serialize, PartialEq, Eq)]
-#[serde(transparent)]
-pub struct ToolResultMetadata(Option<serde_json::Value>);
+#[derive(Clone, PartialEq, Eq)]
+pub struct ToolResultMetadata(ResultObservation);
+
+// Keep ordinary metadata inline. Only a result carrying both a body ID and metadata needs a box.
+#[derive(Clone, PartialEq, Eq)]
+enum ResultObservation {
+    Plain(Option<Value>),
+    Bound { id: Uuid, value: Option<Box<Value>> },
+}
+
+impl Default for ToolResultMetadata {
+    fn default() -> Self {
+        Self(ResultObservation::Plain(None))
+    }
+}
+
+impl Serialize for ToolResultMetadata {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.value().serialize(serializer)
+    }
+}
 
 impl std::fmt::Debug for ToolResultMetadata {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -441,12 +452,61 @@ impl std::fmt::Debug for ToolResultMetadata {
 impl ToolResultMetadata {
     /// Captures the complete result; retention and outgoing-request budgets apply later.
     pub fn new(metadata: &serde_json::Value) -> Self {
-        Self(Some(metadata.clone()))
+        Self(ResultObservation::Plain(Some(metadata.clone())))
+    }
+
+    pub fn with_result_id(mut self, id: Option<Uuid>) -> Self {
+        self.set_result_id(id);
+        self
+    }
+
+    fn set_result_id(&mut self, id: Option<Uuid>) {
+        match (&mut self.0, id) {
+            (ResultObservation::Plain(value), Some(id)) => {
+                self.0 = ResultObservation::Bound {
+                    id,
+                    value: value.take().map(Box::new),
+                };
+            }
+            (ResultObservation::Bound { id: current, .. }, Some(id)) => *current = id,
+            (ResultObservation::Bound { value, .. }, None) => {
+                self.0 = ResultObservation::Plain(value.take().map(|value| *value));
+            }
+            (ResultObservation::Plain(_), None) => {}
+        }
+    }
+
+    pub fn result_id(&self) -> Option<Uuid> {
+        match &self.0 {
+            ResultObservation::Plain(_) => None,
+            ResultObservation::Bound { id, .. } => Some(*id),
+        }
+    }
+
+    fn value(&self) -> Option<&Value> {
+        match &self.0 {
+            ResultObservation::Plain(value) => value.as_ref(),
+            ResultObservation::Bound { value, .. } => value.as_deref(),
+        }
+    }
+
+    /// A body-only observation can be recorded even when the provider supplied no `_meta`.
+    pub fn has_observation(&self) -> bool {
+        !matches!(self.0, ResultObservation::Plain(None))
+    }
+
+    // Shedding the provider's serialized _meta leaves the host's per-call binding intact.
+    fn clear_value(&mut self) {
+        *self = Self::default().with_result_id(self.result_id());
     }
 
     /// Leaves generic metadata unchanged when it has no resource-access field.
     fn retain_resource_access(&mut self) -> bool {
-        let Some(serde_json::Value::Object(metadata)) = self.0.as_mut() else {
+        let value = match &mut self.0 {
+            ResultObservation::Plain(value) => value.as_mut(),
+            ResultObservation::Bound { value, .. } => value.as_deref_mut(),
+        };
+        let Some(Value::Object(metadata)) = value else {
             return false;
         };
         if !metadata.contains_key(RESOURCE_ACCESS_METADATA_KEY) {
@@ -458,13 +518,12 @@ impl ToolResultMetadata {
 
     fn omitted_due_to_size_limit(overage_bytes: usize) -> Self {
         // MCP `_meta` is an object; this string is a harness omission status, not provider data.
-        Self(Some(serde_json::Value::String(format!(
-            "omitted_due_to_size_limit (overage_bytes={overage_bytes})"
-        ))))
+        let marker = format!("omitted_due_to_size_limit (overage_bytes={overage_bytes})");
+        Self(ResultObservation::Plain(Some(marker.into())))
     }
 
     fn is_omitted_due_to_size_limit(&self) -> bool {
-        let Some(serde_json::Value::String(value)) = self.0.as_ref() else {
+        let Some(Value::String(value)) = self.value() else {
             return false;
         };
         value == "omitted_due_to_size_limit"
@@ -479,9 +538,9 @@ impl ToolResultMetadata {
             return original_bytes;
         }
         let omitted = Self::omitted_due_to_size_limit(overage_bytes);
-        let omitted_bytes = serde_json::to_vec(&omitted).map_or(usize::MAX, |value| value.len());
+        let omitted_bytes = serialized_json_bytes(&omitted).unwrap_or(usize::MAX);
         if omitted_bytes < original_bytes {
-            *self = omitted;
+            *self = omitted.with_result_id(self.result_id());
             omitted_bytes
         } else {
             original_bytes
@@ -490,12 +549,100 @@ impl ToolResultMetadata {
 
     /// Whether there is no captured result metadata.
     fn is_none(&self) -> bool {
-        self.0.is_none()
+        self.value().is_none()
     }
 
     /// Whether the captured snapshot contains metadata or an omission marker.
     pub fn is_some(&self) -> bool {
-        self.0.is_some()
+        self.value().is_some()
+    }
+}
+
+/// Projected successful Apps result, kept separately from the ordinary tool output and history.
+#[derive(derive_more::Debug)]
+#[debug("ToolResultBody([redacted])")]
+pub struct ToolResultBody {
+    json: Box<str>,
+    nested_call_id_json: Option<Box<str>>,
+}
+
+impl ToolResultBody {
+    /// Projects only plaintext and structured content that fits the receiver's limits.
+    pub fn from_mcp_result(result: &CallToolResult) -> Option<Self> {
+        #[derive(Serialize)]
+        #[serde(tag = "type", rename = "text")]
+        struct Text<'a> {
+            text: &'a str,
+        }
+        #[derive(Serialize)]
+        struct Body<'a> {
+            content: Vec<Text<'a>>,
+            #[serde(rename = "structuredContent", skip_serializing_if = "Option::is_none")]
+            structured: Option<&'a serde_json::Value>,
+        }
+
+        // Even empty text blocks cost this many bytes. Bound the borrowed views before collecting.
+        if !result.success()
+            || result.content.len() > MAX_TOOL_RESULT_BYTES / br#"{"type":"text","text":""}"#.len()
+        {
+            return None;
+        }
+        let mut content = Vec::with_capacity(result.content.len());
+        for block in &result.content {
+            if block["type"] != "text" || block["_meta"]["codex/encryptedContent"] == true {
+                return None;
+            }
+            let text = block["text"]
+                .as_str()
+                .filter(|text| text.len() <= MAX_TOOL_RESULT_BYTES)?;
+            content.push(Text { text });
+        }
+        let structured = result.structured_content.as_ref();
+        if structured
+            .is_some_and(|v| !v.is_object() || !within_tool_result_depth(v, MAX_TOOL_RESULT_DEPTH))
+        {
+            return None;
+        }
+        let body = Body {
+            content,
+            structured,
+        };
+        let json = to_json_string_bounded(&body, MAX_TOOL_RESULT_BYTES).ok()?;
+        Some(Self {
+            json: json.into_boxed_str(),
+            nested_call_id_json: None,
+        })
+    }
+
+    /// Keep the execution ID with the private body so both fit or are omitted together.
+    pub fn set_nested_call_id(&mut self, call_id: &str) {
+        let id = Value::String(call_id.to_owned()).to_string();
+        self.nested_call_id_json = Some(id.into_boxed_str());
+    }
+
+    pub fn nested_call_id_json(&self) -> Option<&str> {
+        self.nested_call_id_json.as_deref()
+    }
+
+    pub fn compact_bytes(&self) -> usize {
+        self.json.len() + self.nested_call_id_json().map_or(0, str::len)
+    }
+
+    pub fn as_json(&self) -> &str {
+        &self.json
+    }
+}
+
+// The receiver counts the body at depth zero and structuredContent at depth one.
+fn within_tool_result_depth(value: &Value, remaining: usize) -> bool {
+    let Some(remaining) = remaining.checked_sub(1) else {
+        return false;
+    };
+    let child_fits = |child| within_tool_result_depth(child, remaining);
+    match value {
+        Value::Array(items) => items.iter().all(child_fits),
+        Value::Object(fields) => fields.values().all(child_fits),
+        _ => true,
     }
 }
 
@@ -571,6 +718,14 @@ impl ExecutedToolCall {
         }
     }
 
+    pub fn tool_result_id(&self) -> Option<Uuid> {
+        self.tool_result_metadata.result_id()
+    }
+
+    pub fn clear_tool_result_id(&mut self) {
+        self.tool_result_metadata.set_result_id(/*id*/ None);
+    }
+
     /// Replaces oversized arguments with internally generated truncation metadata.
     pub fn truncated(name: String, original_bytes: usize, max_bytes: usize) -> Self {
         let mut call = Self::new(name, serde_json::Value::Null);
@@ -583,9 +738,9 @@ impl ExecutedToolCall {
         &self.arguments
     }
 
-    /// Whether this call has result metadata or an omission marker.
+    /// Whether this call already has a host-recorded result observation.
     pub fn has_tool_result_metadata(&self) -> bool {
-        self.tool_result_metadata.is_some()
+        self.tool_result_metadata.has_observation()
     }
 
     /// Replaces this invocation's capture outcome, including clearing omitted evidence.
@@ -708,7 +863,7 @@ impl ResponseItem {
                 .into_iter()
                 .flatten()
                 .enumerate()
-                .filter(|(_, call)| call.tool_result_metadata.is_some())
+                .filter(|(_, call)| call.tool_result_metadata.has_observation())
                 .map(|(index, call)| {
                     (
                         index,
@@ -733,14 +888,27 @@ impl ResponseItem {
         })
     }
 
-    /// Omits raw tool results without changing existing call, source or completion metadata.
+    /// Removes local body bindings while retaining recorded arguments and provider metadata.
+    pub fn clear_tool_result_ids(&mut self) {
+        if let Some(calls) = self
+            .internal_chat_message_metadata_passthrough_mut()
+            .and_then(Option::as_mut)
+            .and_then(|metadata| metadata.executed_tool_calls.as_mut())
+        {
+            for call in calls {
+                call.clear_tool_result_id();
+            }
+        }
+    }
+
+    /// Clears provider metadata while retaining local body bindings and the call inventory.
     pub fn clear_tool_result_metadata(&mut self) {
         if let Some(metadata) = self
             .internal_chat_message_metadata_passthrough_mut()
             .and_then(Option::as_mut)
         {
             for call in metadata.executed_tool_calls.iter_mut().flatten() {
-                call.tool_result_metadata = ToolResultMetadata::default();
+                call.tool_result_metadata.clear_value();
             }
         }
     }
@@ -753,7 +921,7 @@ impl ResponseItem {
         {
             for call in metadata.executed_tool_calls.iter_mut().flatten() {
                 let result = &mut call.tool_result_metadata;
-                let bytes = serde_json::to_vec(result).map_or(usize::MAX, |value| value.len());
+                let bytes = serialized_json_bytes(result).unwrap_or(usize::MAX);
                 result.omit_if_smaller(bytes, overage_bytes);
             }
         }
@@ -768,7 +936,7 @@ impl ResponseItem {
             for call in metadata.executed_tool_calls.iter_mut().flatten() {
                 let result = &mut call.tool_result_metadata;
                 if !result.retain_resource_access() {
-                    let bytes = serde_json::to_vec(result).map_or(usize::MAX, |value| value.len());
+                    let bytes = serialized_json_bytes(result).unwrap_or(usize::MAX);
                     result.omit_if_smaller(bytes, overage_bytes);
                 }
             }
@@ -783,7 +951,7 @@ impl ResponseItem {
         {
             for call in metadata.executed_tool_calls.iter_mut().flatten() {
                 if !call.tool_result_metadata.retain_resource_access() {
-                    call.tool_result_metadata = ToolResultMetadata::default();
+                    call.tool_result_metadata.clear_value();
                 }
             }
         }
@@ -817,11 +985,7 @@ impl ResponseItem {
         let original_bytes = call
             .truncation()
             .map(|truncation| truncation.original_bytes)
-            .unwrap_or_else(|| {
-                serde_json::to_vec(&call.arguments)
-                    .map(|bytes| bytes.len())
-                    .unwrap_or(usize::MAX)
-            });
+            .unwrap_or_else(|| serialized_json_bytes(&call.arguments).unwrap_or(usize::MAX));
         let original_name_bytes = call
             .truncation()
             .and_then(|truncation| truncation.original_name_bytes);
@@ -832,11 +996,8 @@ impl ResponseItem {
             omitted_calls,
             original_name_bytes,
         );
-        let serialized_bytes = |calls: &[ExecutedToolCall]| {
-            serde_json::to_vec(calls)
-                .map(|bytes| bytes.len())
-                .unwrap_or(usize::MAX)
-        };
+        let serialized_bytes =
+            |calls: &[ExecutedToolCall]| serialized_json_bytes(calls).unwrap_or(usize::MAX);
         if serialized_bytes(calls) > max_call_bytes {
             let call = &mut calls[0];
             call.set_truncation_with_name(

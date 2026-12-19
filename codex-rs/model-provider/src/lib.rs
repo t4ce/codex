@@ -12,8 +12,12 @@ mod combined_auth;
 mod gateway_auth;
 mod gateway_export;
 mod gcp;
+<<<<<<< HEAD
 #[cfg(feature = "googleauth")]
 mod gemini;
+=======
+mod local_auth;
+>>>>>>> upstream/main
 mod models_endpoint;
 mod models_identity;
 mod provider;
@@ -22,6 +26,7 @@ mod request_setup;
 mod runtime_auth;
 mod shared_state;
 pub mod test_support;
+mod usage_endpoint;
 mod workspace_routing;
 pub use workspace_routing::ACCOUNT_ROUTING_HEADER;
 pub use workspace_routing::ResolvedResponsesProvider;
@@ -62,6 +67,7 @@ pub use codex_model_provider_info::GCP_PROVIDER_ID;
 pub use codex_model_provider_info::RemoteCompactionSupport;
 pub use codex_protocol::account::ProviderAccount;
 pub use gateway_auth::GatewayAuthManager;
+pub use local_auth::LocalProviderAuth;
 pub use provider::ModelProvider;
 pub use provider::ModelProviderFuture;
 pub use provider::ProviderAccountError;
@@ -74,6 +80,7 @@ pub use provider::create_model_provider;
 pub use provider::create_model_provider_from_local_config;
 pub use provider::provider_uses_first_party_auth_path;
 pub use provider::resolve_api_provider;
+pub use usage_endpoint::read_provider_usage;
 
 pub use request_preparation::prepare_provider_request;
 pub use request_setup::ResolvedProviderRequest;

@@ -1,14 +1,24 @@
+<<<<<<< HEAD:codex-rs/utils/paths/src/path_uri/api_path_string.rs
 use crate::absolute_path::AbsolutePathBuf;
 use crate::path_uri::PathConvention;
 use crate::path_uri::PathUri;
 use crate::path_uri::PathUriParseError;
 use crate::path_uri::is_windows_separator_byte;
+=======
+use crate::EnvironmentPathUri;
+use crate::PathConvention;
+use crate::PathUri;
+use crate::PathUriParseError;
+use crate::is_windows_separator_byte;
+use codex_utils_absolute_path::AbsolutePathBuf;
+>>>>>>> upstream/main:codex-rs/utils/path-uri/src/api_path_string.rs
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Serialize;
 use serde::Serializer;
 use std::fmt;
 use std::path::Path;
+use std::path::PathBuf;
 use thiserror::Error;
 use ts_rs::TS;
 
@@ -59,6 +69,11 @@ impl LegacyAppPathString {
         Self::from_path(path.as_path())
     }
 
+    /// Renders host-native absolute paths for a legacy API path list.
+    pub fn from_abs_paths(paths: &[AbsolutePathBuf]) -> Vec<Self> {
+        paths.iter().map(Self::from_abs_path).collect()
+    }
+
     /// Renders a path URI using the requested native path convention.
     ///
     /// Rendering fails when the URI shape does not match the convention, such
@@ -78,6 +93,40 @@ impl LegacyAppPathString {
             PathConvention::Windows => render_windows_path(path),
         }
         .map(Self)
+    }
+
+    /// Return native text only if it still names the same file. Comparing
+    /// path components allows equivalent URL escapes, such as `(` and `%28`.
+    pub fn from_path_uri_exact(path: &PathUri, convention: PathConvention) -> Option<Self> {
+        let native = Self::from_path_uri(path, convention).ok()?;
+        let parsed = native.to_path_uri(convention).ok()?;
+        parsed
+            .relative_path_from(path)?
+            .is_empty()
+            .then_some(native)
+    }
+
+    /// Render exact native text using the path convention encoded by the URI.
+    pub fn from_inferred_path_uri_exact(path: &PathUri) -> Option<Self> {
+        Self::from_path_uri_exact(path, path.infer_path_convention()?)
+    }
+
+    /// Keep a successful image read visible even if there is no safe link.
+    /// A remote filename alone could open a different file on this computer.
+    pub fn with_file_reference(
+        path: &PathUri,
+        owner: Option<String>,
+    ) -> (Self, Option<EnvironmentPathUri>) {
+        let remote = owner.as_deref().is_some_and(|id| id != "local");
+        let link = owner
+            .and_then(|id| EnvironmentPathUri::new(id, path.clone()).ok())
+            .filter(|uri| uri.path().check_file_link_target().is_ok());
+        let label = Self::from_inferred_path_uri_exact(path)
+            .unwrap_or_else(|| Self::from_string(path.to_string()));
+        if remote && link.is_none() {
+            return (Self::from_string(format!("[remote] {label}")), None);
+        }
+        (label, link)
     }
 
     /// Parses this API string as an absolute path using the requested native
@@ -188,6 +237,16 @@ impl LegacyAppPathString {
         }
     }
 
+    /// Borrows the API string as a path without validating it for this host.
+    pub fn as_path(&self) -> &Path {
+        Path::new(&self.0)
+    }
+
+    /// Copies the API path text into a path buffer without normalization.
+    pub fn to_path_buf(&self) -> PathBuf {
+        self.as_path().to_owned()
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -262,10 +321,8 @@ fn render_windows_opaque_fallback(path_bytes: &[u8]) -> Option<String> {
     if !path_bytes.len().is_multiple_of(2) {
         return None;
     }
-    let path_wide = path_bytes
-        .chunks_exact(2)
-        .map(|bytes| u16::from_le_bytes([bytes[0], bytes[1]]))
-        .collect::<Vec<_>>();
+    let (units, _) = path_bytes.as_chunks();
+    let path_wide: Vec<_> = units.iter().copied().map(u16::from_le_bytes).collect();
 
     // Windows absolute paths either have a rooted drive prefix (`C:\\`) or a
     // rooted namespace/UNC prefix (`\\server`, `\\.\\`, or `\\?\\`).

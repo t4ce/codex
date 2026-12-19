@@ -3,11 +3,18 @@
 use std::sync::LazyLock;
 
 use codex_models_manager::bundled_models_response;
+use codex_protocol::openai_models::ModelAccessPrograms;
 use codex_protocol::openai_models::ModelPreset;
-pub(crate) use codex_utils_paths::absolute_path::test_support::PathBufExt;
-pub(crate) use codex_utils_paths::absolute_path::test_support::test_path_buf;
+use codex_protocol::turn_input::CyberAccessProgram;
+pub(crate) use codex_utils_absolute_path::test_support::PathBufExt;
+pub(crate) use codex_utils_absolute_path::test_support::test_path_buf;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+
+tokio::task_local! {
+    pub(crate) static HIDE_MEMBER_USAGE: ();
+    pub(crate) static HIDE_USAGE_LIMIT_WARNINGS: ();
+}
 
 pub(crate) static TEST_MODEL_PRESETS: LazyLock<Vec<ModelPreset>> = LazyLock::new(|| {
     let mut response = bundled_models_response()
@@ -17,6 +24,29 @@ pub(crate) static TEST_MODEL_PRESETS: LazyLock<Vec<ModelPreset>> = LazyLock::new
     ModelPreset::mark_default_by_picker_visibility(&mut presets);
     presets
 });
+
+pub(crate) const COMMAND_AUTH_PROXY: &str =
+    "name = 'Proxy'\ncapabilities.cyber_access_programs = true\nauth.command = 'proxy-token'\n";
+
+pub(crate) static DAYBREAK_PROGRAMS: LazyLock<ModelAccessPrograms> =
+    LazyLock::new(|| ModelAccessPrograms {
+        daybreak_availability: Default::default(),
+        cyber: vec![
+            CyberAccessProgram::Standard,
+            CyberAccessProgram::DaybreakBlue,
+        ],
+    });
+
+/// Read client preferences from the fixture's layers, ignoring its resolved session fields.
+pub(crate) fn client_settings(
+    fixture: &crate::legacy_core::config::Config,
+) -> crate::local_settings::LocalSettings {
+    crate::local_settings::LocalSettings::from_layers(
+        &fixture.codex_home,
+        &fixture.config_layer_stack,
+    )
+    .expect("valid client settings in test fixture")
+}
 
 pub(crate) fn test_path_display(path: &str) -> String {
     test_path_buf(path).display().to_string()
@@ -55,3 +85,20 @@ where
 }
 
 pub(crate) use crate::boxed_future;
+
+pub(crate) fn image_generation_cell(
+    id: String,
+    status: &str,
+    revised_prompt: Option<String>,
+    saved_path: Option<codex_utils_absolute_path::AbsolutePathBuf>,
+) -> crate::history_cell::ImageGenerationHistoryCell {
+    let item = serde_json::from_value(serde_json::json!({
+        "id": id, "status": status, "result": "",
+        "revisedPrompt": revised_prompt, "savedPath": saved_path,
+    }))
+    .unwrap();
+    crate::history_cell::new_image_generation_call(
+        item,
+        Some(codex_utils_path_uri::PathConvention::native()),
+    )
+}

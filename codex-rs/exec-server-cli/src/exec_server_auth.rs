@@ -1,20 +1,16 @@
-//! Request-time authentication for remote executors, including AWS signing.
-//!
-//! ChatGPT credentials may rotate while an executor is idle. Reload them for
-//! registry requests while retaining the identity that registered the executor.
-//! Failed credential reads block headers until revalidation, without counting as logout.
-//! Quarantine begins with the OAuth exchange, after credential reads and refresh-guard waits.
+//! Executor registration auth providers.
 
-use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
-use std::sync::atomic::Ordering;
-use std::time::Duration;
-
+<<<<<<< HEAD
 use codex_transport::api::AuthError;
 use codex_transport::api::AuthHeadersFuture;
 use codex_transport::api::AuthProvider;
 use codex_transport::api::SharedAuthProvider;
 #[cfg(feature = "bedrock")]
+=======
+use codex_api::AuthError;
+use codex_api::AuthProvider;
+use codex_api::SharedAuthProvider;
+>>>>>>> upstream/main
 use codex_aws_auth::AwsAuthConfig;
 #[cfg(feature = "bedrock")]
 use codex_aws_auth::AwsAuthContext;
@@ -22,15 +18,25 @@ use codex_aws_auth::AwsAuthContext;
 use codex_aws_auth::AwsAuthError;
 #[cfg(feature = "bedrock")]
 use codex_aws_auth::AwsRequestToSign;
+<<<<<<< HEAD
 #[cfg(feature = "bedrock")]
 use codex_transport::http::Request;
 #[cfg(feature = "bedrock")]
 use codex_transport::http::RequestBody;
 #[cfg(feature = "bedrock")]
 use codex_transport::http::RequestCompression;
+=======
+pub(super) use codex_exec_server::chatgpt_auth_provider;
+use codex_http_client::Request;
+use codex_http_client::RequestBody;
+use codex_http_client::RequestCompression;
+#[cfg(test)]
+>>>>>>> upstream/main
 use codex_login::AuthManager;
+#[cfg(test)]
 use codex_login::CodexAuth;
 use http::HeaderMap;
+<<<<<<< HEAD
 use tokio::sync::Semaphore;
 
 /// Follows stored credential rotation without allowing an executor's owner to change.
@@ -231,6 +237,9 @@ impl ReloadingChatgptAuthProvider {
         .map_err(|_| AuthError::Transient("executor authentication task failed".to_string()))?
     }
 }
+=======
+use std::sync::Arc;
+>>>>>>> upstream/main
 
 /// Creates a SigV4 provider, preferring an explicit profile over the default credential chain.
 #[cfg(feature = "bedrock")]

@@ -50,7 +50,12 @@ impl Session {
                 step_context.settings.approval_policy(),
                 AskForApproval::UnlessTrusted
             )
-            || step_context.turn.network.is_some()
+            || step_context.environments.turn_environments().any(|env| {
+                step_context
+                    .turn
+                    .network_for(env.permission_profile())
+                    .is_some()
+            })
             || config
                 .permissions
                 .network

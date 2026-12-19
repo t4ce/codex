@@ -1,7 +1,7 @@
 //! Renders unified diffs with line numbers, gutter signs, and optional syntax
 //! highlighting.
 //!
-//! Each `FileChange` variant (Add / Delete / Update) is rendered as a block of
+//! Each `PatchChangeKind` variant (Add / Delete / Update) is rendered as a block of
 //! diff lines, each prefixed by a right-aligned line number, a gutter sign
 //! (`+` / `-` / ` `), and the content text.  When a recognized file extension
 //! is present, the content text is syntax-highlighted using
@@ -42,11 +42,10 @@ use ratatui::style::Stylize;
 use ratatui::text::Line as RtLine;
 use ratatui::text::Span as RtSpan;
 use ratatui::widgets::Paragraph;
-use std::collections::HashMap;
+use ratatui::widgets::Wrap;
 use std::path::Path;
 use std::path::PathBuf;
 
-use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use unicode_segmentation::UnicodeSegmentation;
 
 /// Replacement for a tab character in rendered diff content.
@@ -80,14 +79,13 @@ const LIGHT_256_GUTTER_FG_IDX: u8 = 236;
 
 use crate::color::is_light;
 use crate::color::perceptual_distance;
-use crate::diff_model::FileChange;
 use crate::exec_command::relativize_to_home;
 use crate::render::Insets;
 use crate::render::highlight::DiffScopeBackground;
 use crate::render::highlight::DiffScopeBackgrounds;
 use crate::render::highlight::diff_scope_backgrounds;
 use crate::render::highlight::exceeds_highlight_limits;
-use crate::render::highlight::highlight_code_to_styled_spans;
+use crate::render::highlight::highlight_code_prefix;
 use crate::render::renderable::ColumnRenderable;
 use crate::render::renderable::InsetRenderable;
 use crate::render::renderable::Renderable;
@@ -101,11 +99,10 @@ use crate::terminal_palette::XTERM_COLORS;
 use crate::terminal_palette::default_bg;
 use crate::terminal_palette::indexed_color;
 use crate::terminal_palette::rgb_color;
-use crate::terminal_palette::stdout_color_level;
 use crate::width::display_width;
+use codex_app_server_protocol::FileUpdateChange;
+use codex_app_server_protocol::PatchChangeKind;
 use codex_git_utils::get_git_repo_root;
-use codex_terminal_detection::TerminalName;
-use codex_terminal_detection::terminal_info;
 
 /// Classifies a diff line for gutter sign rendering and style selection.
 ///
@@ -133,13 +130,6 @@ enum DiffTheme {
 }
 
 /// Palette depth the diff renderer will target.
-///
-/// This is the *renderer's own* notion of color depth, derived from — but not
-/// identical to — the raw [`StdoutColorLevel`] reported by `supports-color`.
-/// The indirection exists because some terminals (notably Windows Terminal)
-/// advertise only ANSI-16 support while actually rendering truecolor sequences
-/// correctly; [`diff_color_level_for_terminal`] promotes those cases so the
-/// diff output uses the richer palette.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum DiffColorLevel {
     TrueColor,
@@ -214,7 +204,7 @@ fn resolve_diff_backgrounds(
 
 /// Snapshot the current terminal environment into a reusable style context.
 ///
-/// Queries `diff_theme`, `diff_color_level`, and the active syntax theme's
+/// Queries `diff_theme`, terminal color depth, and the active syntax theme's
 /// scope backgrounds once, bundling them into a [`DiffRenderStyleContext`]
 /// that callers thread through every line-rendering call in a single pass.
 ///
@@ -223,7 +213,11 @@ fn resolve_diff_backgrounds(
 /// mid-render (theme picker live preview).
 pub(crate) fn current_diff_render_style_context() -> DiffRenderStyleContext {
     let theme = diff_theme();
-    let color_level = diff_color_level();
+    let color_level = match crate::terminal_capabilities::terminal_color_level() {
+        StdoutColorLevel::TrueColor => DiffColorLevel::TrueColor,
+        StdoutColorLevel::Ansi256 => DiffColorLevel::Ansi256,
+        StdoutColorLevel::Ansi16 | StdoutColorLevel::Unknown => DiffColorLevel::Ansi16,
+    };
     let diff_backgrounds = resolve_diff_backgrounds(theme, color_level);
     DiffRenderStyleContext {
         theme,
@@ -308,18 +302,32 @@ fn quantize_rgb_to_ansi256(target: (u8, u8, u8)) -> Color {
     }
 }
 
+/// Ghostty has 235 bytes after the prompt, including the 5-byte rename arrow.
+/// Keep the complete env:// owner and the end of each filename.
+pub(crate) fn compact_change_label(change: &FileUpdateChange, cwd: &Path) -> String {
+    let mut paths = change.display_paths(Some(cwd));
+    let tail = if paths.len() == 1 { 160 } else { 40 };
+    for path in &mut paths {
+        if path.len() > 72 + "…".len() + tail {
+            let end = path.ceil_char_boundary(path.len() - tail);
+            path.replace_range(path.floor_char_boundary(72)..end, "…");
+        }
+    }
+    paths.join(" → ")
+}
+
 pub struct DiffSummary {
-    changes: HashMap<PathBuf, FileChange>,
-    cwd: AbsolutePathBuf,
+    changes: Vec<FileUpdateChange>,
+    cwd: Option<PathBuf>,
 }
 
 impl DiffSummary {
-    pub(crate) fn new(changes: HashMap<PathBuf, FileChange>, cwd: AbsolutePathBuf) -> Self {
+    pub(crate) fn new(changes: Vec<FileUpdateChange>, cwd: Option<PathBuf>) -> Self {
         Self { changes, cwd }
     }
 }
 
-impl Renderable for FileChange {
+impl Renderable for FileUpdateChange {
     fn render(&self, area: Rect, buf: &mut Buffer) {
         let mut lines = vec![];
         render_change(self, &mut lines, area.width as usize, /*lang*/ None);
@@ -336,18 +344,15 @@ impl Renderable for FileChange {
 impl From<DiffSummary> for Box<dyn Renderable> {
     fn from(val: DiffSummary) -> Self {
         let mut rows: Vec<Box<dyn Renderable>> = vec![];
-        let mut changes: Vec<_> = val.changes.into_iter().collect();
-        changes.sort_by(|left, right| left.0.cmp(&right.0));
-
-        for (i, (path, change)) in changes.into_iter().enumerate() {
+        for (i, change) in val.changes.into_iter().enumerate() {
             if i > 0 {
                 rows.push(Box::new(RtLine::from("")));
             }
             let (added, removed) = line_counts(&change);
-            let mut path = RtLine::from(display_path_for(&path, val.cwd.as_path()));
+            let mut path = RtLine::from(change.display_label(val.cwd.as_deref()));
             path.push_span(" ");
             path.extend(render_line_count_summary(added, removed));
-            rows.push(Box::new(path));
+            rows.push(Box::new(Paragraph::new(path).wrap(Wrap { trim: false })));
             rows.push(Box::new(RtLine::from("")));
             rows.push(Box::new(InsetRenderable::new(
                 Box::new(change) as Box<dyn Renderable>,
@@ -362,7 +367,7 @@ impl From<DiffSummary> for Box<dyn Renderable> {
 }
 
 pub(crate) fn create_diff_summary(
-    changes: &HashMap<PathBuf, FileChange>,
+    changes: &[FileUpdateChange],
     cwd: &Path,
     wrap_cols: usize,
 ) -> Vec<RtLine<'static>> {
@@ -371,7 +376,7 @@ pub(crate) fn create_diff_summary(
 
 /// Render the same diff while retaining logical code lines across display wrapping and gutters.
 pub(crate) fn create_diff_summary_with_links(
-    changes: &HashMap<PathBuf, FileChange>,
+    changes: &[FileUpdateChange],
     cwd: &Path,
     wrap_cols: usize,
 ) -> Vec<HyperlinkLine> {
@@ -381,7 +386,7 @@ pub(crate) fn create_diff_summary_with_links(
 
 /// Preserve each file's path and change counts while bounding its preview body.
 pub(crate) fn create_diff_preview_with_links(
-    changes: &HashMap<PathBuf, FileChange>,
+    changes: &[FileUpdateChange],
     cwd: &Path,
     wrap_cols: usize,
     preview_lines: usize,
@@ -391,41 +396,29 @@ pub(crate) fn create_diff_preview_with_links(
 
 // Shared row for per-file presentation
 struct Row<'a> {
-    path: &'a Path,
-    move_path: Option<&'a Path>,
     added: usize,
     removed: usize,
-    change: &'a FileChange,
+    change: &'a FileUpdateChange,
 }
 
-fn collect_rows(changes: &HashMap<PathBuf, FileChange>) -> Vec<Row<'_>> {
+fn collect_rows(changes: &[FileUpdateChange]) -> Vec<Row<'_>> {
     let mut rows = Vec::with_capacity(changes.len());
-    for (path, change) in changes.iter() {
+    for change in changes {
         let (added, removed) = line_counts(change);
-        let move_path = match change {
-            FileChange::Update {
-                move_path: Some(new),
-                ..
-            } => Some(new.as_path()),
-            _ => None,
-        };
         rows.push(Row {
-            path: path.as_path(),
-            move_path,
             added,
             removed,
             change,
         });
     }
-    rows.sort_by(|left, right| left.path.cmp(right.path));
     rows
 }
 
-fn line_counts(change: &FileChange) -> (usize, usize) {
-    match change {
-        FileChange::Add { content } => (content.lines().count(), 0),
-        FileChange::Delete { content } => (0, content.lines().count()),
-        FileChange::Update { unified_diff, .. } => calculate_add_remove_from_diff(unified_diff),
+fn line_counts(change: &FileUpdateChange) -> (usize, usize) {
+    match change.kind {
+        PatchChangeKind::Add => (change.diff.lines().count(), 0),
+        PatchChangeKind::Delete => (0, change.diff.lines().count()),
+        PatchChangeKind::Update { .. } => calculate_add_remove_from_diff(change.diff_body()),
     }
 }
 
@@ -447,15 +440,6 @@ fn render_changes_block(
 ) -> Vec<HyperlinkLine> {
     let mut out: Vec<HyperlinkLine> = Vec::new();
 
-    let render_path = |row: &Row<'_>| -> Vec<RtSpan<'static>> {
-        let mut spans = Vec::new();
-        spans.push(display_path_for(row.path, cwd).into());
-        if let Some(move_path) = row.move_path {
-            spans.push(format!(" → {}", display_path_for(move_path, cwd)).into());
-        }
-        spans
-    };
-
     // Header
     let total_added: usize = rows.iter().map(|r| r.added).sum();
     let total_removed: usize = rows.iter().map(|r| r.removed).sum();
@@ -463,14 +447,14 @@ fn render_changes_block(
     let noun = if file_count == 1 { "file" } else { "files" };
     let mut header_spans: Vec<RtSpan<'static>> = vec!["• ".dim()];
     if let [row] = &rows[..] {
-        let verb = match row.change {
-            FileChange::Add { .. } => "Added",
-            FileChange::Delete { .. } => "Deleted",
+        let verb = match row.change.kind {
+            PatchChangeKind::Add => "Added",
+            PatchChangeKind::Delete => "Deleted",
             _ => "Edited",
         };
         header_spans.push(verb.bold());
         header_spans.push(" ".into());
-        header_spans.extend(render_path(row));
+        header_spans.push(row.change.display_label(Some(cwd)).into());
         header_spans.push(" ".into());
         header_spans.extend(render_line_count_summary(row.added, row.removed));
     } else {
@@ -490,7 +474,7 @@ fn render_changes_block(
         if !skip_file_header {
             let mut header: Vec<RtSpan<'static>> = Vec::new();
             header.push("  └ ".dim());
-            header.extend(render_path(&r));
+            header.push(r.change.display_label(Some(cwd)).into());
             header.push(" ".into());
             header.extend(render_line_count_summary(r.added, r.removed));
             out.push(RtLine::from(header).into());
@@ -498,7 +482,10 @@ fn render_changes_block(
 
         // For renames, use the destination extension for highlighting — the
         // diff content reflects the new file, not the old one.
-        let lang_path = r.move_path.unwrap_or(r.path);
+        let lang_path = r
+            .change
+            .move_path()
+            .unwrap_or_else(|| Path::new(&r.change.path));
         let lang = detect_lang_for_path(lang_path);
         let mut lines = vec![];
         let prefix = "    ";
@@ -528,7 +515,7 @@ fn detect_lang_for_path(path: &Path) -> Option<String> {
 }
 
 fn render_change(
-    change: &FileChange,
+    change: &FileUpdateChange,
     out: &mut Vec<HyperlinkLine>,
     width: usize,
     lang: Option<&str>,
@@ -537,78 +524,44 @@ fn render_change(
 }
 
 fn render_change_with_preview(
-    change: &FileChange,
+    change: &FileUpdateChange,
     out: &mut Vec<HyperlinkLine>,
     width: usize,
     lang: Option<&str>,
     preview_lines: Option<usize>,
 ) {
     let style_context = current_diff_render_style_context();
-    match change {
-        FileChange::Add { content } => {
-            // Pre-highlight the entire file content as a whole.
-            let syntax_lines = lang.and_then(|l| highlight_code_to_styled_spans(content, l));
-            let line_number_width = line_number_width(content.lines().count());
+    match change.kind {
+        PatchChangeKind::Add | PatchChangeKind::Delete => {
+            let content = &change.diff;
+            let kind = if matches!(change.kind, PatchChangeKind::Add) {
+                DiffLineType::Insert
+            } else {
+                DiffLineType::Delete
+            };
+            let line_count = content.lines().count();
+            let syntax_lines = lang.and_then(|language| {
+                highlight_code_prefix(content, language, preview_lines.unwrap_or(line_count))
+            });
+            let line_number_width = line_number_width(line_count);
             for (i, raw) in content.lines().enumerate() {
                 if preview_lines.is_some_and(|limit| out.len() >= limit) {
                     break;
                 }
-                let syn = syntax_lines.as_ref().and_then(|sl| sl.get(i));
-                if let Some(spans) = syn {
-                    out.extend(render_wrapped_diff_line(
-                        i + 1,
-                        DiffLineType::Insert,
-                        raw,
-                        width,
-                        line_number_width,
-                        Some(spans),
-                        style_context,
-                    ));
-                } else {
-                    out.extend(render_wrapped_diff_line(
-                        i + 1,
-                        DiffLineType::Insert,
-                        raw,
-                        width,
-                        line_number_width,
-                        /*syntax_spans*/ None,
-                        style_context,
-                    ));
-                }
+                let syn = syntax_lines.as_ref().and_then(|lines| lines.get(i));
+                out.extend(render_wrapped_diff_line(
+                    i + 1,
+                    kind,
+                    raw,
+                    width,
+                    line_number_width,
+                    syn.map(Vec::as_slice),
+                    style_context,
+                ));
             }
         }
-        FileChange::Delete { content } => {
-            let syntax_lines = lang.and_then(|l| highlight_code_to_styled_spans(content, l));
-            let line_number_width = line_number_width(content.lines().count());
-            for (i, raw) in content.lines().enumerate() {
-                if preview_lines.is_some_and(|limit| out.len() >= limit) {
-                    break;
-                }
-                let syn = syntax_lines.as_ref().and_then(|sl| sl.get(i));
-                if let Some(spans) = syn {
-                    out.extend(render_wrapped_diff_line(
-                        i + 1,
-                        DiffLineType::Delete,
-                        raw,
-                        width,
-                        line_number_width,
-                        Some(spans),
-                        style_context,
-                    ));
-                } else {
-                    out.extend(render_wrapped_diff_line(
-                        i + 1,
-                        DiffLineType::Delete,
-                        raw,
-                        width,
-                        line_number_width,
-                        /*syntax_spans*/ None,
-                        style_context,
-                    ));
-                }
-            }
-        }
-        FileChange::Update { unified_diff, .. } => {
+        PatchChangeKind::Update { .. } => {
+            let unified_diff = change.diff_body();
             if let Ok(patch) = diffy::Patch::from_str(unified_diff) {
                 let mut max_line_number = 0;
                 let mut total_diff_bytes: usize = 0;
@@ -683,8 +636,21 @@ fn render_change_with_preview(
                                 | diffy::Line::Context(text) => *text,
                             })
                             .collect();
-                        let syntax_lines = highlight_code_to_styled_spans(&hunk_text, language)?;
-                        (syntax_lines.len() == h.lines().len()).then_some(syntax_lines)
+                        // A missing newline can join two diff lines and misalign their styles.
+                        if hunk_text.lines().count() != h.lines().len() {
+                            return None;
+                        }
+                        // Context affects parser state but doesn't consume preview rows.
+                        let max_lines = preview_lines.map_or(h.lines().len(), |limit| {
+                            h.lines()
+                                .iter()
+                                .enumerate()
+                                .filter(|(_, line)| !matches!(line, diffy::Line::Context(_)))
+                                .take(limit.saturating_sub(out.len()))
+                                .last()
+                                .map_or(0, |(index, _)| index + 1)
+                        });
+                        highlight_code_prefix(&hunk_text, language, max_lines)
                     });
 
                     let mut old_ln = h.old_range().start();
@@ -1101,78 +1067,6 @@ fn diff_theme() -> DiffTheme {
     diff_theme_for_bg(default_bg())
 }
 
-/// Return the [`DiffColorLevel`] for the current terminal session.
-///
-/// This is the environment-reading adapter: it samples runtime signals
-/// (`supports-color` level, terminal name, `WT_SESSION`, and `FORCE_COLOR`)
-/// and forwards them to [`diff_color_level_for_terminal`].
-///
-/// Keeping env reads in this thin wrapper lets
-/// [`diff_color_level_for_terminal`] stay pure and easy to unit test.
-fn diff_color_level() -> DiffColorLevel {
-    diff_color_level_for_terminal(
-        stdout_color_level(),
-        terminal_info().name,
-        std::env::var_os("WT_SESSION").is_some(),
-        has_force_color_override(),
-    )
-}
-
-/// Returns whether `FORCE_COLOR` is explicitly set.
-fn has_force_color_override() -> bool {
-    std::env::var_os("FORCE_COLOR").is_some()
-}
-
-/// Map a raw [`StdoutColorLevel`] to a [`DiffColorLevel`] using
-/// Windows Terminal-specific truecolor promotion rules.
-///
-/// This helper is intentionally pure (no env access) so tests can validate
-/// the policy table by passing explicit inputs.
-///
-/// Windows Terminal fully supports 24-bit color but the `supports-color`
-/// crate often reports only ANSI-16 there because no `COLORTERM` variable
-/// is set.  We detect Windows Terminal two ways — via `terminal_name`
-/// (parsed from `WT_SESSION` / `TERM_PROGRAM` by `terminal_info()`) and
-/// via the raw `has_wt_session` flag.
-///
-/// These signals are intentionally not equivalent: `terminal_name` is a
-/// derived classification with `TERM_PROGRAM` precedence, so `WT_SESSION`
-/// can be present while `terminal_name` is not `WindowsTerminal`.
-///
-/// When `WT_SESSION` is present, we promote to truecolor unconditionally
-/// unless `FORCE_COLOR` is set. This keeps Windows Terminal rendering rich
-/// by default while preserving explicit `FORCE_COLOR` user intent.
-///
-/// Outside `WT_SESSION`, only ANSI-16 is promoted for identified
-/// `WindowsTerminal` sessions; `Unknown` stays conservative.
-fn diff_color_level_for_terminal(
-    stdout_level: StdoutColorLevel,
-    terminal_name: TerminalName,
-    has_wt_session: bool,
-    has_force_color_override: bool,
-) -> DiffColorLevel {
-    if has_wt_session && !has_force_color_override {
-        return DiffColorLevel::TrueColor;
-    }
-
-    let base = match stdout_level {
-        StdoutColorLevel::TrueColor => DiffColorLevel::TrueColor,
-        StdoutColorLevel::Ansi256 => DiffColorLevel::Ansi256,
-        StdoutColorLevel::Ansi16 | StdoutColorLevel::Unknown => DiffColorLevel::Ansi16,
-    };
-
-    // Outside `WT_SESSION`, keep the existing Windows Terminal promotion for
-    // ANSI-16 sessions that likely support truecolor.
-    if stdout_level == StdoutColorLevel::Ansi16
-        && terminal_name == TerminalName::WindowsTerminal
-        && !has_force_color_override
-    {
-        DiffColorLevel::TrueColor
-    } else {
-        base
-    }
-}
-
 // -- Style helpers ------------------------------------------------------------
 //
 // Each diff line is composed of three visual regions, styled independently:
@@ -1365,6 +1259,9 @@ fn style_gutter_dim() -> Style {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::render::highlight::highlight_code_to_styled_spans;
+    use codex_app_server_protocol::convert_patch_changes;
+    use codex_protocol::protocol::FileChange;
     use insta::assert_debug_snapshot;
     use insta::assert_snapshot;
     use pretty_assertions::assert_eq;
@@ -1373,6 +1270,7 @@ mod tests {
     use ratatui::text::Text;
     use ratatui::widgets::Paragraph;
     use ratatui::widgets::Wrap;
+    use std::collections::HashMap;
     use unicode_width::UnicodeWidthChar;
 
     #[test]
@@ -1470,8 +1368,20 @@ mod tests {
         assert_eq!(del_sign.fg, Some(Color::Red));
         assert_eq!(del_sign.bg, None);
     }
+    fn render_patch(
+        changes: &HashMap<PathBuf, FileChange>,
+        cwd: &Path,
+        wrap_cols: usize,
+    ) -> Vec<RtLine<'static>> {
+        create_diff_summary(
+            &convert_patch_changes(changes, /*environment_cwd*/ None),
+            cwd,
+            wrap_cols,
+        )
+    }
+
     fn diff_summary_for_tests(changes: &HashMap<PathBuf, FileChange>) -> Vec<RtLine<'static>> {
-        create_diff_summary(changes, &PathBuf::from("/"), /*wrap_cols*/ 80)
+        render_patch(changes, &PathBuf::from("/"), /*wrap_cols*/ 80)
     }
 
     fn snapshot_lines(name: &str, lines: Vec<RtLine<'static>>, width: u16, height: u16) {
@@ -1582,7 +1492,7 @@ mod tests {
     }
 
     fn snapshot_diff_gallery(name: &str, width: u16, height: u16) {
-        let lines = create_diff_summary(
+        let lines = render_patch(
             &diff_gallery_changes(),
             &PathBuf::from("/"),
             usize::from(width),
@@ -1736,7 +1646,7 @@ mod tests {
             /*height*/ 10,
         );
 
-        let narrow = create_diff_summary(&changes, &PathBuf::from("/"), /*wrap_cols*/ 3);
+        let narrow = render_patch(&changes, &PathBuf::from("/"), /*wrap_cols*/ 3);
         assert_snapshot!(format!("{}\n{}", narrow[1], narrow[2]), @r"
             1 +a
                l
@@ -1778,7 +1688,7 @@ mod tests {
             },
         );
 
-        let lines = create_diff_summary(&changes, &PathBuf::from("/"), /*wrap_cols*/ 72);
+        let lines = render_patch(&changes, &PathBuf::from("/"), /*wrap_cols*/ 72);
 
         // Render with backend width wider than wrap width to avoid Paragraph auto-wrap.
         snapshot_lines(
@@ -1806,7 +1716,7 @@ mod tests {
             },
         );
 
-        let lines = create_diff_summary(&changes, &PathBuf::from("/"), /*wrap_cols*/ 28);
+        let lines = render_patch(&changes, &PathBuf::from("/"), /*wrap_cols*/ 28);
         snapshot_lines_text("apply_update_block_wraps_long_lines_text", &lines);
     }
 
@@ -1833,7 +1743,7 @@ mod tests {
             },
         );
 
-        let lines = create_diff_summary(&changes, &PathBuf::from("/"), /*wrap_cols*/ 80);
+        let lines = render_patch(&changes, &PathBuf::from("/"), /*wrap_cols*/ 80);
         snapshot_lines_text("apply_update_block_line_numbers_three_digits_text", &lines);
     }
 
@@ -1856,7 +1766,7 @@ mod tests {
             },
         );
 
-        let lines = create_diff_summary(&changes, &cwd, /*wrap_cols*/ 80);
+        let lines = render_patch(&changes, &cwd, /*wrap_cols*/ 80);
 
         snapshot_lines(
             "apply_update_block_relativizes_path",
@@ -2256,97 +2166,6 @@ mod tests {
     }
 
     #[test]
-    fn windows_terminal_promotes_ansi16_to_truecolor_for_diffs() {
-        assert_eq!(
-            diff_color_level_for_terminal(
-                StdoutColorLevel::Ansi16,
-                TerminalName::WindowsTerminal,
-                /*has_wt_session*/ false,
-                /*has_force_color_override*/ false,
-            ),
-            DiffColorLevel::TrueColor
-        );
-    }
-
-    #[test]
-    fn wt_session_promotes_ansi16_to_truecolor_for_diffs() {
-        assert_eq!(
-            diff_color_level_for_terminal(
-                StdoutColorLevel::Ansi16,
-                TerminalName::Unknown,
-                /*has_wt_session*/ true,
-                /*has_force_color_override*/ false,
-            ),
-            DiffColorLevel::TrueColor
-        );
-    }
-
-    #[test]
-    fn non_windows_terminal_keeps_ansi16_diff_palette() {
-        assert_eq!(
-            diff_color_level_for_terminal(
-                StdoutColorLevel::Ansi16,
-                TerminalName::WezTerm,
-                /*has_wt_session*/ false,
-                /*has_force_color_override*/ false,
-            ),
-            DiffColorLevel::Ansi16
-        );
-    }
-
-    #[test]
-    fn wt_session_promotes_unknown_color_level_to_truecolor() {
-        assert_eq!(
-            diff_color_level_for_terminal(
-                StdoutColorLevel::Unknown,
-                TerminalName::WindowsTerminal,
-                /*has_wt_session*/ true,
-                /*has_force_color_override*/ false,
-            ),
-            DiffColorLevel::TrueColor
-        );
-    }
-
-    #[test]
-    fn non_wt_windows_terminal_keeps_unknown_color_level_conservative() {
-        assert_eq!(
-            diff_color_level_for_terminal(
-                StdoutColorLevel::Unknown,
-                TerminalName::WindowsTerminal,
-                /*has_wt_session*/ false,
-                /*has_force_color_override*/ false,
-            ),
-            DiffColorLevel::Ansi16
-        );
-    }
-
-    #[test]
-    fn explicit_force_override_keeps_ansi16_on_windows_terminal() {
-        assert_eq!(
-            diff_color_level_for_terminal(
-                StdoutColorLevel::Ansi16,
-                TerminalName::WindowsTerminal,
-                /*has_wt_session*/ false,
-                /*has_force_color_override*/ true,
-            ),
-            DiffColorLevel::Ansi16
-        );
-    }
-
-    #[test]
-    fn explicit_force_override_keeps_ansi256_on_windows_terminal() {
-        assert_eq!(
-            diff_color_level_for_terminal(
-                StdoutColorLevel::Ansi256,
-                TerminalName::WindowsTerminal,
-                /*has_wt_session*/ true,
-                /*has_force_color_override*/ true,
-            ),
-            DiffColorLevel::Ansi256
-        );
-    }
-
-    #[test]
     fn add_diff_uses_path_extension_for_highlighting() {
         crate::terminal_palette::with_test_default_colors(
             crate::terminal_probe::DefaultColors {
@@ -2362,8 +2181,7 @@ mod tests {
                     },
                 );
 
-                let lines =
-                    create_diff_summary(&changes, &PathBuf::from("/"), /*wrap_cols*/ 80);
+                let lines = render_patch(&changes, &PathBuf::from("/"), /*wrap_cols*/ 80);
                 let has_rgb = lines.iter().any(|line| {
                     line.spans
                         .iter()
@@ -2402,7 +2220,7 @@ mod tests {
                         },
                     );
 
-                    let lines = create_diff_summary(&changes, &PathBuf::from("/"), /*wrap_cols*/ 80);
+                    let lines = render_patch(&changes, &PathBuf::from("/"), /*wrap_cols*/ 80);
                     let rgb_tokens = lines
                         .iter()
                         .flat_map(|line| &line.spans)
@@ -2432,7 +2250,7 @@ mod tests {
             },
         );
 
-        let lines = create_diff_summary(&changes, &PathBuf::from("/"), /*wrap_cols*/ 80);
+        let lines = render_patch(&changes, &PathBuf::from("/"), /*wrap_cols*/ 80);
         assert!(lines.iter().all(|line| {
             line.spans
                 .iter()
@@ -2456,8 +2274,7 @@ mod tests {
                     },
                 );
 
-                let lines =
-                    create_diff_summary(&changes, &PathBuf::from("/"), /*wrap_cols*/ 80);
+                let lines = render_patch(&changes, &PathBuf::from("/"), /*wrap_cols*/ 80);
                 let has_rgb = lines.iter().any(|line| {
                     line.spans
                         .iter()
@@ -2630,7 +2447,7 @@ mod tests {
 
         // Should complete quickly (no per-line parser init). If guardrails
         // are bypassed this would be extremely slow.
-        let lines = create_diff_summary(&changes, &PathBuf::from("/"), /*wrap_cols*/ 80);
+        let lines = render_patch(&changes, &PathBuf::from("/"), /*wrap_cols*/ 80);
 
         // The diff rendered without timing out — the guardrails prevented
         // thousands of per-line parser initializations.  Verify we actually
@@ -2653,6 +2470,22 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn compact_changes_keep_relative_paths_and_exact_references() {
+        let mut change = FileUpdateChange {
+            path: "before/a.md".into(),
+            kind: PatchChangeKind::Add,
+            path_uri: None,
+            diff: String::new(),
+        };
+        let cwd = Path::new("/work");
+        assert_eq!(compact_change_label(&change, cwd), "before/a.md");
+        for wire in ["env://build/work/a.md", "env://local/work/%FF"] {
+            change.path_uri = Some(wire.to_owned().try_into().unwrap());
+            assert_eq!(compact_change_label(&change, cwd), wire);
         }
     }
 
@@ -2680,8 +2513,7 @@ mod tests {
                     },
                 );
 
-                let lines =
-                    create_diff_summary(&changes, &PathBuf::from("/"), /*wrap_cols*/ 80);
+                let lines = render_patch(&changes, &PathBuf::from("/"), /*wrap_cols*/ 80);
                 let has_rgb = lines.iter().any(|line| {
                     line.spans
                         .iter()
@@ -2728,8 +2560,7 @@ mod tests {
                     .map(|span| span.style)
                     .expect("expected highlighted span for second multiline string line");
 
-                let lines =
-                    create_diff_summary(&changes, &PathBuf::from("/"), /*wrap_cols*/ 120);
+                let lines = render_patch(&changes, &PathBuf::from("/"), /*wrap_cols*/ 120);
                 let actual_style = lines
                     .iter()
                     .flat_map(|line| line.spans.iter())
@@ -2739,6 +2570,15 @@ mod tests {
 
                 assert!(matches!(expected_style.fg, Some(Color::Rgb(..))));
                 assert_eq!(actual_style, expected_style.remove_modifier(Modifier::DIM));
+
+                // Skip the leading context row without losing the third change's string style.
+                let preview = create_diff_preview_with_links(
+                    &convert_patch_changes(&changes, /*environment_cwd*/ None),
+                    Path::new("/"),
+                    /*wrap_cols*/ 120,
+                    /*preview_lines*/ 3,
+                );
+                assert_eq!(visible_lines(preview), [&lines[..1], &lines[2..5]].concat());
             },
         );
     }

@@ -1,9 +1,12 @@
 use crate::config::OtelTlsConfig;
 use crate::headers_helper::HeadersHelper;
-use codex_utils_paths::absolute_path::AbsolutePathBuf;
+use codex_http_client::NetworkPolicy;
+use codex_http_client::NetworkPolicyDenied;
+use codex_utils_absolute_path::AbsolutePathBuf;
 use http::Uri;
 use opentelemetry_otlp::OTEL_EXPORTER_OTLP_TIMEOUT;
 use opentelemetry_otlp::OTEL_EXPORTER_OTLP_TIMEOUT_DEFAULT;
+use opentelemetry_otlp::WithHttpConfig;
 use opentelemetry_otlp::tonic_types::transport::Certificate as TonicCertificate;
 use opentelemetry_otlp::tonic_types::transport::ClientTlsConfig;
 use opentelemetry_otlp::tonic_types::transport::Identity as TonicIdentity;
@@ -76,8 +79,8 @@ pub(crate) fn build_grpc_tls_config(
 pub(crate) fn build_http_client(
     tls: &OtelTlsConfig,
     timeout_var: &str,
-) -> Result<BlockingHttpClient, Box<dyn Error>> {
-    let client = if current_tokio_runtime_is_multi_thread() {
+) -> Result<reqwest::blocking::Client, Box<dyn Error>> {
+    if current_tokio_runtime_is_multi_thread() {
         tokio::task::block_in_place(|| build_http_client_inner(tls, timeout_var))
     } else if tokio::runtime::Handle::try_current().is_ok() {
         let tls = tls.clone();
@@ -90,40 +93,6 @@ pub(crate) fn build_http_client(
         .map_err(config_error)
     } else {
         build_http_client_inner(tls, timeout_var)
-    }?;
-    Ok(BlockingHttpClient(client))
-}
-
-/// Adapts the workspace reqwest client without enabling OTLP's separate reqwest backend.
-#[derive(Debug)]
-pub(crate) struct BlockingHttpClient(reqwest::blocking::Client);
-
-impl opentelemetry_http::HttpClient for BlockingHttpClient {
-    fn send_bytes<'client, 'request>(
-        &'client self,
-        request: http::Request<bytes::Bytes>,
-    ) -> std::pin::Pin<
-        Box<
-            dyn std::future::Future<
-                    Output = Result<http::Response<bytes::Bytes>, opentelemetry_http::HttpError>,
-                > + Send
-                + 'request,
-        >,
-    >
-    where
-        'client: 'request,
-        Self: 'request,
-    {
-        Box::pin(async move {
-            let request = request.try_into()?;
-            let mut response = self.0.execute(request)?.error_for_status()?;
-            let headers = std::mem::take(response.headers_mut());
-            let mut response_builder = http::Response::builder().status(response.status());
-            *response_builder
-                .headers_mut()
-                .expect("valid response status") = headers;
-            Ok(response_builder.body(response.bytes()?)?)
-        })
     }
 }
 
@@ -149,7 +118,9 @@ fn build_http_client_inner(
                 location.display()
             ))
         })?;
-        builder = builder.tls_certs_only([certificate]);
+        builder = builder
+            .tls_built_in_root_certs(false)
+            .add_root_certificate(certificate);
     }
 
     match (&tls.client_certificate, &tls.client_private_key) {
@@ -179,13 +150,65 @@ fn build_http_client_inner(
         .map_err(|error| Box::new(error) as Box<dyn Error>)
 }
 
-pub(crate) fn build_async_http_client(
-    factory: &codex_transport::http::HttpClientFactory,
+pub(crate) enum HttpExporterTransport {
+    PreferBlocking,
+    Async,
+    #[cfg(target_os = "macos")]
+    MacosRustls,
+}
+
+/// Install the HTTP transport and return the outer guard, if the SDK still needs one.
+pub(crate) fn configure_http_exporter<B: WithHttpConfig>(
+    mut builder: B,
+    factory: &codex_http_client::HttpClientFactory,
     tls: Option<&OtelTlsConfig>,
     timeout_var: &str,
     headers_helper: Option<Arc<HeadersHelper>>,
+    auth: Option<Arc<crate::GatewayAuth>>,
+    transport: HttpExporterTransport,
+) -> Result<(B, Option<NetworkPolicy>), Box<dyn Error>> {
+    let policy = factory.network_policy();
+    let account_factory = if policy.is_managed() {
+        // Even an unbound app-server factory can outlive an account switch while
+        // its exporters drain. Keep their endpoint and credentials in this account.
+        let account_policy = policy
+            .clone()
+            .with_account_binding(&policy.clone().for_current_account())
+            .ok_or(NetworkPolicyDenied::Revoked)?;
+        Some(factory.clone().with_network_policy(account_policy))
+    } else {
+        None
+    };
+    if headers_helper.is_some()
+        || auth.is_some()
+        || account_factory.is_some()
+        || matches!(transport, HttpExporterTransport::Async)
+    {
+        builder = builder.with_http_client(build_async_http_client(
+            account_factory.as_ref().unwrap_or(factory),
+            tls,
+            timeout_var,
+            headers_helper,
+            auth,
+            transport,
+        )?);
+    } else if let Some(tls) = tls {
+        builder = builder.with_http_client(build_http_client(tls, timeout_var)?);
+    }
+
+    // Only the managed HTTP client can enforce the live policy on each request and redirect.
+    Ok((builder, account_factory.is_none().then(|| policy.clone())))
+}
+
+pub(crate) fn build_async_http_client(
+    factory: &codex_http_client::HttpClientFactory,
+    tls: Option<&OtelTlsConfig>,
+    timeout_var: &str,
+    headers_helper: Option<Arc<HeadersHelper>>,
+    auth: Option<Arc<crate::GatewayAuth>>,
+    transport: HttpExporterTransport,
 ) -> Result<crate::network_policy::RuntimeHttpClient, Box<dyn Error>> {
-    let mut config = codex_transport::http::HttpClientTlsConfig::default();
+    let mut config = codex_http_client::HttpClientTlsConfig::default();
 
     if let Some(tls) = tls {
         if let Some(path) = tls.ca_certificate.as_ref() {
@@ -224,23 +247,37 @@ pub(crate) fn build_async_http_client(
         }
     }
 
-    let mut builder = codex_transport::http::HttpClientBuilder::new().without_request_logging();
-    if headers_helper.is_some() {
+    let mut builder = codex_http_client::HttpClientBuilder::new().without_request_logging();
+    if headers_helper.is_some() && auth.is_some() {
+        return Err(config_error(
+            "gateway OAuth cannot be combined with an OTLP headers helper",
+        ));
+    }
+    if headers_helper.is_some() || auth.is_some() {
         // Custom credential headers must never follow a collector redirect.
         builder = builder.without_redirects();
     }
-    Ok(crate::network_policy::RuntimeHttpClient {
-        client: builder.build_with_tls(
-            factory,
-            codex_transport::http::ClientRouteClass::Other,
-            config,
+    let route = codex_http_client::ClientRouteClass::Other;
+    let (client, statsig_tls_warning) = match transport {
+        #[cfg(target_os = "macos")]
+        HttpExporterTransport::MacosRustls => (
+            builder.build_with_macos_rustls(factory, route)?,
+            Some(std::sync::Once::new()),
         ),
+        HttpExporterTransport::Async | HttpExporterTransport::PreferBlocking => {
+            (builder.build_with_tls(factory, route, config), None)
+        }
+    };
+    Ok(crate::network_policy::RuntimeHttpClient {
+        client,
+        statsig_tls_warning,
         timeout: resolve_otlp_timeout(timeout_var),
         runtime: match &headers_helper {
             Some(helper) => helper.runtime.clone(),
             None => tokio::runtime::Handle::try_current()?,
         },
         headers_helper,
+        auth,
     })
 }
 
@@ -280,8 +317,8 @@ fn config_error(message: impl Into<String>) -> Box<dyn Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codex_transport::http::HttpClientFactory;
-    use codex_transport::http::OutboundProxyPolicy;
+    use codex_http_client::HttpClientFactory;
+    use codex_http_client::OutboundProxyPolicy;
     use pretty_assertions::assert_eq;
     use rcgen::CertifiedKey;
     use rcgen::generate_simple_self_signed;
@@ -345,6 +382,8 @@ mod tests {
             Some(&tls),
             OTEL_EXPORTER_OTLP_TIMEOUT,
             /*headers_helper*/ None,
+            /*auth*/ None,
+            HttpExporterTransport::Async,
         )
         .expect("async HTTP client should accept PEM client identity");
     }

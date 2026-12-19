@@ -4,7 +4,10 @@ use super::*;
 
 impl ChatWidget {
     pub(super) fn notify(&mut self, notification: Notification) {
-        if !notification.allowed_for(&self.local_settings.tui.notification_settings.notifications) {
+        if !self.app_event_tx.view_focused()
+            || !notification
+                .allowed_for(&self.local_settings.tui.notification_settings.notifications)
+        {
             return;
         }
         if let Some(existing) = self.pending_notification.as_ref()
@@ -27,7 +30,7 @@ impl ChatWidget {
 pub(crate) enum Notification {
     AgentTurnComplete { response: String },
     ExecApprovalRequested { subject: String },
-    EditApprovalRequested { cwd: PathBuf, changes: Vec<PathBuf> },
+    EditApprovalRequested { subject: String },
     ElicitationRequested { server_name: String },
     PlanModePrompt { title: String },
     AsyncQuestion { title: String },
@@ -43,16 +46,8 @@ impl Notification {
             Notification::ExecApprovalRequested { subject } => {
                 format!("Approval requested: {subject}")
             }
-            Notification::EditApprovalRequested { cwd, changes } => {
-                format!(
-                    "Codex wants to edit {}",
-                    if changes.len() == 1 {
-                        #[allow(clippy::unwrap_used)]
-                        display_path_for(changes.first().unwrap(), cwd)
-                    } else {
-                        format!("{} files", changes.len())
-                    }
-                )
+            Notification::EditApprovalRequested { subject } => {
+                format!("Codex wants to edit {subject}")
             }
             Notification::ElicitationRequested { server_name } => {
                 format!("Approval requested by {server_name}")

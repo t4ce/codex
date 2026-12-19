@@ -1,18 +1,15 @@
 //! Approval modal rendering and decision routing for high-risk operations.
 //!
-//! This module converts agent approval requests (exec/apply-patch/MCP
-//! elicitation) into a list-selection view with action-specific options and
-//! shortcuts. It owns two important contracts:
+//! This module presents command, patch, permission and MCP elicitation requests
+//! in a selection list with action-specific options and shortcuts.
 //!
 //! 1. Selection always emits an explicit decision event back to the app.
-//! 2. MCP elicitation keeps `Esc` mapped to `Cancel`, even with custom
+//! 2. Denying permissions answers only the current request.
+//! 3. MCP elicitation keeps `Esc` mapped to `Cancel`, even with custom
 //!    keybindings, so dismissal never silently becomes "continue without info".
 //!
 //! This module does not evaluate whether an action is safe to run; it only
 //! presents choices and routes user decisions.
-
-use std::collections::HashMap;
-use std::path::PathBuf;
 
 use crate::app::app_server_requests::ResolvedAppServerRequest;
 #[cfg(test)]
@@ -25,7 +22,6 @@ use crate::bottom_pane::list_selection_view::ListSelectionView;
 use crate::bottom_pane::list_selection_view::SelectionItem;
 use crate::bottom_pane::list_selection_view::SelectionViewParams;
 use crate::bottom_pane::popup_consts::accept_cancel_hint_line;
-use crate::diff_model::FileChange;
 use crate::exec_command::strip_bash_lc_and_escape;
 use crate::history_cell;
 use crate::history_cell::ReviewDecision;
@@ -46,6 +42,7 @@ use codex_app_server_protocol::FileSystemAccessMode;
 use codex_app_server_protocol::FileSystemPath;
 use codex_app_server_protocol::FileSystemSandboxEntry;
 use codex_app_server_protocol::FileSystemSpecialPath;
+use codex_app_server_protocol::FileUpdateChange;
 use codex_app_server_protocol::McpServerElicitationAction;
 use codex_app_server_protocol::NetworkApprovalContext;
 use codex_app_server_protocol::NetworkApprovalProtocol;
@@ -55,8 +52,7 @@ use codex_features::Features;
 use codex_protocol::ThreadId;
 use codex_protocol::request_permissions::PermissionGrantScope;
 use codex_protocol::request_permissions::RequestPermissionProfile;
-use codex_utils_paths::absolute_path::AbsolutePathBuf;
-use codex_utils_paths::path_uri::LegacyAppPathString;
+use codex_utils_path_uri::LegacyAppPathString;
 use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;
 use crossterm::event::KeyEventKind;
@@ -68,6 +64,7 @@ use ratatui::text::Line;
 use ratatui::text::Span;
 use ratatui::widgets::Paragraph;
 use ratatui::widgets::Wrap;
+use std::path::PathBuf;
 
 /// Request coming from the agent that needs user approval.
 #[derive(Clone, Debug)]
@@ -96,10 +93,28 @@ pub(crate) struct ExecApprovalRequest {
 pub(crate) struct PermissionsApprovalRequest {
     pub thread_id: ThreadId,
     pub thread_label: Option<String>,
-    pub call_id: String,
+    pub request_id: RequestId,
     pub environment_id: Option<String>,
     pub reason: Option<String>,
     pub permissions: RequestPermissionProfile,
+}
+
+impl PermissionsApprovalRequest {
+    pub(crate) fn from_params(
+        thread_label: Option<String>,
+        request_id: RequestId,
+        params: codex_app_server_protocol::PermissionsRequestApprovalParams,
+    ) -> std::io::Result<Self> {
+        Ok(Self {
+            thread_id: ThreadId::from_string(&params.thread_id)
+                .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidInput, err))?,
+            thread_label,
+            request_id,
+            environment_id: params.environment_id,
+            reason: params.reason,
+            permissions: params.permissions.try_into()?,
+        })
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -108,15 +123,17 @@ pub(crate) struct ApplyPatchApprovalRequest {
     pub thread_label: Option<String>,
     pub id: String,
     pub reason: Option<String>,
-    pub cwd: AbsolutePathBuf,
-    pub changes: HashMap<PathBuf, FileChange>,
+    pub cwd: Option<PathBuf>,
+    pub changes: Vec<FileUpdateChange>,
 }
 
 #[derive(Clone, Debug)]
 pub(crate) struct McpElicitationApprovalRequest {
+    pub has_required_fields: bool,
     pub thread_id: ThreadId,
     pub thread_label: Option<String>,
     pub server_name: String,
+    pub environment_id: Option<String>,
     pub request_id: RequestId,
     pub message: String,
 }
@@ -160,8 +177,11 @@ impl ApprovalRequest {
             ) => request.thread_id.to_string() == *thread_id && request.id == *id,
             (
                 ApprovalRequest::Permissions(request),
-                ResolvedAppServerRequest::PermissionsApproval { thread_id, id },
-            ) => request.thread_id.to_string() == *thread_id && request.call_id == *id,
+                ResolvedAppServerRequest::PermissionsApproval {
+                    thread_id,
+                    request_id,
+                },
+            ) => request.thread_id.to_string() == *thread_id && request.request_id == *request_id,
             (
                 ApprovalRequest::ApplyPatch(request),
                 ResolvedAppServerRequest::FileChangeApproval { thread_id, id },
@@ -188,7 +208,7 @@ pub(crate) struct ApprovalOverlay {
     app_event_tx: AppEventSender,
     list: ListSelectionView,
     options: Vec<ApprovalOption>,
-    current_complete: bool,
+    queued_prompt_needs_draw: bool,
     done: bool,
     features: Features,
     approval_keymap: ApprovalKeymap,
@@ -209,7 +229,7 @@ impl ApprovalOverlay {
             app_event_tx: app_event_tx.clone(),
             list: ListSelectionView::new(Default::default(), app_event_tx, list_keymap.clone()),
             options: Vec::new(),
-            current_complete: false,
+            queued_prompt_needs_draw: false,
             done: false,
             features,
             approval_keymap,
@@ -232,7 +252,6 @@ impl ApprovalOverlay {
             .as_ref()
             .is_some_and(|current_request| current_request.matches_resolved_request(request))
         {
-            self.current_complete = true;
             self.advance_queue();
             return true;
         }
@@ -241,7 +260,6 @@ impl ApprovalOverlay {
     }
 
     fn set_current(&mut self, request: ApprovalRequest) {
-        self.current_complete = false;
         let header = build_header(&request);
         let (options, params) = Self::build_options(
             &request,
@@ -302,8 +320,14 @@ impl ApprovalOverlay {
                 "Would you like to make the following edits?".to_string(),
             ),
             ApprovalRequest::McpElicitation(request) => (
-                elicitation_options(approval_keymap),
-                format!("{} needs your approval.", request.server_name),
+                elicitation_options(approval_keymap, request.has_required_fields),
+                format!(
+                    "Codex cannot display this form from {}.",
+                    crate::app_server_approval_conversions::mcp_server_label(
+                        &request.server_name,
+                        request.environment_id.as_deref()
+                    )
+                ),
             ),
         };
 
@@ -319,7 +343,13 @@ impl ApprovalOverlay {
             .iter()
             .map(|opt| SelectionItem {
                 name: opt.label.clone(),
-                display_shortcut: approval_keymap.hint_for_bindings(&opt.shortcuts),
+                display_shortcut: match opt.decision {
+                    // Esc is reserved for Cancel and was filtered out of these bindings.
+                    ApprovalDecision::McpElicitation(McpServerElicitationAction::Decline) => {
+                        approval_keymap.primary_hint("decline", &opt.shortcuts)
+                    }
+                    _ => approval_keymap.hint_for_bindings(&opt.shortcuts),
+                },
                 dismiss_on_select: false,
                 ..Default::default()
             })
@@ -338,7 +368,7 @@ impl ApprovalOverlay {
     }
 
     fn apply_selection(&mut self, actual_idx: usize) {
-        if self.current_complete {
+        if self.done {
             return;
         }
         let Some(option) = self.options.get(actual_idx) else {
@@ -353,11 +383,7 @@ impl ApprovalOverlay {
                     ApprovalRequest::Permissions(request),
                     ApprovalDecision::Permissions(decision),
                 ) => {
-                    self.handle_permissions_decision(
-                        &request.call_id,
-                        &request.permissions,
-                        *decision,
-                    );
+                    self.handle_permissions_decision(request, *decision);
                 }
                 (ApprovalRequest::ApplyPatch(request), ApprovalDecision::FileChange(decision)) => {
                     self.handle_patch_decision(&request.id, decision.clone());
@@ -376,7 +402,6 @@ impl ApprovalOverlay {
             }
         }
 
-        self.current_complete = true;
         self.advance_queue();
     }
 
@@ -421,17 +446,13 @@ impl ApprovalOverlay {
 
     fn handle_permissions_decision(
         &self,
-        call_id: &str,
-        permissions: &RequestPermissionProfile,
+        request: &PermissionsApprovalRequest,
         decision: PermissionsDecision,
     ) {
-        let Some(request) = self.current_request.as_ref() else {
-            return;
-        };
         let granted_permissions = match decision {
             PermissionsDecision::GrantForTurn
             | PermissionsDecision::GrantForTurnWithStrictAutoReview
-            | PermissionsDecision::GrantForSession => permissions.clone(),
+            | PermissionsDecision::GrantForSession => request.permissions.clone(),
             PermissionsDecision::Deny => Default::default(),
         };
         let scope = if matches!(decision, PermissionsDecision::GrantForSession) {
@@ -443,24 +464,9 @@ impl ApprovalOverlay {
             decision,
             PermissionsDecision::GrantForTurnWithStrictAutoReview
         );
-        if request.thread_label().is_none() {
-            let message = if granted_permissions.is_empty() {
-                "You did not grant additional permissions"
-            } else if strict_auto_review {
-                "You granted additional permissions with strict auto review"
-            } else if matches!(scope, PermissionGrantScope::Session) {
-                "You granted additional permissions for this session"
-            } else {
-                "You granted additional permissions"
-            };
-            self.app_event_tx.send(AppEvent::InsertHistoryCell(Box::new(
-                crate::history_cell::PlainHistoryCell::new(vec![message.into()]),
-            )));
-        }
-        let thread_id = request.thread_id();
         self.app_event_tx.request_permissions_response(
-            thread_id,
-            call_id.to_string(),
+            request.thread_id,
+            request.request_id.clone(),
             codex_protocol::request_permissions::RequestPermissionsResponse {
                 permissions: granted_permissions,
                 scope,
@@ -506,6 +512,8 @@ impl ApprovalOverlay {
 
     fn advance_queue(&mut self) {
         if let Some(next) = self.queue.pop() {
+            self.queued_prompt_needs_draw |=
+                matches!(self.current_request, Some(ApprovalRequest::Permissions(_)));
             self.set_current(next);
         } else {
             self.done = true;
@@ -516,9 +524,7 @@ impl ApprovalOverlay {
         if self.done {
             return;
         }
-        if !self.current_complete
-            && let Some(request) = self.current_request.as_ref()
-        {
+        if let Some(request) = self.current_request.as_ref() {
             match request {
                 ApprovalRequest::Exec(request) => {
                     self.handle_exec_decision(
@@ -528,11 +534,10 @@ impl ApprovalOverlay {
                     );
                 }
                 ApprovalRequest::Permissions(request) => {
-                    self.handle_permissions_decision(
-                        &request.call_id,
-                        &request.permissions,
-                        PermissionsDecision::Deny,
-                    );
+                    self.handle_permissions_decision(request, PermissionsDecision::Deny);
+                    // Denying permissions answers just this request. Other prompts stay live.
+                    self.advance_queue();
+                    return;
                 }
                 ApprovalRequest::ApplyPatch(request) => {
                     self.handle_patch_decision(&request.id, FileChangeApprovalDecision::Cancel);
@@ -593,6 +598,14 @@ impl ApprovalOverlay {
 }
 
 impl BottomPaneView for ApprovalOverlay {
+    fn queued_prompt_needs_draw(&self) -> bool {
+        self.queued_prompt_needs_draw
+    }
+
+    fn pre_draw_tick(&mut self, _now: std::time::Instant) -> bool {
+        std::mem::take(&mut self.queued_prompt_needs_draw)
+    }
+
     fn keymap_contexts(&self) -> crate::keymap::KeymapContextSet {
         crate::keymap::KeymapContextSet::new(crate::keymap::KeymapContext::Approval)
             .with(crate::keymap::KeymapContext::List)
@@ -803,7 +816,14 @@ fn build_header(request: &ApprovalRequest) -> Box<dyn Renderable> {
                 lines.push(Line::from(""));
             }
             lines.extend([
-                Line::from(vec!["Server: ".into(), request.server_name.clone().bold()]),
+                Line::from(vec![
+                    "Server: ".into(),
+                    crate::app_server_approval_conversions::mcp_server_label(
+                        &request.server_name,
+                        request.environment_id.as_deref(),
+                    )
+                    .bold(),
+                ]),
                 Line::from(""),
                 Line::from(request.message.clone()),
             ]);
@@ -1028,6 +1048,9 @@ fn special_path_label(value: &FileSystemSpecialPath) -> String {
         FileSystemSpecialPath::ProjectRoots { subpath } => path_label(":workspace_roots", subpath),
         FileSystemSpecialPath::Tmpdir => ":tmpdir".to_string(),
         FileSystemSpecialPath::SlashTmp => "/tmp".to_string(),
+        FileSystemSpecialPath::InheritedMetadata { source } => {
+            format!("no writes to {}", source.display())
+        }
         FileSystemSpecialPath::Unknown { path, subpath } => path_label(path, subpath),
     }
 }
@@ -1100,7 +1123,7 @@ fn permissions_options(keymap: &ApprovalKeymap) -> Vec<ApprovalOption> {
 /// dismissal remains a safe abort path and never silently maps to "continue
 /// without requested info." Any decline/cancel overlap is removed from the
 /// decline option in elicitation mode to preserve this invariant.
-fn elicitation_options(keymap: &ApprovalKeymap) -> Vec<ApprovalOption> {
+fn elicitation_options(keymap: &ApprovalKeymap, has_required_fields: bool) -> Vec<ApprovalOption> {
     let mut cancel_shortcuts = vec![key_hint::plain(KeyCode::Esc)];
     for shortcut in &keymap.cancel {
         if !cancel_shortcuts.contains(shortcut) {
@@ -1115,14 +1138,17 @@ fn elicitation_options(keymap: &ApprovalKeymap) -> Vec<ApprovalOption> {
         .filter(|shortcut| !cancel_shortcuts.contains(shortcut))
         .collect();
 
-    vec![
-        ApprovalOption {
-            label: "Yes, provide the requested info".to_string(),
+    let mut options = Vec::new();
+    if !has_required_fields {
+        options.push(ApprovalOption {
+            label: "Accept without optional fields".to_string(),
             decision: ApprovalDecision::McpElicitation(McpServerElicitationAction::Accept),
             shortcuts: keymap.approve.clone(),
-        },
+        });
+    }
+    options.extend([
         ApprovalOption {
-            label: "No, but continue without it".to_string(),
+            label: "Decline and continue".to_string(),
             decision: ApprovalDecision::McpElicitation(McpServerElicitationAction::Decline),
             shortcuts: decline_shortcuts,
         },
@@ -1131,13 +1157,15 @@ fn elicitation_options(keymap: &ApprovalKeymap) -> Vec<ApprovalOption> {
             decision: ApprovalDecision::McpElicitation(McpServerElicitationAction::Cancel),
             shortcuts: cancel_shortcuts,
         },
-    ]
+    ]);
+    options
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::app_event::AppEvent;
+    use crate::diff_render::DiffSummary;
     use crate::keymap::RuntimeKeymap;
     use codex_app_server_protocol::AdditionalFileSystemPermissions;
     use codex_app_server_protocol::AdditionalNetworkPermissions;
@@ -1149,19 +1177,24 @@ mod tests {
     use codex_config::types::TuiKeymap;
     use codex_protocol::models::FileSystemPermissions;
     use codex_protocol::models::NetworkPermissions;
-    use codex_utils_paths::absolute_path::AbsolutePathBuf;
-    use codex_utils_paths::absolute_path::test_support::PathExt;
-    use codex_utils_paths::absolute_path::test_support::test_path_buf;
+    use codex_protocol::protocol::FileChange;
+    use codex_utils_absolute_path::AbsolutePathBuf;
+    use codex_utils_absolute_path::test_support::PathExt;
+    use codex_utils_absolute_path::test_support::test_path_buf;
+    use codex_utils_path_uri::EnvironmentPathUri;
+    use codex_utils_path_uri::PathUri;
     use crossterm::event::KeyModifiers;
     use insta::assert_snapshot;
     use pretty_assertions::assert_eq;
+    use std::collections::HashMap;
+    use std::path::PathBuf;
     use tokio::sync::mpsc::unbounded_channel;
 
     fn absolute_path(path: &str) -> AbsolutePathBuf {
         AbsolutePathBuf::from_absolute_path(path).expect("absolute path")
     }
 
-    fn render_overlay_lines(view: &ApprovalOverlay, width: u16) -> String {
+    fn render_overlay_lines(view: &dyn Renderable, width: u16) -> String {
         let height = view.desired_height(width);
         let mut buf = Buffer::empty(Rect::new(0, 0, width, height));
         view.render(Rect::new(0, 0, width, height), &mut buf);
@@ -1213,8 +1246,8 @@ mod tests {
             request,
             app_event_tx,
             features,
-            keymap.approval,
-            keymap.list,
+            keymap.approval.clone(),
+            keymap.list.clone(),
         )
     }
 
@@ -1256,7 +1289,7 @@ mod tests {
         ApprovalRequest::Permissions(PermissionsApprovalRequest {
             thread_id: ThreadId::new(),
             thread_label: None,
-            call_id: "test".to_string(),
+            request_id: RequestId::String("test".to_string()),
             environment_id: None,
             reason: Some("need workspace access".to_string()),
             permissions: RequestPermissionProfile {
@@ -1273,6 +1306,8 @@ mod tests {
 
     fn make_elicitation_request() -> ApprovalRequest {
         ApprovalRequest::McpElicitation(McpElicitationApprovalRequest {
+            has_required_fields: false,
+            environment_id: None,
             thread_id: ThreadId::new(),
             thread_label: None,
             server_name: "test-server".to_string(),
@@ -1348,7 +1383,7 @@ mod tests {
     fn configured_list_cancel_aborts_exec_approval() {
         let (tx_raw, mut rx) = unbounded_channel::<AppEvent>();
         let tx = AppEventSender::new(tx_raw);
-        let mut keymap = crate::keymap::RuntimeKeymap::defaults();
+        let mut keymap = (*crate::keymap::RuntimeKeymap::defaults()).clone();
         keymap.list.cancel = vec![key_hint::plain(KeyCode::Char('q'))];
         let mut view = make_overlay_with_keymap(
             make_exec_request(),
@@ -1379,7 +1414,7 @@ mod tests {
     fn configured_list_cancel_cancels_mcp_elicitation() {
         let (tx_raw, mut rx) = unbounded_channel::<AppEvent>();
         let tx = AppEventSender::new(tx_raw);
-        let mut keymap = crate::keymap::RuntimeKeymap::defaults();
+        let mut keymap = (*crate::keymap::RuntimeKeymap::defaults()).clone();
         keymap.list.cancel = vec![key_hint::plain(KeyCode::Char('q'))];
         let mut view = make_overlay_with_keymap(
             make_elicitation_request(),
@@ -1389,6 +1424,10 @@ mod tests {
             keymap.list,
         );
 
+        assert_snapshot!(
+            "unsupported_optional_form",
+            render_overlay_lines(&view, /*width*/ 80)
+        );
         view.handle_key_event(KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE));
 
         assert!(view.is_complete());
@@ -1477,8 +1516,8 @@ mod tests {
                 thread_label: None,
                 id: "patch".into(),
                 reason: None,
-                cwd: absolute_path("/tmp"),
-                changes: HashMap::new(),
+                cwd: None,
+                changes: Vec::new(),
             }),
         ] {
             match &mut request {
@@ -1647,7 +1686,7 @@ mod tests {
         let (tx, mut rx) = unbounded_channel::<AppEvent>();
         let tx = AppEventSender::new(tx);
         let thread_id = ThreadId::new();
-        let mut keymap = crate::keymap::RuntimeKeymap::defaults();
+        let mut keymap = (*crate::keymap::RuntimeKeymap::defaults()).clone();
         keymap.approval.open_thread = vec![key_hint::plain(KeyCode::Char('x'))];
         let mut view = make_overlay_with_keymap(
             ApprovalRequest::Exec(ExecApprovalRequest {
@@ -2031,29 +2070,23 @@ mod tests {
 
         view.handle_key_event(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE));
 
-        let mut saw_op = false;
-        while let Ok(ev) = rx.try_recv() {
-            if let AppEvent::SubmitThreadOp {
-                op: Op::RequestPermissionsResponse { response, .. },
-                ..
-            } = ev
-            {
-                assert_eq!(response.scope, PermissionGrantScope::Session);
-                saw_op = true;
-                break;
-            }
-        }
-        assert!(
-            saw_op,
-            "expected permission approval decision to emit a session-scoped response"
-        );
+        let Ok(AppEvent::SubmitThreadOp {
+            op: Op::RequestPermissionsResponse { id, response },
+            ..
+        }) = rx.try_recv()
+        else {
+            panic!("expected a permission response");
+        };
+        assert_eq!(id, RequestId::String("test".into()));
+        assert_eq!(response.scope, PermissionGrantScope::Session);
+        assert!(rx.try_recv().is_err(), "history waits for a live reply");
     }
 
     #[test]
     fn permissions_deny_shortcut_uses_deny_keymap() {
         let (tx, mut rx) = unbounded_channel::<AppEvent>();
         let tx = AppEventSender::new(tx);
-        let mut keymap = crate::keymap::RuntimeKeymap::defaults();
+        let mut keymap = (*crate::keymap::RuntimeKeymap::defaults()).clone();
         keymap.approval.deny = vec![key_hint::plain(KeyCode::Char('x'))];
         keymap.approval.decline = Vec::new();
         let mut view = make_overlay_with_keymap(
@@ -2249,12 +2282,66 @@ mod tests {
                 move_path: Some(PathBuf::from(foreign_move_path)),
             },
         );
+        // A remote rename can have exactly the same native names as the local edit.
+        let remote = codex_app_server_protocol::FileUpdateChange {
+            path: "old.txt".into(),
+            path_uri: Some("env://build/work/old.txt".to_owned().try_into().unwrap()),
+            kind: codex_app_server_protocol::PatchChangeKind::Update {
+                move_path: Some("new.txt".into()),
+                move_path_uri: Some("env://build/work/new.txt".to_owned().try_into().unwrap()),
+            },
+            diff: String::new(),
+        };
+        let mut changes = codex_app_server_protocol::convert_patch_changes(
+            &changes, /*environment_cwd*/ None,
+        );
+        changes.push(codex_app_server_protocol::FileUpdateChange {
+            kind: codex_app_server_protocol::PatchChangeKind::Update {
+                move_path: Some("/C:/a.md".into()),
+                move_path_uri: None,
+            },
+            ..remote.clone()
+        });
+        changes.push(codex_app_server_protocol::FileUpdateChange {
+            path_uri: Some(
+                "env://local/%5Cserver/share/a.md"
+                    .to_owned()
+                    .try_into()
+                    .unwrap(),
+            ),
+            path: r"/\server/share/a.md".into(),
+            kind: codex_app_server_protocol::PatchChangeKind::Add,
+            diff: String::new(),
+        });
+        changes.push(remote);
+        let local = changes
+            .iter_mut()
+            .find(|change| change.path == "bug1.txt")
+            .unwrap();
+        let file = test_path_buf("/tmp/bug1.txt").abs();
+        local.path_uri =
+            Some(EnvironmentPathUri::new("local".into(), PathUri::from_abs_path(&file)).unwrap());
+        let cwd = test_path_buf("/tmp").abs();
+        let transcript = crate::diff_render::create_diff_summary(
+            &changes,
+            cwd.as_path(),
+            /*wrap_cols*/ 120,
+        );
+        assert!(transcript.iter().any(|line| {
+            line.to_string()
+                .contains("env://build/work/old.txt → [build] /C:/a.md")
+        }));
+        let pager: Box<dyn Renderable> =
+            DiffSummary::new(changes.clone(), Some(cwd.to_path_buf())).into();
+        let labels = render_overlay_lines(pager.as_ref(), /*width*/ 120);
+        assert!(labels.lines().any(|line| line.starts_with("bug1.txt ")));
+        assert!(labels.contains("env://build/work/old.txt → env://build/work/new.txt"));
         let request = ApprovalRequest::ApplyPatch(ApplyPatchApprovalRequest {
             thread_id: ThreadId::new(),
             thread_label: Some("Banach [worker]".to_string()),
             id: "test".to_string(),
             reason: None,
-            cwd: test_path_buf("/tmp").abs(),
+            cwd: Some(cwd.to_path_buf()),
             changes,
         });
         let keymap = crate::keymap::RuntimeKeymap::defaults();
@@ -2262,17 +2349,24 @@ mod tests {
             request,
             tx,
             Features::with_defaults(),
-            keymap.approval,
-            keymap.list,
+            keymap.approval.clone(),
+            keymap.list.clone(),
         );
         let rendered = render_overlay_lines(&view, /*width*/ 120);
         assert!(rendered.contains("Thread: Banach [worker]"));
         assert!(rendered.contains("Description: Apply proposed file edits"));
-        for path in ["/tmp/bug1.txt", "/tmp/new.txt", "/tmp/old.txt"] {
-            assert!(rendered.contains(&format!("Destination: {}", test_path_buf(path).display())));
-        }
-        for path in [foreign_path, foreign_move_path] {
-            assert!(rendered.contains(&format!("Destination: {path}")));
+        for destination in [
+            test_path_buf("/tmp/bug1.txt").display().to_string(),
+            "old.txt → new.txt".to_string(),
+            format!("{foreign_path} → {foreign_move_path}"),
+            "env://build/work/old.txt → env://build/work/new.txt".to_string(),
+            "env://build/work/old.txt → [build] /C:/a.md".to_string(),
+            r"/\server/share/a.md".to_string(),
+        ] {
+            assert!(
+                rendered.contains(&format!("Destination: {destination}")),
+                "{rendered}"
+            );
         }
         assert!(rendered.contains("o to open thread"));
         assert!(!rendered.contains("$ apply_patch"));
@@ -2287,8 +2381,8 @@ mod tests {
             thread_label: None,
             id: "test".to_string(),
             reason: None,
-            cwd: absolute_path("/tmp"),
-            changes: HashMap::new(),
+            cwd: None,
+            changes: Vec::new(),
         });
         let view = make_overlay(request, tx, Features::with_defaults());
         assert_snapshot!(
@@ -2484,8 +2578,17 @@ mod tests {
     fn esc_cancels_mcp_elicitation() {
         let (tx_raw, mut rx) = unbounded_channel::<AppEvent>();
         let tx = AppEventSender::new(tx_raw);
-        let mut view = make_overlay(make_elicitation_request(), tx, Features::with_defaults());
+        let mut request = make_elicitation_request();
+        if let ApprovalRequest::McpElicitation(form) = &mut request {
+            form.has_required_fields = true;
+        }
+        let mut view = make_overlay(request, tx, Features::with_defaults());
 
+        assert_snapshot!(
+            "unsupported_required_form",
+            render_overlay_lines(&view, /*width*/ 80)
+        );
+        view.handle_key_event(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE));
         view.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
 
         let mut decision = None;
@@ -2506,7 +2609,7 @@ mod tests {
     fn esc_still_cancels_elicitation_with_custom_overlap() {
         let (tx_raw, mut rx) = unbounded_channel::<AppEvent>();
         let tx = AppEventSender::new(tx_raw);
-        let mut keymap = crate::keymap::RuntimeKeymap::defaults();
+        let mut keymap = (*crate::keymap::RuntimeKeymap::defaults()).clone();
         keymap.approval.decline = vec![
             key_hint::plain(KeyCode::Esc),
             key_hint::plain(KeyCode::Char('n')),
@@ -2537,7 +2640,7 @@ mod tests {
 
         let (tx_raw, mut rx) = unbounded_channel::<AppEvent>();
         let tx = AppEventSender::new(tx_raw);
-        let mut keymap = crate::keymap::RuntimeKeymap::defaults();
+        let mut keymap = (*crate::keymap::RuntimeKeymap::defaults()).clone();
         keymap.approval.decline = vec![
             key_hint::plain(KeyCode::Esc),
             key_hint::plain(KeyCode::Char('n')),
@@ -2550,6 +2653,21 @@ mod tests {
             Features::with_defaults(),
             keymap.approval,
             keymap.list,
+        );
+        let ambiguous = toml::from_str("[approval]\napprove = 'т'").unwrap();
+        assert!(crate::keymap::RuntimeKeymap::from_config(&ambiguous).is_err());
+        assert!(render_overlay_lines(&view, /*width*/ 80).contains("Decline and continue (n)"));
+        // Plain UTF-8 has no physical-key metadata: Russian N must not approve.
+        view.handle_key_event(KeyEvent::new(KeyCode::Char('т'), KeyModifiers::NONE));
+        assert!(!view.is_complete());
+        assert!(
+            !std::iter::from_fn(|| rx.try_recv().ok()).any(|event| matches!(
+                event,
+                AppEvent::SubmitThreadOp {
+                    op: Op::ResolveElicitation { .. },
+                    ..
+                }
+            ))
         );
         view.handle_key_event(KeyEvent::new(KeyCode::Char('n'), KeyModifiers::NONE));
         let mut n_decision = None;

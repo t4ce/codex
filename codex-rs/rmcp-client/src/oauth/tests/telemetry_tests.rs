@@ -142,7 +142,9 @@ fn operation_metrics(metrics: &codex_otel::MetricsClient) -> Result<Vec<MetricRe
     {
         if matches!(
             metric.name(),
-            "codex.auth_storage.operation" | "codex.auth_storage.refresh_persist"
+            "codex.auth_storage.operation"
+                | "codex.auth_storage.refresh_persist"
+                | "codex.mcp.oauth.refresh_request"
         ) && let AggregatedMetrics::U64(MetricData::Sum(sum)) = metric.data()
         {
             for point in sum.data_points() {
@@ -213,8 +215,8 @@ fn cleanup_failure_retains_policy_and_remains_best_effort() -> Result<()> {
     let mut expected = Vec::new();
     AuthStorageOriginator::from_client_name("codex_vscode").sync_scope(|| -> Result<()> {
         for (mode, mode_tag) in [
-            (OAuthCredentialsStoreMode::Auto, "auto"),
-            (OAuthCredentialsStoreMode::Keyring, "keyring"),
+            (EnabledStoreMode::Auto, "auto"),
+            (EnabledStoreMode::Keyring, "keyring"),
         ] {
             let store = MockKeyringStore::default();
             save_oauth_tokens_with_keyring_and_cleanup_file(
@@ -272,7 +274,7 @@ fn lock_errors_retain_typed_categories_through_wrappers() -> Result<()> {
                 };
                 let result: Result<Option<()>> = Err(error);
                 let mut observation = telemetry::policy(
-                    OAuthCredentialsStoreMode::Auto,
+                    EnabledStoreMode::Auto,
                     AuthKeyringBackendKind::Secrets,
                     Operation::Load,
                 );
@@ -419,7 +421,11 @@ async fn legacy_refresh_persistence_records_each_write_once() -> Result<()> {
                 persistor.persist_if_needed().await
             };
             assert_eq!(result.is_err(), fail_save);
-            let mut expected = Vec::new();
+            let mut expected = vec![(
+                "codex.mcp.oauth.refresh_request".into(),
+                1,
+                BTreeMap::from([("outcome".into(), "response_ok".into())]),
+            )];
             for operation in if !proactive && fail_save {
                 vec!["load"]
             } else {

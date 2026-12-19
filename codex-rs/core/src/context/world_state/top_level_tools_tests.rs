@@ -5,6 +5,7 @@ use crate::context::world_state::test_support::render_section_cases;
 use crate::context_manager::updates::merge_world_state_updates;
 use crate::session::extension_metrics::from_session_telemetry;
 use codex_code_mode::ExecDefinition;
+use codex_code_mode::ToolCatalogFormat;
 use codex_models_manager::model_info::model_info_from_slug;
 use codex_otel::MetricsClient;
 use codex_otel::MetricsConfig;
@@ -18,6 +19,74 @@ use opentelemetry_sdk::metrics::data::MetricData;
 use opentelemetry_sdk::metrics::data::ScopeMetrics;
 use pretty_assertions::assert_eq;
 use serde_json::json;
+
+impl TopLevelToolsState {
+    fn new(
+        messages: ResolvedIncrementalToolMessages,
+        definitions: Vec<Value>,
+        metrics: Option<Arc<dyn ExtensionMetrics>>,
+    ) -> Result<Self> {
+        let declarations = ToolDeclarations::new(Arc::from([]), definitions)?;
+        Ok(Self {
+            messages,
+            declarations: Arc::new(declarations),
+            tool_router: None,
+            code_mode_available: false,
+            metrics,
+            direct_tool_namespace_updates: false,
+            retained_declarations: Vec::new(),
+            incremental_exec_tools: false,
+            exec_definitions: None,
+        })
+    }
+
+    fn with_incremental_exec_tools(
+        mut self,
+        exec_definitions: Option<Arc<ExecDefinitions>>,
+    ) -> Self {
+        self.incremental_exec_tools = true;
+        self.exec_definitions = exec_definitions;
+        self
+    }
+}
+
+#[test]
+fn reuse_requires_the_same_ordered_tool_specs_within_a_turn() {
+    let turn = ExtensionData::new("turn");
+    let search = |parameters| ToolSpec::ToolSearch {
+        execution: "client".into(),
+        description: "Search tools.".into(),
+        parameters,
+    };
+    let namespace = ToolSpec::Namespace(codex_tools::ResponsesApiNamespace {
+        name: "files".into(),
+        description: "File tools.".into(),
+        tools: vec![],
+    });
+    let original = search(codex_tools::JsonSchema::default());
+    let specs = [original.clone(), namespace.clone()];
+    let first = ToolDeclarations::for_specs(Arc::from(specs.clone()), &turn).unwrap();
+    let same = ToolDeclarations::for_specs(Arc::from(specs.clone()), &turn).unwrap();
+    assert!(Arc::ptr_eq(&first, &same));
+    let other =
+        ToolDeclarations::for_specs(Arc::from(specs), &ExtensionData::new("other")).unwrap();
+    assert!(!Arc::ptr_eq(&first, &other));
+
+    let reversed =
+        ToolDeclarations::for_specs(Arc::from([namespace.clone(), original]), &turn).unwrap();
+    assert_eq!(
+        reversed.definitions,
+        first.definitions.iter().rev().cloned().collect::<Vec<_>>()
+    );
+
+    let changed = search(codex_tools::JsonSchema::string(/*description*/ None));
+    let updated =
+        ToolDeclarations::for_specs(Arc::from([namespace.clone(), changed]), &turn).unwrap();
+    assert_ne!(updated.hashes, reversed.hashes);
+    assert!(ToolDeclarations::for_specs(Arc::from([namespace.clone(), namespace]), &turn).is_err());
+    let restored = ToolDeclarations::for_specs(Arc::clone(&updated.specs), &turn).unwrap();
+    assert!(Arc::ptr_eq(&updated, &restored));
+}
 
 fn declaration(name: &str) -> Value {
     json!({"type": "function", "name": name, "description": "Look up a value.",
@@ -34,6 +103,22 @@ fn item(tools: Vec<Value>) -> ResponseItem {
 
 fn namespace(name: &str, tools: Vec<Value>) -> Value {
     json!({"type": "namespace", "name": name, "description": "Tools.", "tools": tools})
+}
+
+fn restored_notice(text: &str) -> ResponseItem {
+    let content = AnnotatedContent::text(
+        text,
+        ContentItemKind(IncrementalToolsUpdate::DIRECT_NAMESPACES_RESTORED.to_string()),
+        ContentItemMetadata::harness(),
+    );
+    RenderedFragment::new("developer", content).into()
+}
+
+fn make_exec_definitions(entries: Vec<ExecDefinition>) -> Arc<ExecDefinitions> {
+    Arc::new(ExecDefinitions {
+        entries,
+        ..Default::default()
+    })
 }
 
 fn exec_declaration(description: &str, grammar: &str) -> Value {
@@ -148,7 +233,7 @@ async fn snapshots_namespace_transitions() {
         Some(Arc::clone(&telemetry)),
     )
     .unwrap();
-    let only_other = TopLevelToolsState::new(
+    let mut only_other = TopLevelToolsState::new(
         /*messages*/ Default::default(),
         vec![namespace("other", vec![declaration("lookup")])],
         Some(Arc::clone(&telemetry)),
@@ -160,7 +245,7 @@ async fn snapshots_namespace_transitions() {
         Some(Arc::clone(&telemetry)),
     )
     .unwrap();
-    let empty = TopLevelToolsState::new(
+    let mut empty = TopLevelToolsState::new(
         /*messages*/ Default::default(),
         Vec::new(),
         Some(Arc::clone(&telemetry)),
@@ -190,6 +275,83 @@ async fn snapshots_namespace_transitions() {
         // Restoration declares both an old member and one that has never been available.
         (Known(&empty), Known(&restored)),
     ]));
+
+    // A name-only round trip counts the same additions and removals as full declarations.
+    let (before, initial) = only_other.render_diff(Absent);
+    let history = merge_world_state_updates(initial);
+    empty.prepare_direct_tool_namespace_updates(/*previous*/ None, std::iter::empty());
+    let withdrawn = empty.render_diff(Known(&before.unwrap())).0.unwrap();
+    let mut baseline = WorldStateSnapshot::default();
+    baseline.insert_section(TopLevelToolsState::ID, json!(withdrawn));
+    only_other.prepare_direct_tool_namespace_updates(Some(&baseline), history.iter());
+    let (_, updates) = only_other.render_diff(Known(&withdrawn));
+    assert_eq!(
+        merge_world_state_updates(updates),
+        vec![restored_notice(
+            "<tools>\nRestored direct tool namespaces (call directly again):\n- other\n</tools>",
+        )]
+    );
+
+    // Host policy can allow wait before it allows exec. The empty exec catalog
+    // remains a known baseline even if a direct namespace was withdrawn.
+    let exec_state = |definitions| {
+        TopLevelToolsState::new(
+            /*messages*/ Default::default(),
+            definitions,
+            Some(Arc::clone(&telemetry)),
+        )
+        .unwrap()
+        .with_incremental_exec_tools(Some(make_exec_definitions(Vec::new())))
+    };
+    let exec = exec_declaration("Execute tools.", "grammar");
+    let mut visible = exec.clone();
+    visible["tools"]
+        .as_array_mut()
+        .unwrap()
+        .push(declaration("wait"));
+    let mut hidden = visible.clone();
+    hidden["tools"].as_array_mut().unwrap().remove(0);
+    let mut waiting = exec_state(vec![hidden.clone()]);
+    let mut ready = exec_state(vec![visible.clone()]);
+    let baseline = waiting.render_diff(Absent).0.unwrap();
+    let expected = vec![
+        ContextualUserFragment::into(IncrementalToolsUpdate(
+            ready.messages.tool_update_hint.as_cow(),
+        )),
+        item(vec![exec]),
+    ];
+    assert_eq!(
+        merge_world_state_updates(ready.render_diff(Known(&baseline)).1),
+        expected
+    );
+
+    let before = exec_state(vec![
+        hidden,
+        namespace("other", vec![declaration("lookup")]),
+    ])
+    .render_diff(Absent)
+    .0
+    .unwrap();
+    waiting.prepare_direct_tool_namespace_updates(/*previous*/ None, std::iter::empty());
+    let checkpoint = json!(waiting.render_diff(Known(&before)).0.unwrap());
+    assert!(checkpoint[WITHDRAWN_NAMESPACES_KEY]["other"].is_string());
+    let restored = serde_json::from_value(checkpoint).unwrap();
+    ready.prepare_direct_tool_namespace_updates(/*previous*/ None, std::iter::empty());
+    let (current, updates) = ready.render_diff(Known(&restored));
+    assert_eq!(merge_world_state_updates(updates), expected);
+    assert!(ready.render_diff(Known(&current.unwrap())).1.is_empty());
+
+    // A withdrawal without a granular baseline must not force a second full declaration.
+    let mut whole = TopLevelToolsState::new(
+        /*messages*/ Default::default(),
+        vec![visible],
+        /*metrics*/ None,
+    )
+    .unwrap();
+    whole.prepare_direct_tool_namespace_updates(/*previous*/ None, std::iter::empty());
+    let checkpoint = json!(whole.render_diff(Known(&before)).0.unwrap());
+    let restored = serde_json::from_value(checkpoint).unwrap();
+    assert!(ready.render_diff(Known(&restored)).1.is_empty());
 
     let snapshot = metrics.snapshot().unwrap();
     let counter = snapshot
@@ -221,14 +383,16 @@ async fn snapshots_namespace_transitions() {
         [
             ("added", "functions.added", 1),
             ("added", "functions.changed", 1),
+            ("added", "functions.exec", 2),
             ("added", "functions.removed", 1),
             ("added", "functions.restored", 1),
             ("added", "functions.unchanged", 2),
+            ("added", "other.lookup", 1),
             ("removed", "functions.added", 3),
             ("removed", "functions.changed", 3),
             ("removed", "functions.removed", 1),
             ("removed", "functions.unchanged", 2),
-            ("removed", "other.lookup", 2),
+            ("removed", "other.lookup", 4),
             ("schema_changed", "functions.changed", 1),
         ]
         .into_iter()
@@ -281,7 +445,7 @@ async fn snapshots_namespace_transitions() {
             Some(Arc::clone(&telemetry)),
         )
         .unwrap()
-        .with_incremental_exec_tools(Some(Arc::new(
+        .with_incremental_exec_tools(Some(make_exec_definitions(
             entries
                 .into_iter()
                 .map(|(key, description)| ExecDefinition {
@@ -407,8 +571,8 @@ fn initial_catalog_preserves_order_and_unchanged_catalog_emits_nothing() {
 
     let reworded = TopLevelToolsState::new(
         ResolvedIncrementalToolMessages {
-            tool_update_hint: "New wording".to_string(),
-            removed_tools_header: "Removed".to_string(),
+            tool_update_hint: "New wording".into(),
+            removed_tools_header: "Removed".into(),
             ..Default::default()
         },
         definitions,
@@ -457,7 +621,9 @@ fn empty_catalog_is_persisted_and_can_add_tools_again() {
         merge_world_state_updates(updates),
         vec![
             ContextualUserFragment::into(IncrementalToolsUpdate(
-                ResolvedIncrementalToolMessages::default().tool_update_hint
+                ResolvedIncrementalToolMessages::default()
+                    .tool_update_hint
+                    .as_cow()
             )),
             item(definitions),
         ]
@@ -507,7 +673,9 @@ fn namespace_diff_contains_only_changed_and_added_tools() {
         merge_world_state_updates(updates),
         vec![
             ContextualUserFragment::into(IncrementalToolsUpdate(
-                ResolvedIncrementalToolMessages::default().tool_update_hint
+                ResolvedIncrementalToolMessages::default()
+                    .tool_update_hint
+                    .as_cow()
             )),
             item(vec![expected]),
             ContextualUserFragment::into(RemovedTools {
@@ -523,6 +691,69 @@ fn namespace_diff_contains_only_changed_and_added_tools() {
             .1
             .is_empty()
     );
+}
+
+#[test]
+fn name_only_return_requires_the_latest_retained_declaration_for_each_namespace() {
+    let books = namespace("books", vec![declaration("read")]);
+    let maps = namespace("maps", vec![declaration("locate")]);
+    let mut title = declaration("title");
+    title["description"] = json!("Show the revised title.");
+    let revised = namespace("library", vec![title.clone(), declaration("notes")]);
+    let partial = namespace("library", vec![title]);
+    let initial_library = namespace("library", vec![declaration("title"), declaration("notes")]);
+    let state = |definitions| {
+        TopLevelToolsState::new(
+            /*messages*/ Default::default(),
+            definitions,
+            /*metrics*/ None,
+        )
+        .unwrap()
+    };
+    let mut returning = state(vec![books.clone(), maps.clone(), partial.clone()]);
+    let before = state(vec![books.clone(), maps.clone(), revised])
+        .render_diff(PreviousSectionState::Absent)
+        .0
+        .unwrap();
+    let mut empty = state(Vec::new());
+    empty.prepare_direct_tool_namespace_updates(/*previous*/ None, std::iter::empty());
+    let withdrawn = empty
+        .render_diff(PreviousSectionState::Known(&before))
+        .0
+        .unwrap();
+    let mut baseline = WorldStateSnapshot::default();
+    baseline.insert_section(TopLevelToolsState::ID, json!(withdrawn));
+
+    // The latest library delta exactly matches the returning subset, but notes was
+    // also active at withdrawal. A search supersedes books. Only maps can return by name.
+    let history = [
+        item(vec![books.clone(), maps, initial_library]),
+        item(vec![partial.clone()]),
+        ResponseItem::ToolSearchOutput {
+            id: None,
+            call_id: Some("find-books".into()),
+            status: "completed".into(),
+            execution: "client".into(),
+            tools: vec![namespace("books", vec![declaration("borrow")])],
+            internal_chat_message_metadata_passthrough: None,
+        },
+    ];
+    returning.prepare_direct_tool_namespace_updates(Some(&baseline), history.iter());
+    let (_, updates) = returning.render_diff(PreviousSectionState::Known(&withdrawn));
+    let (prefix, remaining) = super::super::split_prefix_updates(updates);
+    assert_eq!(
+        prefix,
+        vec![
+            ContextualUserFragment::into(IncrementalToolsUpdate(
+                returning.messages.tool_update_hint.as_cow()
+            )),
+            item(vec![books, partial]),
+            restored_notice(
+                "<tools>\nRestored direct tool namespaces (call directly again):\n- maps\n</tools>",
+            ),
+        ]
+    );
+    assert!(remaining.is_empty());
 }
 
 #[test]
@@ -551,13 +782,15 @@ fn new_namespaces_share_one_notice_before_their_declarations() {
         prefix,
         vec![
             ContextualUserFragment::into(IncrementalToolsUpdate(
-                ResolvedIncrementalToolMessages::default().tool_update_hint
+                ResolvedIncrementalToolMessages::default()
+                    .tool_update_hint
+                    .as_cow()
             )),
             item(additions.clone()),
         ]
     );
     assert!(remaining.is_empty());
-    state.messages.tool_update_hint.clear();
+    state.messages.tool_update_hint = "".into();
     let (_, updates) = state.render_diff(PreviousSectionState::Known(&previous));
     let (prefix, remaining) = super::super::split_prefix_updates(updates);
     assert_eq!(prefix, vec![item(additions)]);
@@ -610,8 +843,8 @@ fn namespace_description_change_does_not_repeat_unchanged_tools(
     updated["description"] = json!(instructions);
     let mut messages = ResolvedIncrementalToolMessages::default();
     if let Some((prefix, cleared_template)) = wording {
-        messages.namespace_instructions_prefix = prefix.to_string();
-        messages.namespace_instructions_cleared = cleared_template.to_string();
+        messages.namespace_instructions_prefix = prefix.into();
+        messages.namespace_instructions_cleared = cleared_template.into();
     }
     let current = TopLevelToolsState::new(messages, vec![updated], /*metrics*/ None).unwrap();
     let (snapshot, updates) = current.render_diff(PreviousSectionState::Known(&snapshot));
@@ -666,7 +899,9 @@ fn tool_type_change_keeps_the_callable_name_available() {
         merge_world_state_updates(updates),
         vec![
             ContextualUserFragment::into(IncrementalToolsUpdate(
-                ResolvedIncrementalToolMessages::default().tool_update_hint
+                ResolvedIncrementalToolMessages::default()
+                    .tool_update_hint
+                    .as_cow()
             )),
             item(vec![updated]),
             ContextualUserFragment::into(RemovedTools {
@@ -719,6 +954,7 @@ fn namespace_removals_emit_one_notice() {
                 "functions.removed".to_string(),
                 "web_search".to_string(),
             ],
+            ..Default::default()
         })]
     );
 }
@@ -757,9 +993,76 @@ fn namespace_replaced_by_builtin_keeps_the_replacement_available() {
 }
 
 #[test]
+fn resumed_exec_refreshes_only_when_the_catalog_format_changes() {
+    let build = |format| {
+        let (description, definitions) =
+            codex_code_mode::build_exec_tool_description_and_definitions(
+                &[],
+                &[],
+                &BTreeMap::new(),
+                codex_code_mode::DEFAULT_EXEC_YIELD_TIME_MS,
+                /*code_mode_only*/ true,
+                codex_code_mode::ImageDetailVisibility::Visible,
+                codex_code_mode::DeferredToolDiscovery::Catalog,
+                /*incremental_exec_enabled*/ true,
+                format,
+                codex_code_mode::SchemaComposition::Legacy,
+                /*messages*/ None,
+            );
+        let declaration = exec_declaration(&description, "grammar");
+        let state = TopLevelToolsState::new(
+            /*messages*/ Default::default(),
+            vec![declaration.clone()],
+            /*metrics*/ None,
+        )
+        .unwrap()
+        .with_incremental_exec_tools(Some(Arc::new(definitions)));
+        (state, declaration)
+    };
+
+    let formats = [ToolCatalogFormat::Legacy, ToolCatalogFormat::Structured];
+    for before in formats {
+        let (original, _) = build(before);
+        let snapshot = original
+            .render_diff(PreviousSectionState::Absent)
+            .0
+            .unwrap();
+        let restored: TopLevelToolsSnapshot =
+            serde_json::from_value(serde_json::to_value(snapshot).unwrap()).unwrap();
+        for after in formats {
+            let (resumed, declaration) = build(after);
+            let (next, updates) = resumed.render_diff(PreviousSectionState::Known(&restored));
+            let expected = if before == after {
+                Vec::new()
+            } else {
+                vec![
+                    ContextualUserFragment::into(IncrementalToolsUpdate(
+                        ResolvedIncrementalToolMessages::default()
+                            .tool_update_hint
+                            .as_cow(),
+                    )),
+                    item(vec![declaration]),
+                ]
+            };
+            assert_eq!(
+                merge_world_state_updates(updates),
+                expected,
+                "{before:?} -> {after:?}"
+            );
+            assert!(
+                resumed
+                    .render_diff(PreviousSectionState::Known(&next.unwrap()))
+                    .1
+                    .is_empty()
+            );
+        }
+    }
+}
+
+#[test]
 fn hidden_exec_is_not_reintroduced_and_returning_exec_restores_full_catalog() {
     let original = exec_declaration("Shared MCP Types:", "grammar");
-    let exec_definitions = Arc::new(vec![ExecDefinition {
+    let exec_definitions = make_exec_definitions(vec![ExecDefinition {
         key: "Tool: tools.a".to_string(),
         description: "### a\ndeclare const tools: { a(): Promise<string> };".to_string(),
     }]);
@@ -797,6 +1100,11 @@ fn hidden_exec_is_not_reintroduced_and_returning_exec_restores_full_catalog() {
     // Retain identities for removals on return, but require a fresh exec declaration.
     let restored: TopLevelToolsSnapshot =
         serde_json::from_value(serde_json::to_value(empty.unwrap()).unwrap()).unwrap();
+    let hint = ContextualUserFragment::into(IncrementalToolsUpdate(
+        ResolvedIncrementalToolMessages::default()
+            .tool_update_hint
+            .as_cow(),
+    ));
     let namespace_instructions = ContextualUserFragment::into(
         DeveloperInstructions::new(
             "The functions namespace no longer has additional instructions.".to_string(),
@@ -812,7 +1120,8 @@ fn hidden_exec_is_not_reintroduced_and_returning_exec_restores_full_catalog() {
                 .1
         ),
         vec![
-            namespace_instructions.clone(),
+            namespace_instructions,
+            hint.clone(),
             ResponseItem::AdditionalTools {
                 id: None,
                 role: "developer".to_string(),
@@ -821,14 +1130,19 @@ fn hidden_exec_is_not_reintroduced_and_returning_exec_restores_full_catalog() {
         ],
     );
 
-    // A full restore also withdraws definitions removed while exec was hidden.
+    // Restoring exec alongside wait shares one hint and still withdraws removed entries.
+    let wait = declaration("wait");
+    let mut wait_only = original.clone();
+    wait_only["tools"] = json!([wait]);
+    let mut with_wait = original.clone();
+    with_wait["tools"].as_array_mut().unwrap().push(wait);
     let without_entries = TopLevelToolsState::new(
         /*messages*/ Default::default(),
-        vec![original.clone()],
+        vec![with_wait],
         /*metrics*/ None,
     )
     .unwrap()
-    .with_incremental_exec_tools(Some(Arc::new(Vec::new())));
+    .with_incremental_exec_tools(Some(make_exec_definitions(Vec::new())));
     assert_eq!(
         merge_world_state_updates(
             without_entries
@@ -836,12 +1150,9 @@ fn hidden_exec_is_not_reintroduced_and_returning_exec_restores_full_catalog() {
                 .1
         ),
         vec![
-            namespace_instructions,
-            ResponseItem::AdditionalTools {
-                id: None,
-                role: "developer".to_string(),
-                tools: Arc::from(vec![original]),
-            },
+            hint,
+            item(vec![wait_only]),
+            item(vec![original]),
             ContextualUserFragment::into(RemovedExecDefinitions {
                 header: ResolvedIncrementalToolMessages::default()
                     .exec_tools_removed_definitions_header,
@@ -868,7 +1179,7 @@ fn changed_and_added_entries_share_one_update_and_removed_entries_are_withdrawn(
         /*metrics*/ None,
     )
     .unwrap()
-    .with_incremental_exec_tools(Some(Arc::new(vec![
+    .with_incremental_exec_tools(Some(make_exec_definitions(vec![
         ExecDefinition {
             key: "Tool: tools.a".to_string(),
             description: "### a\ndeclare const tools: { a(): Promise<string> };".to_string(),
@@ -892,7 +1203,7 @@ fn changed_and_added_entries_share_one_update_and_removed_entries_are_withdrawn(
         /*metrics*/ None,
     )
     .unwrap()
-    .with_incremental_exec_tools(Some(Arc::new(vec![
+    .with_incremental_exec_tools(Some(make_exec_definitions(vec![
         ExecDefinition {
             key: "Tool: tools.a".to_string(),
             description:
@@ -906,15 +1217,18 @@ fn changed_and_added_entries_share_one_update_and_removed_entries_are_withdrawn(
     ])));
     let (snapshot, updates) = current.render_diff(PreviousSectionState::Known(&baseline));
     let defaults = ResolvedIncrementalToolMessages::default();
-    let expected_update_hint = expected_update_hint.unwrap_or(defaults.exec_tools_update_hint);
-    let expected_removal_header =
-        expected_removal_header.unwrap_or(defaults.exec_tools_removed_definitions_header);
+    let expected_update_hint = expected_update_hint
+        .as_deref()
+        .unwrap_or(&defaults.exec_tools_update_hint);
+    let expected_removal_header = expected_removal_header
+        .map(Into::into)
+        .unwrap_or(defaults.exec_tools_removed_definitions_header);
     assert_eq!(
         merge_world_state_updates(updates),
         vec![
-            ContextualUserFragment::into(IncrementalToolsUpdate(format!(
+            ContextualUserFragment::into(IncrementalToolsUpdate(Cow::Owned(format!(
                 "{expected_update_hint}\n\n## Namespace: functions\n### a\nChanged a.\ndeclare const tools: {{ a(value: number): Promise<number> }};\n\n### c\ndeclare const tools: {{ c(): Promise<boolean> }};",
-            ))),
+            )))),
             ContextualUserFragment::into(RemovedExecDefinitions {
                 header: expected_removal_header,
                 names: vec!["Tool: tools.b".to_string()],

@@ -4,6 +4,7 @@ use std::sync::Arc;
 use chrono::DateTime;
 use chrono::Utc;
 use codex_app_server_protocol::CodexErrorInfo;
+use codex_app_server_protocol::ThreadItemPayload;
 use codex_app_server_protocol::ThreadTimelineEntry;
 use codex_protocol::SanitizedGitUrl;
 use codex_protocol::SessionId;
@@ -18,10 +19,12 @@ use codex_protocol::protocol::GitInfo;
 use codex_protocol::protocol::HistoryPosition;
 use codex_protocol::protocol::MultiAgentVersion;
 use codex_protocol::protocol::SessionSource;
+use codex_protocol::protocol::SubAgentSource;
 use codex_protocol::protocol::ThreadHistoryMode;
 use codex_protocol::protocol::ThreadMemoryMode as MemoryMode;
 use codex_protocol::protocol::ThreadSource;
 use codex_protocol::protocol::TokenUsage;
+use codex_rollout::RolloutImageMode;
 use codex_rollout::RolloutItem;
 use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use serde::Deserialize;
@@ -63,11 +66,25 @@ pub struct ThreadPersistenceMetadata {
     pub model_provider: String,
     /// Memory mode associated with the live thread.
     pub memory_mode: MemoryMode,
+    /// How the writer stores images in a paginated rollout.
+    #[serde(default, skip_serializing_if = "RolloutImageMode::is_inline")]
+    pub rollout_image_mode: RolloutImageMode,
 }
 
 /// Extra configuration fields for a thread.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExtraConfig {}
+
+/// Controls whether history inherited from a fork's source thread is returned by `list_turns`
+/// and `list_items`.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+pub enum InheritedHistoryVisibility {
+    /// Include inherited history in `list_turns` and `list_items`.
+    #[default]
+    Full,
+    /// Omit inherited history from `list_turns` and `list_items`.
+    ModelContextOnly,
+}
 
 /// Parameters required to create a persisted thread.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -110,6 +127,12 @@ pub struct CreateThreadParams {
     pub history_mode: ThreadHistoryMode,
     /// Exclusive prefix of another paginated rollout inherited by this thread.
     pub history_base: Option<HistoryPosition>,
+    /// Last turn included in `history_base`, when the backend resolved a turn boundary.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_inherited_turn_id: Option<String>,
+    /// Visibility of the history inherited through `history_base`.
+    #[serde(default)]
+    pub inherited_history_visibility: InheritedHistoryVisibility,
     /// First rollout ordinal that belongs to this subagent's projected history.
     pub subagent_history_start_ordinal: Option<u64>,
     /// Initial context-window identity captured when the thread was created.
@@ -187,11 +210,10 @@ pub struct StoredThreadHistory {
     pub revision: Option<String>,
 }
 
-/// Persisted rollout items needed to reconstruct the latest model-visible context.
+/// Rollout items for reconstructing the latest model context, in replay order.
 ///
-/// Local stores may return only a resumable suffix while stores without targeted reads may return
-/// the full persisted history. In either case, `items` remain in replay order and are suitable for
-/// the existing rollout reconstruction path.
+/// Stores may omit earlier records and fields that reconstruction doesn't need.
+/// Read the original history when you need complete persisted records.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct StoredModelContext {
     /// Thread id represented by the model context.
@@ -242,6 +264,8 @@ pub struct PreparedFork {
     pub source_thread_id: ThreadId,
     /// Frozen physical rollout prefix inherited by the child.
     pub history_base: Option<HistoryPosition>,
+    /// Last turn included in `history_base`, when the backend resolved a turn boundary.
+    pub last_inherited_turn_id: Option<String>,
     /// Bounded model context selected by the requested fork boundary.
     pub model_context: Arc<Vec<RolloutItem>>,
     /// Opening preview from the frozen transcript when compaction omitted it from model context.
@@ -265,6 +289,7 @@ impl PreparedFork {
         Self {
             source_thread_id,
             history_base,
+            last_inherited_turn_id: None,
             model_context,
             preview_before_compaction: None,
             _source_reservation: Some(Box::new(source_reservation)),
@@ -281,6 +306,7 @@ impl PreparedFork {
         Self {
             source_thread_id,
             history_base,
+            last_inherited_turn_id: None,
             model_context,
             preview_before_compaction: None,
             _source_reservation: None,
@@ -360,6 +386,8 @@ impl ThreadRelationFilter {
 /// Parameters for listing threads.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ListThreadsParams {
+    /// Restrict the list to these IDs. An empty list matches nothing.
+    pub included_thread_ids: Option<Vec<ThreadId>>,
     /// Maximum number of threads to return.
     pub page_size: usize,
     /// Opaque cursor returned by a previous list call.
@@ -392,6 +420,49 @@ pub struct ListThreadsParams {
     pub use_state_db_only: bool,
 }
 
+/// Source categories accepted by thread content search.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ThreadSearchSourceKind {
+    Cli,
+    VsCode,
+    Exec,
+    AppServer,
+    SubAgent,
+    SubAgentReview,
+    SubAgentCompact,
+    SubAgentThreadSpawn,
+    SubAgentOther,
+    Unknown,
+}
+
+impl ThreadSearchSourceKind {
+    /// Determine whether a stored session source belongs to this category.
+    pub fn matches(self, source: &SessionSource) -> bool {
+        match self {
+            Self::Cli => matches!(source, SessionSource::Cli),
+            Self::VsCode => matches!(source, SessionSource::VSCode),
+            Self::Exec => matches!(source, SessionSource::Exec),
+            Self::AppServer => matches!(source, SessionSource::Mcp),
+            Self::SubAgent => matches!(source, SessionSource::SubAgent(_)),
+            Self::SubAgentReview => {
+                matches!(source, SessionSource::SubAgent(SubAgentSource::Review))
+            }
+            Self::SubAgentCompact => {
+                matches!(source, SessionSource::SubAgent(SubAgentSource::Compact))
+            }
+            Self::SubAgentThreadSpawn => matches!(
+                source,
+                SessionSource::SubAgent(SubAgentSource::ThreadSpawn { .. })
+            ),
+            Self::SubAgentOther => {
+                matches!(source, SessionSource::SubAgent(SubAgentSource::Other(_)))
+            }
+            Self::Unknown => matches!(source, SessionSource::Unknown),
+        }
+    }
+}
+
 /// Parameters for searching thread content.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SearchThreadsParams {
@@ -410,6 +481,9 @@ pub struct SearchThreadsParams {
     pub sort_direction: SortDirection,
     /// Allowed session sources. Empty means implementation default.
     pub allowed_sources: Vec<SessionSource>,
+    /// Exact source categories to apply before pagination. None accepts any allowed source.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_kinds: Option<Vec<ThreadSearchSourceKind>>,
     /// Whether archived threads should be searched instead of active threads.
     pub archived: bool,
     /// Visible thread content to search for.
@@ -495,8 +569,16 @@ pub struct ListTurnsParams {
 /// Store-owned turn representation used by turn pagination APIs.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct StoredTurn {
+    /// Verified projection position captured alongside the returned summary.
+    #[serde(skip)]
+    pub metadata_position: Option<i64>,
+    /// Inclusive turn cursor for listing metadata across turns.
+    #[serde(skip)]
+    pub cursor: Option<String>,
     /// Turn id.
     pub turn_id: String,
+    /// Opaque identifier supplied by the caller when starting this turn, if any.
+    pub client_turn_id: Option<String>,
     /// Causal root recorded for this turn. Older projected turns may not have one.
     pub root_turn_id: Option<String>,
     /// Projected app-server item snapshots associated with this turn, according to `items_view`.
@@ -515,11 +597,24 @@ pub struct StoredTurn {
     pub duration_ms: Option<i64>,
 }
 
+/// Inclusive cursors for paging backwards from the newest persisted turn and item.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ThreadHistoryHead {
+    /// Newest visible turn, if any.
+    pub turns_backwards_cursor: Option<String>,
+    /// Newest visible item in creation order, even if it belongs to an older turn.
+    pub items_backwards_cursor: Option<String>,
+    /// Opaque revision covering the persisted items, when known.
+    pub items_revision: Option<String>,
+}
+
 /// A page of stored turns.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct TurnPage {
     /// Turns returned for this page.
     pub turns: Vec<StoredTurn>,
+    /// Opaque revision of the persisted items across this thread, when known for this page.
+    pub items_revision: Option<String>,
     /// Opaque cursor to continue listing.
     pub next_cursor: Option<String>,
     /// Opaque cursor for fetching in the opposite direction.
@@ -571,7 +666,7 @@ pub enum ItemSortKey {
 }
 
 /// A projected app-server `ThreadItem` snapshot within a turn.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct StoredThreadItem {
     /// Turn containing this item.
     pub turn_id: String,
@@ -585,8 +680,29 @@ pub struct StoredThreadItem {
     pub started_at_ms: Option<i64>,
     /// Exact lifecycle completion time in Unix milliseconds, when recorded by the producer.
     pub completed_at_ms: Option<i64>,
-    /// Serialized app-server item payload. Its lifecycle times are stored in the columns above.
-    pub item_json: Vec<u8>,
+    /// Parsed once at the SQLite boundary so hydrated images stay shared until the API writes JSON.
+    #[serde(rename = "item_json", with = "item_payload_bytes")]
+    pub payload: ThreadItemPayload,
+}
+
+/// Preserves the serialized thread-store representation used by existing clients.
+mod item_payload_bytes {
+    use super::*;
+
+    pub(super) fn serialize<S: Serializer>(
+        value: &ThreadItemPayload,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        let bytes = serde_json::to_vec(value).map_err(serde::ser::Error::custom)?;
+        serializer.serialize_bytes(&bytes)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<ThreadItemPayload, D::Error> {
+        let bytes = Vec::<u8>::deserialize(deserializer)?;
+        serde_json::from_slice(&bytes).map_err(serde::de::Error::custom)
+    }
 }
 
 /// A page of persisted items within a thread, optionally filtered to a turn.

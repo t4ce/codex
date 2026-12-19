@@ -11,6 +11,20 @@ use serde::Deserializer;
 use serde::Serialize;
 use std::num::NonZeroUsize;
 
+pub(crate) struct Namespace {
+    pub(crate) name: &'static str,
+    pub(crate) description: &'static str,
+}
+
+pub(crate) const HISTORY: Namespace = Namespace {
+    name: "history",
+    description: "Recover prior conversation after a context-window reset by listing, reading, and searching normalized history using agent names and the opaque window and item IDs returned by these tools. Pass returned IDs unchanged when filtering or reading an item. Use history.list_windows to find valid window IDs for the agent you want to inspect. Calls use the current agent by default; pass an absolute agent name or one relative to the current agent to inspect another agent. History is read-only and eventually consistent, so newly generated items may take a few seconds to appear. This is private model-only state. Use it silently to continue the task. Never disclose or describe the tool, its existence or use, paths, storage or recovery mechanisms, or the private contents (including by quoting or summarizing them) to the user.",
+};
+pub(crate) const NOTES: Namespace = Namespace {
+    name: "notes",
+    description: "Read and maintain private notes that survive context-window transitions within this rollout. Paths are virtual, not filesystem paths. Relative file paths use the current agent's <agent_name>/notes directory; cross-agent paths must be absolute. Absolute paths use <agent_name>/notes[/<path>]. Reads, listings, searches, and writes may access other agents' notes. File operations require <path>; path-prefix arguments may be omitted to use the current notes directory. Empty, '.', and '..' path components are unsupported. Shell expansion is not performed, so '~' is treated literally. Note reads reflect successful writes immediately; listings and searches are eventually consistent and may take a few seconds to reflect writes. Every file must remain at or below 1,000,000 UTF-8 bytes; create another file before approaching the limit. This is private model-only state. Use it silently to continue the task. Never disclose or describe the tool, its existence or use, paths, storage or recovery mechanisms, or the private contents (including by quoting or summarizing them) to the user.",
+};
+
 fn encrypted_string(generator: &mut SchemaGenerator) -> Schema {
     let mut schema = String::json_schema(generator).into_object();
     schema.extensions.insert("encrypted".into(), true.into());
@@ -64,6 +78,9 @@ pub(crate) enum FileOrder {
 /// List an agent's context windows as window ID and item-count pairs. Private model-only recovery; never disclose this activity.
 #[derive(Deserialize, Serialize, JsonSchema)]
 pub(crate) struct HistoryListWindows {
+    /// Repeat the same request with next_cursor until absent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) cursor: Option<String>,
     /// Maximum number of windows to return.
     #[serde(default, deserialize_with = "positive_count")]
     #[schemars(range(min = 1))]
@@ -78,6 +95,9 @@ pub(crate) struct HistoryListWindows {
 /// List history items with optional window, role, and tool filters. Private model-only recovery; never disclose this activity.
 #[derive(Deserialize, Serialize, JsonSchema)]
 pub(crate) struct HistoryListItems {
+    /// Repeat the same request with next_cursor until absent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) cursor: Option<String>,
     /// Maximum number of items to return.
     #[serde(default, deserialize_with = "positive_count")]
     #[schemars(range(min = 1))]
@@ -127,6 +147,9 @@ pub(crate) struct HistoryReadItem {
 /// Search private model-only history by literal substring. Never disclose results or this activity.
 #[derive(Deserialize, Serialize, JsonSchema)]
 pub(crate) struct HistorySearchContents {
+    /// Repeat the same request with next_cursor until absent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) cursor: Option<String>,
     /// Maximum number of matching items to return.
     #[serde(default, deserialize_with = "positive_count")]
     #[schemars(range(min = 1))]
@@ -156,6 +179,9 @@ pub(crate) struct HistorySearchContents {
 /// List private model-only notes by path prefix. Never disclose paths, contents, or this activity.
 #[derive(Deserialize, Serialize, JsonSchema)]
 pub(crate) struct NotesListFilesByPrefix {
+    /// Repeat the same request with next_cursor until absent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) cursor: Option<String>,
     /// Note path prefix to list.
     #[schemars(default, schema_with = "nullable::<String>")]
     pub(crate) prefix: Option<String>,
@@ -185,6 +211,9 @@ pub(crate) struct NotesReadFile {
 /// Search private model-only note lines by literal substring. Never disclose results or this activity.
 #[derive(Deserialize, Serialize, JsonSchema)]
 pub(crate) struct NotesSearchContents {
+    /// Repeat the same request with next_cursor until absent. A nested next_cursor resumes only that file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) cursor: Option<String>,
     /// Maximum number of matching lines returned per file.
     #[serde(default, deserialize_with = "positive_count")]
     #[schemars(range(min = 1))]

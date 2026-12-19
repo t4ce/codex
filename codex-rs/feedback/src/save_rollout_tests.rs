@@ -36,6 +36,7 @@ fn save_bounds_files_before_reading_or_compression() -> Result<()> {
                 archive::Input::Path(second),
             ]
             .into_iter(),
+            Default::default(),
             archive::Limits {
                 max_bytes,
                 max_attachments,
@@ -69,6 +70,7 @@ fn save_preserves_duplicate_names_and_rejects_missing_selected_files() -> Result
         &destination,
         b"{}",
         paths.iter().map(archive::Input::Path),
+        Default::default(),
         archive::Limits::default(),
     )?;
     let mut zip = zip::ZipArchive::new(fs::File::open(&destination)?)?;
@@ -85,26 +87,25 @@ fn save_preserves_duplicate_names_and_rejects_missing_selected_files() -> Result
         &destination,
         b"{}",
         paths.iter().map(archive::Input::Path),
+        Default::default(),
         archive::Limits::default(),
     )
     .unwrap_err();
     assert!(format!("{error:#}").contains("selected attachment"));
     assert_eq!(fs::read_dir(output.path())?.count(), 0);
-    #[cfg(feature = "external-reporting")]
-    {
-        // Upload still uses its existing best-effort aggregation and skips the missing rollout.
-        let snapshot = CodexFeedback::new().snapshot(/*session_id*/ None);
-        let uploaded = snapshot
-            .feedback_attachments(
-                &sentry::protocol::EnvelopeHeaders::default(),
-                /*include_logs*/ false,
-                Vec::new(),
-                &paths,
-                /*logs_override*/ None,
-            )
-            .collect::<Result<Vec<_>>>()?;
-        assert_eq!(uploaded.len(), 1);
-        assert_eq!(uploaded[0].filename, "rollouts.tar.gz");
-    }
+    // Upload still uses its existing best-effort aggregation and skips the missing rollout.
+    let snapshot = CodexFeedback::new().snapshot(/*session_id*/ None);
+    let uploaded = snapshot
+        .feedback_attachments(
+            &sentry::protocol::EnvelopeHeaders::default(),
+            /*include_logs*/ false,
+            Default::default(),
+            Vec::new(),
+            &paths,
+            /*logs_override*/ None,
+        )
+        .collect::<Result<Vec<_>>>()?;
+    assert_eq!(uploaded.len(), 1);
+    assert_eq!(uploaded[0].filename, "rollouts.tar.gz");
     Ok(())
 }

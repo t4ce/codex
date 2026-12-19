@@ -6,6 +6,7 @@ use crate::session::tests::HeldStepTask;
 use crate::session::tests::make_session_and_context_with_rx;
 use crate::session::tests::make_thread_for_session;
 use crate::state::TaskKind;
+use codex_protocol::protocol::Op;
 use codex_protocol::protocol::SessionSource;
 use opentelemetry::trace::TracerProvider;
 use opentelemetry_sdk::trace::InMemorySpanExporter;
@@ -46,12 +47,15 @@ async fn interrupt_with_warning_exports_turn_profile_under_caller_span() -> anyh
     turn.turn_timing_state
         .mark_turn_started(std::time::Instant::now())
         .await;
-    drop(turn.turn_timing_state.begin_sampling());
+    drop(
+        turn.turn_timing_state
+            .begin_sampling(&turn.session_telemetry),
+    );
     turn.turn_timing_state.record_sampling_retry();
     // Guardian uses this detached abort path rather than submitting Op::Interrupt.
     session
         .interrupt_turn_with_warning(
-            &turn.sub_id,
+            Arc::clone(&turn),
             EventMsg::Warning(codex_protocol::protocol::WarningEvent {
                 message: "Guardian denial limit reached".into(),
             }),
@@ -124,8 +128,7 @@ async fn interrupt_if_no_pending_input_handles_cancelled_submission() {
         .await
         .as_ref()
         .expect("active turn")
-        .task
-        .as_ref()
+        .task()
         .expect("active task")
         .cancellation_token
         .clone();

@@ -25,8 +25,6 @@ use crossterm::event::EnableBracketedPaste;
 use crossterm::event::EnableFocusChange;
 use crossterm::event::KeyEvent;
 use crossterm::event::MouseEvent;
-#[cfg(not(unix))]
-use crossterm::terminal::supports_keyboard_enhancement;
 use ratatui::backend::Backend;
 use ratatui::backend::CrosstermBackend;
 use ratatui::crossterm::execute;
@@ -51,15 +49,18 @@ use crate::insert_history::HistoryLineWrapPolicy;
 use crate::insert_history::InsertHistoryMode;
 use crate::notifications::DesktopNotificationBackend;
 use crate::notifications::detect_backend;
+use crate::terminal_capabilities;
+use crate::terminal_capabilities::ScrollbackStrategy;
+use crate::terminal_capabilities::keyboard_modes;
 use crate::terminal_hyperlinks::HyperlinkLine;
 use crate::terminal_hyperlinks::plain_hyperlink_lines;
 use crate::tui::alternate_screen::ALTERNATE_SCREEN;
 pub(super) use crate::tui::event_stream::EventBroker;
+pub(crate) use crate::tui::event_stream::TerminalInput;
 use crate::tui::event_stream::TuiEventStream;
 #[cfg(unix)]
 use crate::tui::job_control::SuspendContext;
 use crate::tui::screen_size::ScreenSizePolicy;
-use crate::tui::scrollback::ScrollbackStrategy;
 use codex_config::types::NotificationCondition;
 use codex_config::types::NotificationMethod;
 
@@ -75,12 +76,16 @@ mod alternate_screen;
 mod event_stream;
 mod frame_rate_limiter;
 mod frame_requester;
-mod history_tail;
+pub(crate) mod image_cells;
 mod input_boundary;
 #[cfg(unix)]
 mod job_control;
-mod keyboard_modes;
 mod link_pointer;
+#[cfg(unix)]
+mod palette_source;
+#[cfg(all(test, windows))]
+#[path = "tui/windows_console_tests.rs"]
+mod windows_console_tests;
 pub(crate) use link_pointer::PointerShape;
 #[cfg(test)]
 #[path = "tui/inline_image_history_tests.rs"]
@@ -104,11 +109,16 @@ mod terminal_reentry;
 mod terminal_stderr;
 #[cfg(test)]
 pub(crate) mod test_support;
+<<<<<<< HEAD
 mod tmux;
 #[cfg(target_os = "trueos")]
 mod trueos_collapse;
+=======
+>>>>>>> upstream/main
 #[cfg(any(windows, test))]
 mod windows_console;
+#[cfg(windows)]
+pub(crate) use windows_console::framed_paste_enabled;
 #[cfg(any(windows, test))]
 mod windows_key_sequence;
 
@@ -123,19 +133,18 @@ pub type Terminal = CustomTerminal<CrosstermBackend<Stdout>>;
 pub(crate) struct InitializedTerminal {
     pub(crate) terminal: Terminal,
     pub(crate) enhanced_keys_supported: bool,
-    pub(crate) terminal_app_over_ssh: bool,
+    pub(crate) prefer_inline_screen: bool,
+    pub(crate) probed_kitty_graphics: Option<bool>,
     pub(crate) stderr_guard: terminal_stderr::TerminalStderrGuard,
-}
-
-pub(crate) use keyboard_modes::VscodeDetection;
-pub(crate) use keyboard_modes::detect_vscode_terminal;
-
-pub(crate) fn running_in_vscode_terminal() -> bool {
-    keyboard_modes::running_in_vscode_terminal()
 }
 
 pub(crate) fn reports_key_releases() -> bool {
     keyboard_modes::reports_key_releases()
+}
+
+pub(crate) fn mouse_capture_disabled() -> bool {
+    ALTERNATE_SCREEN.is_active()
+        && ALTERNATE_SCREEN.mouse_policy() == terminal_capabilities::MouseCapture::Disabled
 }
 
 fn should_emit_notification(condition: NotificationCondition, terminal_focused: bool) -> bool {
@@ -266,6 +275,7 @@ mod tests {
     }
 }
 
+<<<<<<< HEAD
 pub(crate) fn set_modes() -> Result<tmux::Options> {
     #[cfg(target_os = "trueos")]
     {
@@ -280,6 +290,9 @@ pub(crate) fn set_modes() -> Result<tmux::Options> {
         }
     }
 
+=======
+fn set_modes() -> Result<terminal_capabilities::SessionCapabilities> {
+>>>>>>> upstream/main
     ensure_virtual_terminal_processing()?;
 
     execute!(stdout(), EnableBracketedPaste)?;
@@ -346,9 +359,9 @@ impl Command for DisableAlternateScroll {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum RawModeRestore {
-    DrainAndDisable,
+#[derive(Clone, Copy)]
+enum RawModeRestore<'a> {
+    DrainAndDisable(&'a EventBroker),
     Disable,
     Keep,
 }
@@ -363,14 +376,18 @@ enum KeyboardRestore {
 pub(crate) enum TerminalHandoff {
     Restore,
     KeepScreen,
+    /// Restore the screen and discard trailing picker input before returning to the draft.
+    Picker,
 }
 
 fn restore_common(
-    raw_mode_restore: RawModeRestore,
+    raw_mode_restore: RawModeRestore<'_>,
     keyboard_restore: KeyboardRestore,
     handoff: TerminalHandoff,
 ) -> Result<()> {
     let mut first_error = ensure_virtual_terminal_processing().err();
+    #[cfg(unix)]
+    let mouse_was_active = ALTERNATE_SCREEN.is_mouse_active();
 
     let screen_result = match handoff {
         TerminalHandoff::KeepScreen if ALTERNATE_SCREEN.is_active() => {
@@ -378,7 +395,7 @@ fn restore_common(
             let _ = execute!(stdout(), keyboard_modes::DisableModifyOtherKeys);
             result
         }
-        TerminalHandoff::Restore | TerminalHandoff::KeepScreen => {
+        TerminalHandoff::Restore | TerminalHandoff::KeepScreen | TerminalHandoff::Picker => {
             ALTERNATE_SCREEN.restore(&mut stdout(), keyboard_restore)
         }
     };
@@ -390,27 +407,25 @@ fn restore_common(
         first_error.get_or_insert(err);
     }
     let _ = execute!(stdout(), DisableFocusChange);
-    if raw_mode_restore == RawModeRestore::DrainAndDisable {
+    if let RawModeRestore::DrainAndDisable(_events) = raw_mode_restore {
         #[cfg(unix)]
-        if let Err(err) = crate::terminal_probe::wait_for_exit_reports() {
+        if let Err(err) = _events.wait_for_exit_reports(mouse_was_active) {
             tracing::debug!(%err, "failed to drain outstanding terminal reports");
         }
         flush_terminal_input_buffer();
     }
-    if raw_mode_restore != RawModeRestore::Keep
+    if !matches!(raw_mode_restore, RawModeRestore::Keep)
         && let Err(err) = disable_raw_mode()
     {
         first_error.get_or_insert(err);
     }
-    #[cfg(windows)]
-    if let Err(err) = windows_console::restore_input_mode() {
+    let mut out = stdout().lock();
+    if custom_terminal::STDOUT_CURSOR_STYLED.load(Ordering::Relaxed)
+        && let Err(err) = crossterm::queue!(out, SetCursorStyle::DefaultUserShape)
+    {
         first_error.get_or_insert(err);
     }
-    if let Err(err) = execute!(
-        stdout(),
-        SetCursorStyle::DefaultUserShape,
-        crossterm::cursor::Show
-    ) {
+    if let Err(err) = execute!(out, crossterm::cursor::Show) {
         first_error.get_or_insert(err);
     }
     match first_error {
@@ -460,7 +475,7 @@ pub(super) fn restore_after_exit_with_events(events: Option<&EventBroker>) -> Re
         }
         Some(events) => {
             events.pause_events();
-            RawModeRestore::DrainAndDisable
+            RawModeRestore::DrainAndDisable(events)
         }
         None => RawModeRestore::Disable,
     };
@@ -470,6 +485,10 @@ pub(super) fn restore_after_exit_with_events(events: Option<&EventBroker>) -> Re
         TerminalHandoff::Restore,
     )
     .err();
+    #[cfg(windows)]
+    if let Err(err) = windows_console::restore_input_mode(/*handoff*/ None) {
+        first_error.get_or_insert(err);
+    }
     if let Err(err) = terminal_stderr::finish() {
         first_error.get_or_insert(err);
     }
@@ -549,18 +568,30 @@ pub(crate) fn init() -> Result<InitializedTerminal> {
     if !stdout().is_terminal() {
         return Err(std::io::Error::other("stdout is not a terminal"));
     }
+<<<<<<< HEAD
     codex_arg0::startup_timing::mark("terminal_checks_done");
     let mut restore_guard = TerminalInitializationGuard { active: true };
     codex_arg0::startup_timing::mark("terminal_modes_begin");
     let tmux_options = set_modes()?;
     codex_arg0::startup_timing::mark("terminal_modes_done");
+=======
+    custom_terminal::STDOUT_CURSOR_STYLED.store(false, Ordering::Relaxed);
+    let mut restore_guard = TerminalInitializationGuard { active: true };
+    let session = set_modes()?;
+>>>>>>> upstream/main
 
     set_panic_hook();
+
+    #[cfg(windows)]
+    windows_console::negotiate_framed_paste();
 
     #[cfg(unix)]
     let backend = CrosstermBackend::new(stdout());
     #[cfg(unix)]
     codex_arg0::startup_timing::mark("crossterm_backend_created");
+
+    #[cfg(unix)]
+    let probe_kitty_graphics = terminal_capabilities::should_probe_kitty_graphics();
 
     #[cfg(unix)]
     let startup_probe = {
@@ -573,8 +604,11 @@ pub(crate) fn init() -> Result<InitializedTerminal> {
         } else {
             StartupKeyboardEnhancementProbe::Query
         };
-        match crate::terminal_probe::startup(crate::terminal_probe::DEFAULT_TIMEOUT, keyboard_probe)
-        {
+        match crate::terminal_probe::startup(
+            crate::terminal_probe::DEFAULT_TIMEOUT,
+            keyboard_probe,
+            probe_kitty_graphics,
+        ) {
             Ok(probe) => {
                 tracing::info!(
                     duration_ms = %started_at.elapsed().as_millis(),
@@ -591,6 +625,7 @@ pub(crate) fn init() -> Result<InitializedTerminal> {
                     duration_ms = %started_at.elapsed().as_millis(),
                     "terminal startup probes failed: {err}"
                 );
+<<<<<<< HEAD
                 codex_arg0::startup_timing::mark("terminal_queries_done");
                 crate::terminal_probe::StartupProbe {
                     cursor_position: None,
@@ -598,12 +633,23 @@ pub(crate) fn init() -> Result<InitializedTerminal> {
                     keyboard_enhancement_supported: None,
                     terminal_app_over_ssh: None,
                 }
+=======
+                crate::terminal_probe::StartupProbe::default()
+>>>>>>> upstream/main
             }
         }
     };
 
     #[cfg(unix)]
-    crate::terminal_palette::set_default_colors_from_startup_probe(startup_probe.default_colors);
+    ALTERNATE_SCREEN.initial_scroll_enabled.store(
+        startup_probe
+            .alternate_scroll_enabled
+            .unwrap_or(/*default*/ false),
+        Ordering::Relaxed,
+    );
+
+    #[cfg(unix)]
+    crate::terminal_palette::set_default_colors(startup_probe.default_colors);
 
     #[cfg(unix)]
     let cursor_pos = match startup_probe.cursor_position {
@@ -626,16 +672,16 @@ pub(crate) fn init() -> Result<InitializedTerminal> {
     let cursor_pos = cursor_position_with_crossterm(&mut backend);
 
     #[cfg(not(unix))]
-    let enhanced_keys_supported =
-        !keyboard_modes::keyboard_enhancement_disabled() && detect_keyboard_enhancement_supported();
+    let enhanced_keys_supported = keyboard_modes::detect_keyboard_enhancement_supported();
 
     #[cfg(windows)]
-    // OSC replies can arrive after their deadline. Do not issue terminal queries before directory
+    // OSC replies can arrive after their deadline. Defer OSC color queries until directory
     // trust and other protected startup screens have finished accepting their security decisions.
-    crate::terminal_palette::set_default_colors_from_startup_probe(/*colors*/ None);
+    crate::terminal_palette::set_default_colors(/*colors*/ None);
 
     codex_arg0::startup_timing::mark("ratatui_terminal_begin");
     let mut tui = CustomTerminal::with_options_and_cursor_position(backend, cursor_pos)?;
+<<<<<<< HEAD
     if std::env::var_os("TMUX").is_some()
         && !["ZELLIJ", "ZELLIJ_SESSION_NAME", "ZELLIJ_VERSION"]
             .iter()
@@ -645,17 +691,30 @@ pub(crate) fn init() -> Result<InitializedTerminal> {
         tui.tmux_kitty_image_base = tmux_options.kitty_image_base;
     }
     codex_arg0::startup_timing::mark("ratatui_terminal_created");
+=======
+    #[cfg(unix)]
+    let implicit_bidi = startup_probe.implicit_bidi;
+    #[cfg(not(unix))]
+    let implicit_bidi = None;
+    tui.bidi_layout = terminal_capabilities::needs_bidi_layout(implicit_bidi);
+    tui.ambiguous_width = terminal_capabilities::ambiguous_width();
+    tui.virtual_image_base = session.virtual_image_base();
+>>>>>>> upstream/main
     let stderr_guard = terminal_stderr::TerminalStderrGuard::install()?;
     codex_arg0::startup_timing::mark("terminal_stderr_guard_done");
     let initialized_terminal = InitializedTerminal {
         terminal: tui,
         enhanced_keys_supported,
         #[cfg(unix)]
-        terminal_app_over_ssh: startup_probe
-            .terminal_app_over_ssh
+        prefer_inline_screen: startup_probe
+            .prefer_inline_screen
             .unwrap_or(/*default*/ false),
         #[cfg(not(unix))]
-        terminal_app_over_ssh: false,
+        prefer_inline_screen: false,
+        #[cfg(unix)]
+        probed_kitty_graphics: probe_kitty_graphics.then_some(startup_probe.kitty_graphics),
+        #[cfg(not(unix))]
+        probed_kitty_graphics: None,
         stderr_guard,
     };
     restore_guard.active = false;
@@ -670,13 +729,6 @@ fn cursor_position_with_crossterm(backend: &mut CrosstermBackend<Stdout>) -> Pos
     })
 }
 
-#[cfg(not(unix))]
-fn detect_keyboard_enhancement_supported() -> bool {
-    // Non-Unix startup keeps the existing crossterm keyboard probe path because it already knows
-    // how to interpret platform-specific event sources.
-    supports_keyboard_enhancement().unwrap_or(/*default*/ false)
-}
-
 #[cfg(windows)]
 fn probe_windows_default_colors() {
     let started_at = std::time::Instant::now();
@@ -687,14 +739,14 @@ fn probe_windows_default_colors() {
                 default_colors = colors.is_some(),
                 "terminal default color probe completed"
             );
-            crate::terminal_palette::set_default_colors_from_startup_probe(colors);
+            crate::terminal_palette::set_default_colors(colors);
         }
         Err(err) => {
             tracing::warn!(
                 duration_ms = %started_at.elapsed().as_millis(),
                 "terminal default color probe failed: {err}"
             );
-            crate::terminal_palette::set_default_colors_from_startup_probe(/*colors*/ None);
+            crate::terminal_palette::set_default_colors(/*colors*/ None);
         }
     }
 }
@@ -757,14 +809,21 @@ impl MouseCapture {
 }
 
 // Zero denotes scrollback mode or a pane without Kitty passthrough.
-static TMUX_FULLSCREEN_IMAGE_BASE: AtomicU32 = AtomicU32::new(0);
+static FULLSCREEN_VIRTUAL_IMAGE_BASE: AtomicU32 = AtomicU32::new(0);
 
-pub(crate) fn tmux_fullscreen_image_base() -> Option<u32> {
-    std::num::NonZeroU32::new(TMUX_FULLSCREEN_IMAGE_BASE.load(Ordering::Relaxed))
+pub(crate) fn fullscreen_virtual_image_base() -> Option<u32> {
+    std::num::NonZeroU32::new(FULLSCREEN_VIRTUAL_IMAGE_BASE.load(Ordering::Relaxed))
         .map(std::num::NonZeroU32::get)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DeferredClear {
+    ThreadSwitch,
+    Replay,
+}
+
 pub struct Tui {
+    pub(crate) terminal_resume: Option<Box<crate::terminal_resume::Reporter>>,
     pub(crate) link_hover: link_pointer::LinkHover,
     frame_requester: FrameRequester,
     shortcut_hud: Option<crate::bottom_pane::ShortcutHud>,
@@ -774,7 +833,7 @@ pub struct Tui {
     pub(crate) terminal_size_tags: crate::terminal_size_telemetry::LaunchTags,
     pub(crate) terminal: Terminal,
     pending_history_lines: Vec<PendingHistoryLines>,
-    clear_thread_switch_on_draw: bool,
+    clear_on_draw: Option<DeferredClear>,
     screen_size: ScreenSizePolicy,
     #[cfg(target_os = "trueos")]
     terminal_generation: Option<u64>,
@@ -785,14 +844,17 @@ pub struct Tui {
     pub(crate) retained_images: Vec<crate::transcript_image::ImagePlacement>,
     alt_saved_viewport: Option<ratatui::layout::Rect>,
     #[cfg(unix)]
-    suspend_context: SuspendContext,
+    pub(crate) suspend_context: SuspendContext,
     // True when an overlay or the owned transcript uses the alternate screen.
     alt_screen_active: Arc<AtomicBool>,
     // True when terminal/tab is focused; updated internally from crossterm events
     terminal_focused: Arc<AtomicBool>,
     enhanced_keys_supported: bool,
+    // The current screen's keyboard stack entry can opt into standalone modifier events.
+    shortcut_guide_reports_modifier_keys: bool,
     // Cache the startup result so later configuration loads use the same terminal policy.
-    pub(crate) terminal_app_over_ssh: bool,
+    pub(crate) prefer_inline_screen: bool,
+    pub(crate) probed_kitty_graphics: Option<bool>,
     notification_backend: Option<DesktopNotificationBackend>,
     notification_condition: NotificationCondition,
     scrollback: ScrollbackStrategy,
@@ -802,7 +864,10 @@ pub struct Tui {
     owned_screen: bool,
     pub(crate) mouse_capture: MouseCapture,
     // Copies and native ownership survive closing an overlay or startup picker.
+    primary_selection: Arc<AtomicBool>,
     pub(crate) clipboard: crate::clipboard_copy::worker::ClipboardWorker,
+    /// A timed-out OS request holds its slot until the native call actually returns.
+    pub(crate) desktop_worker: std::sync::Arc<tokio::sync::Semaphore>,
     // Keeps unmanaged process stderr writes out of the inline viewport.
     _stderr_guard: terminal_stderr::TerminalStderrGuard,
 }
@@ -810,6 +875,7 @@ pub struct Tui {
 struct PendingHistoryLines {
     lines: Vec<HyperlinkLine>,
     wrap_policy: HistoryLineWrapPolicy,
+    finalized_stream: bool,
 }
 
 fn clear_for_viewport_change<B>(terminal: &mut CustomTerminal<B>, new_area: Rect) -> Result<()>
@@ -825,31 +891,40 @@ where
 }
 
 impl Tui {
+    #[cfg(test)]
+    pub(crate) fn pending_history_lines_for_test(&self) -> Vec<HyperlinkLine> {
+        self.pending_history_lines
+            .iter()
+            .flat_map(|batch| batch.lines.iter().cloned())
+            .collect()
+    }
+
     pub(crate) fn is_alt_screen_enabled(&self) -> bool {
         self.alt_screen_enabled
     }
 
     pub(crate) fn new(
-        terminal: Terminal,
+        mut terminal: Terminal,
         enhanced_keys_supported: bool,
         stderr_guard: terminal_stderr::TerminalStderrGuard,
     ) -> Self {
+        terminal.tracks_stdout_cursor = true;
         let (draw_tx, _) = broadcast::channel(1);
         let frame_requester = FrameRequester::new(draw_tx.clone());
 
         // Cache this to avoid contention with the event reader.
-        supports_color::on_cached(supports_color::Stream::Stdout);
+        terminal_capabilities::stdout_color_level();
         let _ = crate::terminal_palette::default_colors();
-        let terminal_info = codex_terminal_detection::terminal_info();
-        let scrollback = ScrollbackStrategy::detect(&terminal_info);
+        let (scrollback, poll_session) = terminal_capabilities::screen_capabilities();
         let mut event_broker = EventBroker::new();
         event_broker.size_monitor = size_monitor::SizeMonitor::start(
-            &terminal_info,
+            poll_session,
             terminal.last_known_screen_size,
             draw_tx.clone(),
         );
 
         Self {
+            terminal_resume: None,
             link_hover: link_pointer::LinkHover::default(),
             frame_requester,
             shortcut_hud: None,
@@ -859,7 +934,7 @@ impl Tui {
             terminal_size_tags: Vec::new(),
             terminal,
             pending_history_lines: vec![],
-            clear_thread_switch_on_draw: false,
+            clear_on_draw: None,
             screen_size: ScreenSizePolicy::default(),
             #[cfg(target_os = "trueos")]
             terminal_generation: terminal_reentry::current_generation().ok().flatten(),
@@ -874,14 +949,18 @@ impl Tui {
             alt_screen_active: Arc::new(AtomicBool::new(false)),
             terminal_focused: Arc::new(AtomicBool::new(true)),
             enhanced_keys_supported,
-            terminal_app_over_ssh: false,
+            shortcut_guide_reports_modifier_keys: false,
+            prefer_inline_screen: false,
+            probed_kitty_graphics: None,
             notification_backend: Some(detect_backend(NotificationMethod::default())),
             notification_condition: NotificationCondition::default(),
             scrollback,
             alt_screen_enabled: true,
             owned_screen: false,
             mouse_capture: MouseCapture::Inherit,
+            primary_selection: terminal_capabilities::detect_primary_selection(),
             clipboard: Default::default(),
+            desktop_worker: std::sync::Arc::new(tokio::sync::Semaphore::new(1)),
             _stderr_guard: stderr_guard,
         }
     }
@@ -896,9 +975,9 @@ impl Tui {
 
     fn record_owned_screen(&mut self, owned: bool) {
         self.owned_screen = owned;
-        TMUX_FULLSCREEN_IMAGE_BASE.store(
+        FULLSCREEN_VIRTUAL_IMAGE_BASE.store(
             if owned {
-                self.terminal.tmux_kitty_image_base.unwrap_or_default()
+                self.terminal.virtual_image_base.unwrap_or_default()
             } else {
                 0
             },
@@ -956,6 +1035,10 @@ impl Tui {
         crate::transcript_mode::TranscriptMode::resolve(self.owned_screen, self.alt_screen_enabled)
     }
 
+    pub(crate) fn primary_selection_available(&self) -> bool {
+        self.primary_selection.load(Ordering::Relaxed)
+    }
+
     /// Retain the mouse capture policy across temporary editor, suspend and panic handoffs.
     /// Actual terminal capture is tracked by AlternateScreen so partial writes remain cleanable.
     pub(crate) fn set_mouse_capture(&mut self, mouse_capture: MouseCapture) -> Result<()> {
@@ -970,6 +1053,29 @@ impl Tui {
             self.mouse_capture = mouse_capture;
             Ok(())
         }
+    }
+
+    // Nested screens such as /resume retain the capture request across draws.
+    // Apply a new mouse policy even if the screen never changes its request.
+    fn refresh_mouse_policy(&mut self) -> Result<()> {
+        if ALTERNATE_SCREEN.is_active()
+            && let Some(mouse) = self
+                .event_broker
+                .size_monitor
+                .as_ref()
+                .and_then(size_monitor::SizeMonitor::mouse)
+        {
+            // Selection ticks can run before this draw applies the policy. Give
+            // even a stationary drag a chance to end without a button release.
+            if mouse == terminal_capabilities::MouseCapture::Disabled
+                && mouse != ALTERNATE_SCREEN.mouse_policy()
+            {
+                self.frame_requester.schedule_frame();
+            }
+            ALTERNATE_SCREEN.set_mouse_policy(mouse);
+            self.set_mouse_capture(self.mouse_capture)?;
+        }
+        Ok(())
     }
 
     pub fn set_notification_settings(
@@ -997,6 +1103,20 @@ impl Tui {
         self.enhanced_keys_supported
     }
 
+    pub(crate) fn set_shortcut_guide_keyboard_mode(&mut self, enabled: bool) {
+        let enabled = enabled
+            && keyboard_modes::supports_modifier_key_reporting(self.enhanced_keys_supported);
+        if enabled == self.shortcut_guide_reports_modifier_keys {
+            return;
+        }
+        let result =
+            keyboard_modes::set_modifier_key_reporting(self.terminal.backend_mut(), enabled);
+        // A partial enable write can still take effect. Remember to send the disable.
+        if enabled || result.is_ok() {
+            self.shortcut_guide_reports_modifier_keys = enabled;
+        }
+    }
+
     pub fn is_alt_screen_active(&self) -> bool {
         self.alt_screen_active.load(Ordering::Relaxed)
     }
@@ -1013,18 +1133,37 @@ impl Tui {
         self.event_broker.resume_events();
     }
 
-    /// Discover the visible Windows theme only after protected startup decisions have completed.
-    #[cfg(windows)]
+    /// Defer interactive color queries until protected startup decisions have completed.
     pub(crate) fn probe_default_colors_after_protected_startup(&mut self) {
-        self.pause_events();
-        probe_windows_default_colors();
-        self.resume_events();
-        self.frame_requester.schedule_frame();
+        // A legacy Escape key can look like the start of a delayed OSC reply.
+        #[cfg(unix)]
+        if self.enhanced_keys_supported
+            && crate::terminal_probe::da1_supported()
+            && let Some(mode) = terminal_capabilities::live_palette()
+        {
+            self.event_broker
+                .enable_palette_source(self.frame_requester(), mode);
+        }
+        #[cfg(windows)]
+        {
+            self.pause_events();
+            probe_windows_default_colors();
+            self.resume_events();
+            self.frame_requester.schedule_frame();
+        }
     }
 
     /// Reclaim terminal modes and stderr after a panic hook ran inside a recovery boundary.
     pub(crate) fn recover_after_caught_panic(&mut self) -> Result<()> {
         set_modes()?;
+        let restore_modifier_reporting =
+            std::mem::take(&mut self.shortcut_guide_reports_modifier_keys);
+        #[cfg(windows)]
+        {
+            self.pause_events();
+            windows_console::negotiate_framed_paste();
+            self.resume_events();
+        }
         self._stderr_guard.recover_after_caught_panic()?;
         self.terminal.invalidate_cursor_state();
         if self.is_owned_screen() || self.mouse_capture != MouseCapture::Inherit {
@@ -1039,6 +1178,7 @@ impl Tui {
             self.enter_alt_screen()?;
             self.alt_saved_viewport = saved.or(self.alt_saved_viewport);
         }
+        self.set_shortcut_guide_keyboard_mode(restore_modifier_reporting);
         self.terminal.invalidate_viewport();
         self.frame_requester().schedule_frame();
         Ok(())
@@ -1051,10 +1191,29 @@ impl Tui {
     /// Pause the event stream and drain all input through crossterm so incomplete bracketed paste
     /// remains safely framed.
     pub(crate) fn discard_pending_input_before_interactive_screen(&mut self) -> Result<()> {
-        self.pause_events();
+        self.link_hover.mouse = None;
+        self.event_broker.pause_for_input_drain();
         let drain_result = discard_pending_terminal_input();
         self.resume_events();
         drain_result
+    }
+
+    /// Keep terminal events paused between batches. The caller retries before showing
+    /// the restored composer or allowing fresh input.
+    pub(crate) fn discard_pending_input_after_thread_transition(&mut self) -> std::task::Poll<()> {
+        self.link_hover.mouse = None;
+        self.event_broker.pause_for_input_drain();
+        let result = self.event_broker.drain_transition_input();
+        if let Err(err) = result {
+            if err.kind() == std::io::ErrorKind::TimedOut {
+                return std::task::Poll::Pending;
+            }
+            tracing::warn!(%err, "failed to discard input after thread transition");
+        }
+        self.resume_events();
+        // Any batch can consume a resize. Sample geometry after the final one.
+        self.schedule_screen_size_recheck(Duration::ZERO);
+        std::task::Poll::Ready(())
     }
 
     /// Temporarily restore terminal state to run an external interactive program `f`.
@@ -1062,13 +1221,51 @@ impl Tui {
     /// This pauses crossterm's stdin polling by dropping the underlying event stream, restores
     /// terminal modes and stderr while keeping raw mode enabled, then re-applies Codex TUI modes
     /// and stderr suppression before resuming events.
-    pub(crate) async fn with_restored<R, F, Fut>(&mut self, handoff: TerminalHandoff, f: F) -> R
+    pub(crate) async fn with_restored<R, E, F, Fut>(
+        &mut self,
+        handoff: TerminalHandoff,
+        f: F,
+    ) -> std::result::Result<R, E>
     where
+        E: From<std::io::Error>,
         F: FnOnce() -> Fut,
-        Fut: Future<Output = R>,
+        Fut: Future<Output = std::result::Result<R, E>>,
     {
-        // Pause crossterm events to avoid stdin conflicts with external program `f`.
-        self.pause_events();
+        self.pause_for_handoff(handoff)?;
+        self.run_with_paused_input(handoff, f).await
+    }
+
+    /// On failure the current screen retains input and can process another batch.
+    pub(crate) fn pause_for_handoff(&mut self, _handoff: TerminalHandoff) -> io::Result<()> {
+        #[cfg(windows)]
+        if matches!(_handoff, TerminalHandoff::Picker)
+            && self.event_broker.has_pending_windows_input()
+        {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        self.link_hover.mouse = None;
+        if let Err(err) = self.event_broker.pause_for_handoff(
+            #[cfg(windows)]
+            _handoff,
+        ) {
+            self.resume_events();
+            return Err(err);
+        }
+        Ok(())
+    }
+
+    /// Run the operation once after `pause_for_handoff` succeeds, then resume the input stream.
+    pub(crate) async fn run_with_paused_input<R, E, Fut>(
+        &mut self,
+        handoff: TerminalHandoff,
+        f: impl FnOnce() -> Fut,
+    ) -> std::result::Result<R, E>
+    where
+        E: From<io::Error>,
+        Fut: Future<Output = std::result::Result<R, E>>,
+    {
+        let restore_modifier_reporting = self.shortcut_guide_reports_modifier_keys;
+        self.set_shortcut_guide_keyboard_mode(/*enabled*/ false);
 
         // Restore both screens' input modes before giving the terminal to an editor. Repaint the
         // last frame on the alternate screen so separate-window editors leave Codex visible.
@@ -1113,6 +1310,12 @@ impl Tui {
             }
             restore_keep_raw(TerminalHandoff::Restore)
         };
+        // Both screens share console input on Windows. Restore it once
+        // after the last screen transition, which can itself change the input mode.
+        #[cfg(windows)]
+        if let Err(err) = windows_console::restore_input_mode(Some(handoff)) {
+            tracing::warn!(%err, "failed to restore Windows console input");
+        }
         if let Err(err) = restore_result {
             tracing::warn!("failed to restore terminal modes before external program: {err}");
         }
@@ -1134,19 +1337,39 @@ impl Tui {
         if let Err(err) = terminal_stderr::resume() {
             tracing::warn!("failed to suppress terminal stderr after external program: {err}");
         }
+        // An editor's suspend/resume cycle can change termios behind crossterm's raw-mode cache.
+        // Clear that cache so set_modes actually restores raw mode.
+        #[cfg(unix)]
+        if let Err(err) = disable_raw_mode() {
+            tracing::warn!("failed to reset raw mode after external program: {err}");
+        }
         if let Err(err) = set_modes() {
             tracing::warn!("failed to re-enable terminal modes after external program: {err}");
+        } else {
+            self.shortcut_guide_reports_modifier_keys = false;
         }
         self.terminal.invalidate_cursor_state();
         // After the external program `f` finishes, reset terminal state and flush any buffered keypresses.
         flush_terminal_input_buffer();
+        #[cfg(windows)]
+        windows_console::negotiate_framed_paste();
 
         if was_alt_screen {
             let _ = self.enter_alt_screen();
         }
+        self.set_shortcut_guide_keyboard_mode(restore_modifier_reporting);
 
         crate::terminal_program_status::invalidate_terminal_program_status();
-        self.resume_events();
+        if let Some(resume) = &mut self.terminal_resume {
+            resume.invalidate();
+        }
+        if matches!(handoff, TerminalHandoff::Picker) {
+            // Re-enabling Windows input reporting can queue a second Enter.
+            // Drain after the mode replies, while the draft still owns no input.
+            self.discard_pending_input_before_interactive_screen()?;
+        } else {
+            self.resume_events();
+        }
         self.schedule_screen_size_recheck(Duration::ZERO);
         output
     }
@@ -1180,21 +1403,54 @@ impl Tui {
     }
 
     pub fn event_stream(&self) -> Pin<Box<dyn Stream<Item = TuiEvent> + Send + 'static>> {
-        #[cfg(unix)]
-        let stream = TuiEventStream::new(
+        Box::pin(self.input_stream())
+    }
+
+    /// Standalone prompts have fixed shortcuts. Surfaces with a keymap
+    /// resolve the layout after determining which bindings have focus.
+    pub(crate) fn prompt_event_stream(&self) -> impl Stream<Item = TuiEvent> + Send + use<> {
+        tokio_stream::StreamExt::map(self.input_stream(), |mut event| {
+            if let TuiEvent::Key(key) = &mut event
+                && let Some(fallback) = crate::key_hint::base_layout_shortcut(*key)
+            {
+                *key = fallback;
+            }
+            event
+        })
+    }
+
+    pub(crate) fn input_stream(&self) -> TuiEventStream {
+        TuiEventStream::new(
             self.event_broker.clone(),
             self.draw_tx.subscribe(),
             self.terminal_focused.clone(),
+            #[cfg(unix)]
             self.suspend_context.clone(),
+            #[cfg(unix)]
             self.alt_screen_active.clone(),
-        );
-        #[cfg(not(unix))]
-        let stream = TuiEventStream::new(
-            self.event_broker.clone(),
-            self.draw_tx.subscribe(),
-            self.terminal_focused.clone(),
-        );
-        Box::pin(stream)
+        )
+    }
+
+    /// Overlays and in-place history edits can flush a replay before the scheduled draw.
+    fn flush_history_before_draw(&mut self) -> Result<()> {
+        let flush = |tui: &mut Self| {
+            let screen_size = tui.terminal.last_known_screen_size;
+            Self::flush_pending_history_lines(
+                &mut tui.terminal,
+                &mut tui.pending_history_lines,
+                &mut tui.retained_images,
+                tui.scrollback,
+                screen_size,
+            )
+        };
+        if self.has_deferred_replay_clear() {
+            stdout().sync_update(|_| {
+                self.apply_deferred_clear()?;
+                flush(self)
+            })?
+        } else {
+            flush(self)
+        }
     }
 
     /// Enter alternate screen and expand the viewport to full terminal size, saving the current
@@ -1205,17 +1461,11 @@ impl Tui {
         }
         // History queued before opening an overlay belongs to the inline transcript.
         // Flush before switching screens or expanding an inline overlay's viewport.
-        let screen_size = self.terminal.last_known_screen_size;
-        Self::flush_pending_history_lines(
-            &mut self.terminal,
-            &mut self.pending_history_lines,
-            &mut self.retained_images,
-            self.scrollback,
-            screen_size,
-        )?;
+        self.flush_history_before_draw()?;
         if !self.alt_screen_enabled {
             return Ok(());
         }
+        self.set_shortcut_guide_keyboard_mode(/*enabled*/ false);
         self.terminal
             .clear_frame_images(&mut self.retained_images)?;
         // Entry can change buffers before later input-mode configuration fails.
@@ -1229,6 +1479,9 @@ impl Tui {
             self.terminal.backend_mut(),
             self.mouse_capture.captures_mouse(self.owned_screen),
         );
+        if let Some(monitor) = &self.event_broker.size_monitor {
+            monitor.reset_mouse();
+        }
         self.alt_screen_active
             .store(ALTERNATE_SCREEN.is_active(), Ordering::Relaxed);
         if !self.is_alt_screen_active() {
@@ -1247,7 +1500,16 @@ impl Tui {
                 size.width,
                 size.height,
             ));
-            let _ = self.terminal.clear();
+            if self.is_owned_screen()
+                && (self.ambient_pet_image_state.has_sixel_area()
+                    || self.pet_picker_preview_image_state.has_sixel_area())
+            {
+                self.terminal.clear_visible_screen()?;
+                self.ambient_pet_image_state.forget_sixel_area();
+                self.pet_picker_preview_image_state.forget_sixel_area();
+            } else {
+                let _ = self.terminal.clear();
+            }
         }
         result
     }
@@ -1268,6 +1530,7 @@ impl Tui {
         if !self.alt_screen_enabled || !self.is_alt_screen_active() {
             return Ok(());
         }
+        self.set_shortcut_guide_keyboard_mode(/*enabled*/ false);
         self.terminal
             .clear_frame_images(&mut self.retained_images)?;
         let result = ALTERNATE_SCREEN.leave(self.terminal.backend_mut());
@@ -1312,41 +1575,94 @@ impl Tui {
         {
             last.lines.extend(lines);
         } else {
-            self.pending_history_lines
-                .push(PendingHistoryLines { lines, wrap_policy });
+            self.pending_history_lines.push(PendingHistoryLines {
+                lines,
+                wrap_policy,
+                finalized_stream: false,
+            });
         }
         self.frame_requester().schedule_frame();
     }
 
+    pub(crate) fn mark_pending_history_finalized(&mut self) {
+        if let Some(batch) = self.pending_history_lines.last_mut() {
+            batch.finalized_stream = true;
+        }
+    }
+
+    pub(crate) fn has_pending_finalized_stream(&self) -> bool {
+        self.pending_history_lines
+            .iter()
+            .any(|batch| batch.finalized_stream)
+    }
+
     pub fn clear_pending_history_lines(&mut self) {
         self.pending_history_lines.clear();
+        if self.has_deferred_replay_clear() {
+            self.clear_on_draw = None;
+        }
     }
 
     pub(crate) fn clear_for_thread_switch(&mut self) -> Result<()> {
-        self.clear_thread_switch_on_draw = false;
+        self.clear_on_draw = None;
         if self.is_alt_screen_active() {
             self.leave_alt_screen()?;
         }
         if self.is_owned_screen() {
             self.terminal.clear()?;
         } else {
+            self.clear_for_replay()?;
+        }
+        Ok(())
+    }
+
+    fn clear_for_replay(&mut self) -> Result<()> {
+        if self.is_alt_screen_active() {
+            self.terminal.clear_visible_screen()?;
+        } else {
             self.terminal.clear_scrollback_and_visible_screen_ansi()?;
-            let mut area = self.terminal.viewport_area;
-            if area.y > 0 {
-                area.y = 0;
-                self.terminal.set_viewport_area(area);
-            }
+        }
+        let mut area = self.terminal.viewport_area;
+        if area.y > 0 {
+            area.y = 0;
+            self.terminal.set_viewport_area(area);
         }
         Ok(())
     }
 
     /// Keep the current frame visible until the next synchronized draw.
     pub(crate) fn defer_thread_switch_clear(&mut self) {
-        self.clear_thread_switch_on_draw = true;
+        self.clear_on_draw = Some(DeferredClear::ThreadSwitch);
     }
 
     pub(crate) fn has_deferred_thread_switch_clear(&self) -> bool {
-        self.clear_thread_switch_on_draw
+        self.clear_on_draw == Some(DeferredClear::ThreadSwitch)
+    }
+
+    /// Replace queued inserts and clear the screen when the replay is painted.
+    /// An empty replay still clears rows removed by rollback.
+    pub(crate) fn queue_history_replay(
+        &mut self,
+        lines: Vec<HyperlinkLine>,
+        wrap_policy: HistoryLineWrapPolicy,
+    ) {
+        self.pending_history_lines.clear();
+        if !self.has_deferred_thread_switch_clear() {
+            self.clear_on_draw = Some(DeferredClear::Replay);
+        }
+        self.insert_history_hyperlink_lines_with_wrap_policy(lines, wrap_policy);
+    }
+
+    pub(crate) fn has_deferred_replay_clear(&self) -> bool {
+        self.clear_on_draw == Some(DeferredClear::Replay)
+    }
+
+    fn apply_deferred_clear(&mut self) -> Result<()> {
+        match self.clear_on_draw.take() {
+            Some(DeferredClear::ThreadSwitch) => self.clear_for_thread_switch(),
+            Some(DeferredClear::Replay) => self.clear_for_replay(),
+            None => Ok(()),
+        }
     }
 
     /// Resize the inline viewport for the resize-reflow path.
@@ -1407,17 +1723,21 @@ impl Tui {
             let viewport = terminal.viewport_area;
             // Standard insertion scrolls only above a bottom-aligned viewport when there
             // are at least two history rows (the minimum for a DEC scroll region).
-            let preserves_direct_kitty = mode == InsertHistoryMode::Standard
+            let preserves_viewport = mode == InsertHistoryMode::Standard
                 && viewport.top() > 1
                 && viewport.bottom() == screen_size.height
                 && screen_size == terminal.last_known_screen_size
-                && terminal.tmux_kitty_image_base.is_none();
+                && terminal.virtual_image_base.is_none();
             if retained_images.iter().any(|placement| {
+<<<<<<< HEAD
                 !preserves_direct_kitty
                     || placement.image.protocol != crate::terminal_image::ImageProtocol::Kitty
+=======
+                !preserves_viewport
+                    || !placement.image.survives_history_insertion
+>>>>>>> upstream/main
                     || placement.area.intersection(viewport) != placement.area
             }) {
-                // iTerm2's file-backed images and Sixel pixels can scroll with history.
                 terminal.clear_frame_images(retained_images)?;
             }
 
@@ -1488,6 +1808,7 @@ impl Tui {
         height: u16,
         draw_fn: impl FnOnce(&mut custom_terminal::Frame),
     ) -> Result<()> {
+        self.refresh_mouse_policy()?;
         let screen_size = self.take_event_screen_size()?;
         // If we are resuming from ^Z, we need to prepare the resume action now so we can apply it
         // in the synchronized update.
@@ -1496,26 +1817,28 @@ impl Tui {
             .suspend_context
             .prepare_resume_action(&mut self.alt_saved_viewport);
 
-        // Precompute any viewport updates that need a cursor-position query before entering
-        // the synchronized update, to avoid racing with the event reader.
-        let mut pending_viewport_area = self.pending_viewport_area(screen_size)?;
+        let clear_sixel_on_resize = self.is_owned_screen()
+            && screen_size != self.terminal.last_known_screen_size
+            && (self.ambient_pet_image_state.has_sixel_area()
+                || self.pet_picker_preview_image_state.has_sixel_area());
+        // Precompute inline viewport updates that need a cursor-position query before
+        // entering the synchronized update, to avoid racing with the event reader.
+        let mut pending_viewport_area = if clear_sixel_on_resize {
+            None
+        } else {
+            self.pending_viewport_area(screen_size)?
+        };
 
         ensure_virtual_terminal_processing()?;
 
         stdout().sync_update(|_| {
             #[cfg(unix)]
             if let Some(prepared) = prepared_resume.take() {
-                self.terminal.invalidate_cursor_state();
-                prepared.apply(
-                    &mut self.terminal,
-                    screen_size,
-                    self.owned_screen,
-                    self.mouse_capture.captures_mouse(self.owned_screen),
-                )?;
+                prepared.apply(self, screen_size)?;
             }
 
-            if self.clear_thread_switch_on_draw {
-                self.clear_for_thread_switch()?;
+            if self.clear_on_draw.is_some() {
+                self.apply_deferred_clear()?;
                 pending_viewport_area = None;
             }
             if self.owned_screen && !self.is_alt_screen_active() {
@@ -1542,10 +1865,18 @@ impl Tui {
                 )?;
                 area.y = screen_size.height - area.height;
             }
-            if area != terminal.viewport_area {
+            if clear_sixel_on_resize {
+                terminal.clear_visible_screen()?;
+                // The clear already erased the Sixel pixels. Cleaning their old
+                // coordinates after the text redraw could overwrite the new layout.
+                self.ambient_pet_image_state.forget_sixel_area();
+                self.pet_picker_preview_image_state.forget_sixel_area();
+            } else if area != terminal.viewport_area {
                 // On startup, the old viewport can still be empty. Clear from the
                 // new viewport top so stale shell cells do not show through spaces.
                 clear_for_viewport_change(terminal, area)?;
+            }
+            if area != terminal.viewport_area {
                 terminal.set_viewport_area(area);
             }
 
@@ -1584,6 +1915,10 @@ impl Tui {
         &mut self,
         request: Option<crate::pets::AmbientPetDraw>,
     ) -> std::result::Result<(), crate::pets::PetImageRenderError> {
+        // A missing request must still clear an image drawn before pets were disabled.
+        if request.is_none() && self.ambient_pet_image_state == Default::default() {
+            return Ok(());
+        }
         if let Err(err) = ensure_virtual_terminal_processing() {
             return Err(crate::pets::PetImageRenderError::Terminal(err));
         }
@@ -1658,6 +1993,9 @@ impl Tui {
         hud: Option<crate::bottom_pane::ShortcutHud>,
         draw_fn: impl FnOnce(&mut custom_terminal::Frame),
     ) -> Result<()> {
+        self.refresh_mouse_policy()?;
+        // This draw uses the caller's resolved geometry directly, so its reservation is consumed.
+        self.screen_size.pending_draw_size = None;
         // If we are resuming from ^Z, we need to prepare the resume action now so we can apply it
         // in the synchronized update.
         #[cfg(unix)]
@@ -1670,18 +2008,10 @@ impl Tui {
         stdout().sync_update(|_| {
             #[cfg(unix)]
             if let Some(prepared) = prepared_resume.take() {
-                self.terminal.invalidate_cursor_state();
-                prepared.apply(
-                    &mut self.terminal,
-                    screen_size,
-                    self.owned_screen,
-                    self.mouse_capture.captures_mouse(self.owned_screen),
-                )?;
+                prepared.apply(self, screen_size)?;
             }
 
-            if self.clear_thread_switch_on_draw {
-                self.clear_for_thread_switch()?;
-            }
+            self.apply_deferred_clear()?;
             if self.owned_screen && !self.is_alt_screen_active() {
                 self.enter_alt_screen()?;
             }

@@ -15,7 +15,10 @@ workspace = true
 [dependencies]
 codex-utils-process = { workspace = true }
 anyhow = { workspace = true }
+base64 = { workspace = true }
+blake3 = { workspace = true }
 chrono = { workspace = true, features = ["serde"] }
+codex-context-fragments = { workspace = true }
 codex-extension-items = { workspace = true }
 codex-file-search = { workspace = true }
 codex-git-utils = { workspace = true }
@@ -25,6 +28,7 @@ codex-protocol = { workspace = true }
 codex-state = { workspace = true }
 codex-startup-timing = { workspace = true }
 codex-utils-paths = { workspace = true }
+codex-utils-image = { workspace = true }
 codex-utils-output-truncation = { workspace = true }
 codex-utils-string = { workspace = true }
 futures = { workspace = true, features = ["alloc"] }
@@ -57,4 +61,5 @@ libc = { workspace = true }
 
 [dev-dependencies]
 codex-utils-paths = { workspace = true }
+codex-utils-cargo-bin = { workspace = true }
 pretty_assertions = { workspace = true }

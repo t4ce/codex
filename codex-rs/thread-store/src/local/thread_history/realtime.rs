@@ -6,6 +6,8 @@ use serde::Deserialize;
 use serde::Serialize;
 
 use super::super::LocalThreadStore;
+use super::images::ImageHydration;
+use super::images::hydrate_projected_payloads;
 use super::read::validate_thread_for_paginated_reads;
 use super::segment_paging::validate_page_size;
 use super::sqlite_integer;
@@ -130,6 +132,7 @@ ORDER BY rollout_ordinal DESC, item_id DESC LIMIT ?7
 SELECT rollout_ordinal, 2 AS kind, item_id AS id, NULL AS turn_id, item_json
 FROM thread_realtime_items
 WHERE thread_id = ?1 AND rollout_ordinal >= ?2
+  AND item_type NOT IN ('turn_input_accepted', 'session_input_saved')
   AND rollout_ordinal < ?3 AND rollout_ordinal <= ?4
   AND (rollout_ordinal, 2, item_id) < (?4, ?5, ?6)
 ORDER BY rollout_ordinal DESC, item_id DESC LIMIT ?7
@@ -174,11 +177,11 @@ LIMIT ?7
                 1 => ThreadTimelineEntry::Item {
                     position,
                     turn_id: turn_id.ok_or_else(|| thread_history_error("missing turn ID"))?,
-                    item: Box::new(ThreadItem {
-                        payload: serde_json::from_str(&item_json).map_err(thread_history_error)?,
+                    item: Box::new(ThreadItem::new(
+                        serde_json::from_str(&item_json).map_err(thread_history_error)?,
                         started_at_ms,
                         completed_at_ms,
-                    }),
+                    )),
                 },
                 2 => ThreadTimelineEntry::Realtime {
                     position,
@@ -253,6 +256,18 @@ LIMIT 1
         }
     }
 
+    hydrate_projected_payloads(
+        store,
+        &lineage,
+        rows.iter_mut().filter_map(|entry| match entry {
+            ThreadTimelineEntry::Item { position, item, .. } => {
+                Some((Some(*position), &mut item.payload))
+            }
+            _ => None,
+        }),
+        ImageHydration::Eager,
+    )
+    .await?;
     rows.reverse();
     Ok(TimelinePage {
         items: rows,

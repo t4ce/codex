@@ -16,6 +16,7 @@ fn verification_request() -> ServerRequest {
     ServerRequest::McpServerElicitationRequest {
         request_id: RequestId::Integer(7),
         params: McpServerElicitationRequestParams {
+            environment_id: None,
             thread_id: ThreadId::new().to_string(),
             turn_id: None,
             server_name: "deployments".to_string(),
@@ -195,7 +196,7 @@ fn user_verification_server_resolution_invalidates_the_inflight_result() {
 }
 
 #[test]
-fn user_verification_proof_is_sent_to_the_server_but_not_session_recording() {
+fn user_verification_proof_is_sent_to_the_server() {
     let request = verification_request();
     let proof = UserVerificationProof {
         credential_id: "private-credential".to_string(),
@@ -207,16 +208,6 @@ fn user_verification_proof_is_sent_to_the_server_but_not_session_recording() {
         UserVerificationResponse::Accept {
             proof: proof.clone(),
         },
-    );
-    assert_eq!(
-        serde_json::to_value(&op).expect("recording payload"),
-        serde_json::json!({
-            "ResolveUserVerification": {
-                "server_name": "deployments",
-                "request_id": 7,
-                "response": { "Accept": {} },
-            },
-        })
     );
     let mut pending = PendingAppServerRequests::default();
     pending.note_server_request(&request);

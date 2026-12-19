@@ -1,3 +1,7 @@
+use codex_http_client::HttpClientFactory;
+use codex_http_client::OutboundProxyPolicy;
+use codex_model_provider::create_model_provider;
+use codex_model_provider_info::ModelProviderInfo;
 use codex_protocol::models::FunctionCallOutputContentItem;
 use codex_protocol::models::FunctionCallOutputPayload;
 use codex_protocol::models::ImageDetail;
@@ -7,12 +11,17 @@ use codex_tools::ToolOutput;
 use codex_tools::ToolPayload;
 use pretty_assertions::assert_eq;
 use serde_json::json;
+use std::sync::Arc;
 
 use super::HistoryNotesToolOutput;
+use super::history_notes_tools;
+use crate::backend::HttpBackend;
+use crate::backend::HttpContext;
 
 #[test]
 fn preserves_encrypted_history_output() {
-    let result = HistoryNotesToolOutput::new(json!({"encrypted_output": "enc_payload"}))
+    let response = json!({"encrypted_output": "enc_payload"});
+    let result = HistoryNotesToolOutput::new(response)
         .expect("valid output")
         .to_response_item(
             "call-1",
@@ -37,16 +46,17 @@ fn preserves_encrypted_history_output() {
 
 #[test]
 fn preserves_images_as_separate_output_items_without_logging_bytes() {
-    let output = HistoryNotesToolOutput::new(json!({
+    let response = json!({
         "encrypted_output": "enc_payload",
+        "content": "private text",
         "images": [
             {"data": "cG5n", "mime_type": "image/png", "detail": "original"},
             {"data": "anBlZw==", "mime_type": "image/jpeg", "detail": "low"},
             {"data": "Z2lm", "mime_type": "image/gif"},
             {"data": "d2VicA==", "mime_type": "image/webp", "detail": null}
         ]
-    }))
-    .expect("valid image output");
+    });
+    let output = HistoryNotesToolOutput::new(response).expect("valid image output");
     assert_eq!(
         output.log_output(),
         json!({"encrypted_output": "enc_payload"}).to_string()
@@ -75,25 +85,25 @@ fn preserves_images_as_separate_output_items_without_logging_bytes() {
                 },
                 FunctionCallOutputContentItem::InputImage {
                     image: ImageReference::Inline {
-                        image_url: "data:image/png;base64,cG5n".to_string()
+                        image_url: Arc::from("data:image/png;base64,cG5n")
                     },
                     detail: Some(ImageDetail::Original)
                 },
                 FunctionCallOutputContentItem::InputImage {
                     image: ImageReference::Inline {
-                        image_url: "data:image/jpeg;base64,anBlZw==".to_string()
+                        image_url: Arc::from("data:image/jpeg;base64,anBlZw==")
                     },
                     detail: Some(ImageDetail::Low)
                 },
                 FunctionCallOutputContentItem::InputImage {
                     image: ImageReference::Inline {
-                        image_url: "data:image/gif;base64,Z2lm".to_string()
+                        image_url: Arc::from("data:image/gif;base64,Z2lm")
                     },
                     detail: None
                 },
                 FunctionCallOutputContentItem::InputImage {
                     image: ImageReference::Inline {
-                        image_url: "data:image/webp;base64,d2VicA==".to_string()
+                        image_url: Arc::from("data:image/webp;base64,d2VicA==")
                     },
                     detail: None
                 },
@@ -104,6 +114,9 @@ fn preserves_images_as_separate_output_items_without_logging_bytes() {
 
 #[test]
 fn accepts_empty_attachments_and_legacy_plaintext_results() {
+    let payload = ToolPayload::Function {
+        arguments: "{}".into(),
+    };
     for (result, expected) in [
         (
             json!({"encrypted_output": "enc_payload", "images": []}),
@@ -120,18 +133,50 @@ fn accepts_empty_attachments_and_legacy_plaintext_results() {
     ] {
         let output = HistoryNotesToolOutput::new(result).expect("valid output");
         assert_eq!(
-            output.to_response_item(
-                "call-1",
-                &ToolPayload::Function {
-                    arguments: "{}".to_string()
-                }
-            ),
+            output.code_mode_result(&payload).into_json(),
+            serde_json::Value::Null
+        );
+        assert_eq!(
+            output.to_response_item("call-1", &payload),
             ResponseInputItem::FunctionCallOutput {
                 call_id: "call-1".to_string(),
                 output: expected
             }
         );
     }
+}
+
+#[test]
+fn code_mode_returns_readable_results_and_attachments_only_to_js() {
+    let payload = ToolPayload::Function {
+        arguments: "{}".into(),
+    };
+    let response = json!({
+        "content": "snippet",
+        "images": [{"data":"cG5n","mime_type":"image/png","detail":"original"}]
+    });
+    let output = HistoryNotesToolOutput::for_code_mode(response).unwrap();
+    assert_eq!(
+        output.code_mode_result(&payload).into_json(),
+        json!({
+            "content": "snippet",
+            "attachments": [{"type":"input_image","image_url":"data:image/png;base64,cG5n","detail":"original"}]
+        })
+    );
+    assert_eq!(output.log_output(), "null");
+    assert_eq!(
+        output.post_tool_use_response("call", &payload),
+        Some(serde_json::Value::Null)
+    );
+    assert_eq!(
+        output.to_response_item("call", &payload),
+        ResponseInputItem::FunctionCallOutput {
+            call_id: "call".into(),
+            output: FunctionCallOutputPayload::from_text("[history result]".into()),
+        }
+    );
+    let encrypted = json!({"encrypted_output": "opaque"});
+    assert!(HistoryNotesToolOutput::for_code_mode(encrypted).is_err());
 }
 
 #[test]
@@ -156,8 +201,8 @@ fn rejects_malformed_attachments_instead_of_silently_dropping_them() {
 
 #[test]
 fn sparse_catalog_messages_preserve_defaults_and_explicit_empty_descriptions() {
-    let action = super::HistoryNotesAction::NotesReadFile;
-    let mut expected = action.spec(/*history_messages*/ None, /*notes_messages*/ None);
+    let spec = super::tool_spec::<crate::requests::NotesReadFile, HistoryNotesToolOutput>;
+    let mut expected = spec(/*namespace_description*/ None, /*message*/ None);
     let codex_tools::ToolSpec::Namespace(namespace) = &mut expected else {
         panic!("expected namespace");
     };
@@ -167,22 +212,38 @@ fn sparse_catalog_messages_preserve_defaults_and_explicit_empty_descriptions() {
     };
     tool.description.clear();
     let messages = codex_protocol::openai_models::NotesToolMessages {
-        namespace_description: Some(String::new()),
+        namespace_description: Some("".into()),
         read_file: Some(codex_protocol::openai_models::ToolMessage {
-            description: Some(String::new()),
-            parameters: Some(String::new()),
+            description: Some("".into()),
+            parameters: Some("".into()),
         }),
         ..Default::default()
     };
     assert_eq!(
-        action.spec(/*history_messages*/ None, Some(&messages)),
+        spec(
+            messages.namespace_description.as_deref(),
+            messages.read_file.as_ref()
+        ),
         expected
     );
 }
 
 #[test]
 fn bundled_tool_contracts() {
-    let specs = super::HistoryNotesAction::ALL
-        .map(|action| action.spec(/*history_messages*/ None, /*notes_messages*/ None));
+    let backend = HttpBackend::new(
+        create_model_provider(
+            ModelProviderInfo::create_openai_provider(/*base_url*/ None),
+            /*auth_manager*/ None,
+        ),
+        HttpClientFactory::new(OutboundProxyPolicy::ReqwestDefault),
+        Arc::new(HttpContext {
+            session_id: "session-123".to_owned(),
+            current_agent_name: "/root".to_owned(),
+        }),
+    );
+    let specs: Vec<_> = history_notes_tools(Some(&backend), /*step*/ None)
+        .iter()
+        .map(|tool| tool.spec())
+        .collect();
     insta::assert_snapshot!(serde_json::to_string_pretty(&specs).unwrap());
 }

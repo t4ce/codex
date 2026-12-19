@@ -1,9 +1,8 @@
+pub use auth::McpRequestAuth;
+pub use auth::McpRequestAuthProvider;
 pub use binding::McpBinding;
 pub use binding::McpPermissionSource;
 pub use binding::PreparedMcpCall;
-pub use binding::SEARCH_CONNECTOR;
-pub use binding::SearchDiscovery;
-pub use binding::is_model_search_tool;
 pub use binding_clients::McpResourceListing;
 pub use client_capabilities::client_mcp_extensions;
 pub use client_tool_catalog::CodexAppsToolSnapshot;
@@ -14,11 +13,13 @@ pub use connection_manager::tool_is_model_visible;
 pub use connection_pool::LEASE_META_KEY as MCP_CONNECTION_LEASE_META_KEY;
 pub use connection_pool::McpConnectionPool;
 pub use elicitation::ElicitationLifecycle;
+pub use elicitation::ElicitationPolicy;
 pub use elicitation::ElicitationReviewRequest;
 pub use elicitation::ElicitationReviewer;
 pub use elicitation::ElicitationReviewerHandle;
 pub use ema_auth::ema_auth_scope;
 pub use event_stream::McpEventStreamOpener;
+pub use parent_socket::ParentMcpBindings;
 pub use resource_client::CodexAppsResourceListParams;
 pub use resource_client::McpEventCatalogSnapshot;
 pub use resource_client::McpEventDefinition;
@@ -30,6 +31,7 @@ pub use resource_client::McpResourceClientCacheKey;
 pub use resource_client::McpResourcePage;
 pub use resource_client::McpResourceReadResult;
 pub use resource_client::McpResourceServerCacheKey;
+pub use resource_origin::set_resource_target;
 pub use rmcp::model::ReadResourceRequestParams;
 pub use rmcp_client::MCP_NETWORK_POLICY_META_CAPABILITY;
 pub use runtime::McpRuntime;
@@ -37,6 +39,7 @@ pub use runtime::McpRuntimeContext;
 pub use runtime::McpRuntimeInput;
 pub use runtime::McpStartupPolicy;
 pub use runtime::McpToolCallResult;
+pub use runtime::McpToolStartup;
 pub use runtime::apply_http_headers_helper;
 pub use sandbox_metadata::MCP_SANDBOX_LAUNCHER_META_KEY;
 pub use sandbox_metadata::MCP_SANDBOX_STATE_CAPABILITY;
@@ -67,6 +70,7 @@ pub use catalog::ResolvedMcpServer;
 
 pub use mcp::CODEX_APPS_MCP_SERVER_NAME;
 pub use mcp::DEFAULT_OPTIONAL_MCP_STARTUP_GRACE;
+pub use mcp::McpClientConfig;
 pub use mcp::McpConfig;
 pub use mcp::McpServerPermissions;
 pub use mcp::ToolPluginContext;
@@ -141,6 +145,7 @@ mod executor_environment_http_client;
 pub(crate) mod mcp;
 mod openai_docs_source_attribution;
 mod pagination;
+mod parent_socket;
 mod plugin_config;
 mod resource_client;
 mod resource_origin;
@@ -154,6 +159,14 @@ mod tool_catalog_cache;
 mod tool_request_meta;
 pub(crate) mod tools;
 mod trusted_access;
+<<<<<<< HEAD
 
 #[cfg(target_os = "trueos")]
 pub mod trueos_lico;
+=======
+pub use codex_rmcp_client::McpRequestEdits;
+pub use codex_rmcp_client::McpRequestHook;
+pub use codex_rmcp_client::McpRequestHookProvider;
+pub use codex_rmcp_client::McpRequestLike;
+pub use codex_rmcp_client::MetadataEdit;
+>>>>>>> upstream/main

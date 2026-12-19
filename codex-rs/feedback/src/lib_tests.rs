@@ -2,44 +2,28 @@
 
 //! Unit tests for the crate and its related test suites.
 
-#[cfg(feature = "external-reporting")]
 use std::ffi::OsStr;
 use std::fs;
-#[cfg(feature = "external-reporting")]
 use std::sync::atomic::AtomicUsize;
-#[cfg(feature = "external-reporting")]
 use std::sync::atomic::Ordering;
-#[cfg(feature = "external-reporting")]
 use std::time::Duration;
 
 use super::*;
 use crate::FeedbackDiagnostic;
-#[cfg(feature = "external-reporting")]
-use codex_transport::http::OutboundProxyPolicy;
-#[cfg(feature = "external-reporting")]
+use codex_http_client::OutboundProxyPolicy;
 use flate2::Compression;
-#[cfg(feature = "external-reporting")]
 use flate2::read::GzDecoder;
-#[cfg(feature = "external-reporting")]
 use flate2::write::GzEncoder;
-#[cfg(feature = "external-reporting")]
 use http::StatusCode;
 use pretty_assertions::assert_eq;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
-#[cfg(feature = "external-reporting")]
 use wiremock::Mock;
-#[cfg(feature = "external-reporting")]
 use wiremock::MockServer;
-#[cfg(feature = "external-reporting")]
 use wiremock::ResponseTemplate;
-#[cfg(feature = "external-reporting")]
 use wiremock::matchers::header;
-#[cfg(feature = "external-reporting")]
 use wiremock::matchers::header_exists;
-#[cfg(feature = "external-reporting")]
 use wiremock::matchers::method;
-#[cfg(feature = "external-reporting")]
 use wiremock::matchers::path;
 
 #[test]
@@ -65,17 +49,19 @@ fn logger_layer_filters_noisy_trace_payloads() {
         .with(fb.logger_layer())
         .set_default();
 
-    tracing::trace!(target: "codex_transport::api::responses_websocket_timing", payload = "secret");
+    tracing::trace!(target: "codex_api::responses_websocket_timing", payload = "secret");
     tracing::event!(
         target: "codex_otel.log_only", tracing::Level::INFO,
         event.name = "codex.agent_response", response = "private-agent-response"
     );
     tracing::info!(target: "codex_otel.log_only", rationale = "private-guardian-rationale");
-    tracing::trace!(target: "codex_transport::http::transport", "transport-trace");
-    tracing::trace!(target: "codex_transport::api::sse", "sse-trace");
-    tracing::trace!(target: "codex_transport::api::sse::responses", "nested-sse-trace");
-    tracing::debug!(target: "codex_transport::http::transport", "transport-debug");
-    tracing::debug!(target: "codex_transport::api::sse::responses", "sse-debug");
+    tracing::trace!(target: "codex_http_client::transport", "transport-trace");
+    tracing::trace!(target: "codex_api::sse", "sse-trace");
+    tracing::trace!(target: "codex_api::sse::responses", "nested-sse-trace");
+    tracing::debug!(target: "codex_http_client::transport", "transport-debug");
+    tracing::debug!(target: "codex_api::sse::responses", "sse-debug");
+    tracing::debug!(target: "rmcp::transport::auth", "malformed-resource-secret");
+    tracing::info!(target: "rmcp::transport::auth", "oauth-info");
     tracing::trace!(target: "codex_feedback_test", "unrelated-trace");
     log::trace!(target: "codex_feedback_test", "unrelated-log-trace");
     log::trace!(
@@ -99,6 +85,7 @@ fn logger_layer_filters_noisy_trace_payloads() {
         assert!(!logs.contains(excluded));
     }
     for retained in [
+        "oauth-info",
         "transport-debug",
         "sse-debug",
         "unrelated-trace",
@@ -123,7 +110,6 @@ fn metadata_layer_records_tags_from_feedback_target() {
     pretty_assertions::assert_eq!(snap.tags.get("cached").map(String::as_str), Some("true"));
 }
 
-#[cfg(feature = "external-reporting")]
 async fn upload_test_feedback(
     feedback: &CodexFeedback,
     dsn: &str,
@@ -138,6 +124,7 @@ async fn upload_test_feedback(
                 reason: Some("private feedback"),
                 tags: None,
                 include_logs: true,
+                rollouts: Default::default(),
                 extra_attachments,
                 extra_attachment_paths: &[],
                 session_source: Some(SessionSource::Cli),
@@ -146,12 +133,12 @@ async fn upload_test_feedback(
             &HttpClientFactory::new(OutboundProxyPolicy::ReqwestDefault),
             dsn,
             Instant::now() + UPLOAD_TIMEOUT,
+            |_| {},
         )
         .await
 }
 
 #[tokio::test]
-#[cfg(feature = "external-reporting")]
 async fn feedback_upload_allows_slow_reports() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
@@ -175,7 +162,6 @@ async fn feedback_upload_allows_slow_reports() {
 }
 
 #[tokio::test]
-#[cfg(feature = "external-reporting")]
 async fn feedback_upload_deadline_stops_retries_and_later_attachments() {
     let server = MockServer::start().await;
     let attempt = AtomicUsize::default();
@@ -212,6 +198,7 @@ async fn feedback_upload_deadline_stops_retries_and_later_attachments() {
                 reason: None,
                 tags: None,
                 include_logs: true,
+                rollouts: Default::default(),
                 extra_attachments: attachments.into(),
                 extra_attachment_paths: &[],
                 session_source: Some(SessionSource::Cli),
@@ -220,6 +207,7 @@ async fn feedback_upload_deadline_stops_retries_and_later_attachments() {
             &HttpClientFactory::new(OutboundProxyPolicy::ReqwestDefault),
             &dsn,
             Instant::now() + Duration::from_secs(/*secs*/ 8),
+            |_| {},
         ),
     )
     .await
@@ -235,7 +223,6 @@ async fn feedback_upload_deadline_stops_retries_and_later_attachments() {
 }
 
 #[tokio::test]
-#[cfg(feature = "external-reporting")]
 async fn feedback_upload_retries_diagnostics_without_replaying_core() {
     let server = MockServer::start().await;
     let attempt = AtomicUsize::default();
@@ -295,7 +282,6 @@ async fn feedback_upload_retries_diagnostics_without_replaying_core() {
 }
 
 #[tokio::test]
-#[cfg(feature = "external-reporting")]
 async fn feedback_upload_delivers_large_files_intact() {
     let suffix = ThreadId::new();
     let first_path = std::env::temp_dir().join(format!("feedback-first-{suffix}.jsonl"));
@@ -354,6 +340,7 @@ async fn feedback_upload_delivers_large_files_intact() {
                 reason: Some("large diagnostic upload"),
                 tags: None,
                 include_logs: false,
+                rollouts: Default::default(),
                 extra_attachments: Vec::new(),
                 extra_attachment_paths: &[
                     FeedbackAttachmentPath {
@@ -375,6 +362,7 @@ async fn feedback_upload_delivers_large_files_intact() {
             &HttpClientFactory::new(OutboundProxyPolicy::ReqwestDefault),
             &format!("http://public@{}/42", server.address()),
             Instant::now() + UPLOAD_TIMEOUT,
+            |_| {},
         )
         .await
         .unwrap();
@@ -428,7 +416,6 @@ async fn feedback_upload_delivers_large_files_intact() {
 }
 
 #[tokio::test]
-#[cfg(feature = "external-reporting")]
 async fn feedback_upload_reports_unreadable_or_oversized_attachments() {
     let oversized_path =
         std::env::temp_dir().join(format!("feedback-oversized-{}", ThreadId::new()));
@@ -455,6 +442,7 @@ async fn feedback_upload_reports_unreadable_or_oversized_attachments() {
                     reason: None,
                     tags: None,
                     include_logs: false,
+                    rollouts: Default::default(),
                     extra_attachments: Vec::new(),
                     extra_attachment_paths: &[FeedbackAttachmentPath {
                         path,
@@ -466,6 +454,7 @@ async fn feedback_upload_reports_unreadable_or_oversized_attachments() {
                 &HttpClientFactory::new(OutboundProxyPolicy::ReqwestDefault),
                 &format!("http://public@{}/42", server.address()),
                 Instant::now() + UPLOAD_TIMEOUT,
+                |_| {},
             )
             .await;
         assert_eq!(
@@ -481,7 +470,6 @@ async fn feedback_upload_reports_unreadable_or_oversized_attachments() {
 }
 
 #[tokio::test]
-#[cfg(feature = "external-reporting")]
 async fn feedback_upload_stops_diagnostics_for_sentry_rate_limits() {
     for (accepted_before_limit, rate_limit) in [
         (1, ResponseTemplate::new(StatusCode::TOO_MANY_REQUESTS)),
@@ -544,7 +532,6 @@ async fn feedback_upload_stops_diagnostics_for_sentry_rate_limits() {
 }
 
 #[tokio::test]
-#[cfg(feature = "external-reporting")]
 async fn feedback_upload_reports_rejected_sentry_response_without_exposing_feedback() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
@@ -567,7 +554,6 @@ async fn feedback_upload_reports_rejected_sentry_response_without_exposing_feedb
 }
 
 #[tokio::test]
-#[cfg(feature = "external-reporting")]
 async fn feedback_upload_does_not_forward_private_data_to_redirect_target() {
     let sentry_server = MockServer::start().await;
     let redirect_target = MockServer::start().await;
@@ -596,7 +582,6 @@ async fn feedback_upload_does_not_forward_private_data_to_redirect_target() {
 }
 
 #[tokio::test]
-#[cfg(feature = "external-reporting")]
 async fn feedback_upload_reports_transport_failures() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0")
         .expect("unused local address should be available");
@@ -612,13 +597,12 @@ async fn feedback_upload_reports_transport_failures() {
 
     assert!(
         error
-            .downcast_ref::<codex_transport::http::RouteAwareRequestError>()
-            .is_some_and(codex_transport::http::RouteAwareRequestError::is_connect)
+            .downcast_ref::<codex_http_client::RouteAwareRequestError>()
+            .is_some_and(codex_http_client::RouteAwareRequestError::is_connect)
     );
 }
 
 #[test]
-#[cfg(feature = "external-reporting")]
 fn feedback_attachments_gate_connectivity_diagnostics() {
     let extra_filename = format!("codex-feedback-extra-{}.jsonl", ThreadId::new());
     let extra_path = std::env::temp_dir().join(&extra_filename);
@@ -640,6 +624,7 @@ fn feedback_attachments_gate_connectivity_diagnostics() {
         .feedback_attachments(
             &sentry::protocol::EnvelopeHeaders::default(),
             /*include_logs*/ true,
+            Default::default(),
             vec![FeedbackAttachment {
                 filename: DOCTOR_REPORT_ATTACHMENT_FILENAME.to_string(),
                 content_type: Some("application/json".to_string()),
@@ -687,6 +672,7 @@ fn feedback_attachments_gate_connectivity_diagnostics() {
         .feedback_attachments(
             &sentry::protocol::EnvelopeHeaders::default(),
             /*include_logs*/ true,
+            Default::default(),
             Vec::new(),
             &[],
             Some(vec![1]),
@@ -706,7 +692,6 @@ fn feedback_attachments_gate_connectivity_diagnostics() {
 }
 
 #[test]
-#[cfg(feature = "external-reporting")]
 fn path_backed_attachments_use_binary_content_types() {
     let suffix = ThreadId::new();
     let gzip_filename = format!("codex-desktop-app-logs-{suffix}.tar.gz");
@@ -723,6 +708,7 @@ fn path_backed_attachments_use_binary_content_types() {
         .feedback_attachments(
             &sentry::protocol::EnvelopeHeaders::default(),
             /*include_logs*/ false,
+            Default::default(),
             Vec::new(),
             &[
                 FeedbackAttachmentPath {

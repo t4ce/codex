@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use codex_models_manager::CatalogLookupPurpose;
 use codex_models_manager::manager::RefreshStrategy;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
@@ -47,6 +48,7 @@ fn spawn_with_interval(
             let Some(model_catalog) = model_catalog.upgrade() else {
                 break;
             };
+<<<<<<< HEAD
             let refresh = model_catalog.list_models(RefreshStrategy::Online);
             let result = if initial_refresh {
                 initial_refresh = false;
@@ -55,6 +57,12 @@ fn spawn_with_interval(
                 refresh.await
             };
             if let Err(err) = result {
+=======
+            if let Err(err) = CatalogLookupPurpose::Maintenance
+                .scope(model_catalog.list_models(RefreshStrategy::Online))
+                .await
+            {
+>>>>>>> upstream/main
                 // Parser diagnostics can include provider credentials from the source TOML.
                 tracing::warn!(error_kind = ?err.kind(), "model catalog refresh blocked by provider requirements");
             }

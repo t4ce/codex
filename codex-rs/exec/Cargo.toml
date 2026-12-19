@@ -45,6 +45,7 @@ codex-otel = { workspace = true }
 codex-protocol = { workspace = true }
 codex-rollout = { workspace = true }
 codex-utils-paths = { workspace = true }
+codex-user-input = { workspace = true }
 codex-utils-cli = { workspace = true }
 codex-utils-oss = { workspace = true }
 codex-utils-sandbox-summary = { workspace = true }
@@ -69,6 +70,8 @@ ts-rs = { workspace = true, features = [
 ] }
 uuid = { workspace = true }
 
+[target.'cfg(unix)'.dependencies]
+rustix = { workspace = true, features = ["event"] }
 
 [dev-dependencies]
 assert_cmd = { workspace = true }

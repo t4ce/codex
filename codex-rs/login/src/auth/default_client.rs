@@ -4,6 +4,19 @@
 //! Use [`crate::default_client`] or [`codex_login::default_client`] from other crates in this
 //! workspace.
 
+<<<<<<< HEAD
+=======
+use codex_http_client::BuildRouteAwareHttpClientError;
+use codex_http_client::ClientRouteClass;
+use codex_http_client::HttpClient;
+use codex_http_client::HttpClientBuilder;
+use codex_http_client::HttpClientFactory;
+use codex_http_client::HttpClientReuseKey;
+use codex_http_client::OutboundProxyPolicy;
+pub use codex_http_client::RequestBuilder as CodexRequestBuilder;
+use codex_http_client::ReqwestTransport;
+use codex_http_client::RouteAwareClientPool;
+>>>>>>> upstream/main
 use codex_terminal_detection::user_agent;
 use codex_transport::http::BuildRouteAwareHttpClientError;
 use codex_transport::http::ClientRouteClass;
@@ -17,6 +30,7 @@ use codex_transport::http::RouteAwareClientPool;
 use http::HeaderMap;
 use http::HeaderValue;
 use http::header::USER_AGENT;
+use std::sync::Arc;
 use std::sync::LazyLock;
 use std::sync::Mutex;
 use std::sync::RwLock;
@@ -263,11 +277,32 @@ pub fn create_client_for_route(
     route_class: ClientRouteClass,
     redirect_policy: ClientRedirectPolicy,
 ) -> Result<HttpClient, BuildRouteAwareHttpClientError> {
+    create_client_for_route_with_settings(
+        http_client_factory,
+        request_url,
+        route_class,
+        redirect_policy,
+        /*settings*/ None,
+    )
+}
+
+/// Optionally bind immediate and lazy client builds to the captured settings.
+pub fn create_client_for_route_with_settings(
+    http_client_factory: &HttpClientFactory,
+    request_url: &str,
+    route_class: ClientRouteClass,
+    redirect_policy: ClientRedirectPolicy,
+    settings: Option<Arc<HttpClientReuseKey>>,
+) -> Result<HttpClient, BuildRouteAwareHttpClientError> {
     let legacy_fallback = redirect_policy == ClientRedirectPolicy::Default
         || !http_client_factory.protects_sensitive_headers();
     let builder = match redirect_policy {
         ClientRedirectPolicy::Default => default_http_client_builder(),
         ClientRedirectPolicy::Reject => default_http_client_builder().without_redirects(),
+    };
+    let builder = match settings {
+        Some(key) => builder.with_reuse_key(key),
+        None => builder,
     };
     create_client_for_route_with_builder(
         http_client_factory,

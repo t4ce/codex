@@ -11,7 +11,8 @@ use crate::session::session::Session;
 use codex_protocol::error::Result as CodexResult;
 use codex_protocol::turn_input::NotSubmittedReason;
 use codex_protocol::turn_input::TurnInput;
-use codex_protocol::turn_input::TurnInputRequest;
+type TurnInputRequest =
+    codex_protocol::turn_input::TurnInputRequest<codex_user_input::ResolvedUserInput>;
 use codex_protocol::turn_input::TurnInputSubmission;
 use std::sync::Arc;
 
@@ -48,7 +49,9 @@ pub(super) async fn submit(
     }
     // Calling start-or-steer requests work.
     communication.trigger_turn = true;
-    let pending = PendingAgentMessage::from(communication);
+    // A hosted dispatch has no native receipt with the issuing response ID.
+    let mut pending = PendingAgentMessage::from(communication);
+    pending.predecessor = Some(crate::agent_communication::SamplingPredecessor(None));
     // Bound the future layout depth of this additional native-delivery path.
     Box::pin(handlers::inter_agent_communication(
         session,

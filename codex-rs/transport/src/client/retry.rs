@@ -56,6 +56,7 @@ pub fn backoff(base: Duration, attempt: u64) -> Duration {
 pub enum RetryOperation {
     HttpRequest,
     Sampling,
+    LocalCompaction,
     RemoteCompactionV2,
 }
 
@@ -64,9 +65,16 @@ pub enum RetryOperation {
 macro_rules! record_retry {
     ($attempt:expr, $delay:expr, $operation:expr $(,)?) => {{
         let (layer, operation) = match $operation {
+<<<<<<< HEAD:codex-rs/transport/src/client/retry.rs
             $crate::client::RetryOperation::HttpRequest => ("http", "request"),
             $crate::client::RetryOperation::Sampling => ("stream", "sampling"),
             $crate::client::RetryOperation::RemoteCompactionV2 => ("stream", "remote_compaction_v2"),
+=======
+            $crate::RetryOperation::HttpRequest => ("http", "request"),
+            $crate::RetryOperation::Sampling => ("stream", "sampling"),
+            $crate::RetryOperation::LocalCompaction => ("stream", "local_compaction"),
+            $crate::RetryOperation::RemoteCompactionV2 => ("stream", "remote_compaction_v2"),
+>>>>>>> upstream/main:codex-rs/codex-client/src/retry.rs
         };
 
         ::tracing::event!(

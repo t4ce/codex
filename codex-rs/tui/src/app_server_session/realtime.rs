@@ -1,7 +1,9 @@
 //! App-server signaling for TUI-owned realtime WebRTC sessions.
 
 use super::AppServerSession;
+use codex_app_server_client::AppServerRequestHandle;
 use codex_app_server_protocol::ClientRequest;
+use codex_app_server_protocol::RequestId;
 use codex_app_server_protocol::ThreadRealtimeAppendSpeechParams;
 use codex_app_server_protocol::ThreadRealtimeAppendSpeechResponse;
 use codex_app_server_protocol::ThreadRealtimeStartParams;
@@ -14,12 +16,14 @@ use codex_protocol::protocol::RealtimeConversationVersion;
 use codex_protocol::protocol::RealtimeOutputModality;
 use color_eyre::eyre::Result;
 use color_eyre::eyre::WrapErr;
+use uuid::Uuid;
 
 impl AppServerSession {
     pub(crate) async fn thread_realtime_start(
         &mut self,
         thread_id: ThreadId,
         call_id: String,
+        voice_session_id: Uuid,
     ) -> Result<()> {
         let request_id = self.next_request_id();
         let _: ThreadRealtimeStartResponse = self
@@ -43,14 +47,13 @@ impl AppServerSession {
                     realtime_start_instructions: None,
                     realtime_end_instructions: None,
                     prompt: None,
-                    realtime_session_id: Some(thread_id.to_string()),
-                    voice_session_id: None,
+                    realtime_session_id: Some(call_id.clone()),
+                    voice_session_id: Some(voice_session_id.to_string()),
                     transport: Some(ThreadRealtimeStartTransport::ExistingCall {
                         // The TUI owns the peer connection and has already negotiated this call.
                         call_id,
                     }),
                     version: Some(RealtimeConversationVersion::V3),
-                    voice: None,
                 },
             })
             .await
@@ -60,8 +63,15 @@ impl AppServerSession {
 
     pub(crate) async fn thread_realtime_stop(&mut self, thread_id: ThreadId) -> Result<()> {
         let request_id = self.next_request_id();
-        let _: ThreadRealtimeStopResponse = self
-            .request_handle
+        Self::stop_realtime_on(&self.request_handle, request_id, thread_id).await
+    }
+
+    pub(crate) async fn stop_realtime_on(
+        handle: &AppServerRequestHandle,
+        request_id: RequestId,
+        thread_id: ThreadId,
+    ) -> Result<()> {
+        let _: ThreadRealtimeStopResponse = handle
             .request_typed(ClientRequest::ThreadRealtimeStop {
                 request_id,
                 params: ThreadRealtimeStopParams {

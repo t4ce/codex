@@ -36,6 +36,7 @@ use crate::state::BlockedRequestArgs;
 use crate::state::NetworkProxyState;
 use crate::upstream::UpstreamClient;
 use crate::upstream::proxy_for_connect;
+use crate::upstream::upstream_proxy_connector;
 use anyhow::Context as _;
 use anyhow::Result;
 use codex_network_foundation::ensure_rustls_crypto_provider;
@@ -61,7 +62,6 @@ use rama_http::headers::HeaderMapExt;
 use rama_http::headers::Host;
 use rama_http::layer::remove_header::RemoveResponseHeaderLayer;
 use rama_http::matcher::MethodMatcher;
-use rama_http_backend::client::proxy::layer::HttpProxyConnector;
 use rama_http_backend::server::HttpServer;
 use rama_http_backend::server::layer::upgrade::UpgradeLayer;
 use rama_http_backend::server::layer::upgrade::Upgraded;
@@ -134,18 +134,16 @@ pub async fn run_http_proxy_with_std_listener(
     run_http_proxy_with_listener(state, listener, policy_decider, environment_id, guard).await
 }
 
-async fn run_http_proxy_with_listener(
+pub(crate) async fn run_http_proxy_with_listener(
     state: Arc<NetworkProxyState>,
     listener: TcpListener,
     policy_decider: Option<Arc<dyn NetworkPolicyDecider>>,
     environment_id: Option<String>,
     guard: ShutdownGuard,
 ) -> Result<()> {
-    let addr = listener
-        .local_addr()
-        .context("read HTTP proxy listener local addr")?;
-
-    info!("HTTP proxy listening on {addr}");
+    if let Ok(addr) = listener.local_addr() {
+        info!("HTTP proxy listening on {addr}");
+    }
 
     listener
         .serve_graceful(
@@ -243,7 +241,6 @@ async fn http_connect_accept(
         .await);
     }
 
-    let disconnect = NetworkRequestDisconnect::default();
     let mut request = NetworkPolicyRequest::new(NetworkPolicyRequestArgs {
         protocol: NetworkProtocol::HttpsConnect,
         host: host.clone(),
@@ -255,57 +252,34 @@ async fn http_connect_accept(
         exec_policy_hint: None,
     });
 
-    request.disconnect = Some(disconnect.clone());
-    match disconnect
-        .track_http_request(
-            started_at,
-            evaluate_host_policy_for_dial(
-                &app_state,
-                policy_decider.as_ref(),
-                &request,
-                Some((&authority, req.extensions_mut())),
-            ),
-        )
-        .await
+    if let Some(decider) = policy_decider.as_ref()
+        && crate::transaction::requires_review(&app_state, decider, &request)
+            .await
+            .map_err(|err| internal_error("failed to evaluate CONNECT policy", err))?
     {
-        Ok(NetworkDecision::Deny {
-            reason,
-            source,
-            decision,
-        }) => {
-            let details = PolicyDecisionDetails {
-                decision,
-                reason: &reason,
-                source,
-                protocol: NetworkProtocol::HttpsConnect,
-                host: &host,
-                port: authority.port,
-            };
-            let _ = app_state
-                .record_blocked(BlockedRequest::new(BlockedRequestArgs {
-                    host: host.clone(),
-                    reason: reason.clone(),
-                    client: client.clone(),
-                    method: Some("CONNECT".to_string()),
-                    mode: None,
-                    protocol: "http-connect".to_string(),
-                    decision: Some(details.decision.as_str().to_string()),
-                    source: Some(details.source.as_str().to_string()),
-                    port: Some(authority.port),
-                }))
-                .await;
-            let client = client.as_deref().unwrap_or_default();
-            warn!("CONNECT blocked (client={client}, host={host}, reason={reason})");
-            return Err(blocked_text_with_details(&reason, &details));
-        }
-        Ok(NetworkDecision::Allow) => {
-            let client = client.as_deref().unwrap_or_default();
-            info!("CONNECT allowed (client={client}, host={host})");
-        }
-        Err(err) => {
-            error!("failed to evaluate host for CONNECT {host}: {err}");
-            return Err(text_response(StatusCode::INTERNAL_SERVER_ERROR, "error"));
-        }
+        // Only accept the local TLS handshake. Each inner request needs separate approval.
+        req.extensions_mut().insert(Arc::new(mitm::RequestReview {
+            decider: Arc::clone(decider),
+            request,
+            authority: authority.clone(),
+        }));
+    } else {
+        let disconnect = NetworkRequestDisconnect::default();
+        request.disconnect = Some(disconnect.clone());
+        let decision = disconnect
+            .track_http_request(
+                started_at,
+                evaluate_host_policy_for_dial(
+                    &app_state,
+                    policy_decider.as_ref(),
+                    &request,
+                    Some((&authority, req.extensions_mut())),
+                ),
+            )
+            .await;
+        enforce_https_decision(&app_state, &request, decision).await?;
+        let client = client.as_deref().unwrap_or_default();
+        info!("CONNECT allowed (client={client}, host={host})");
     }
 
     let mode = app_state
@@ -328,7 +302,8 @@ async fn http_connect_accept(
         }
     };
     let brokered_http = matches!(host_mitm_requirement, HostMitmRequirement::Credential(protocols) if protocols.http);
-    let connect_mitm_mode = if mode == NetworkMode::Limited && !brokered_http {
+    let requires_review = req.extensions().contains::<Arc<mitm::RequestReview>>();
+    let connect_mitm_mode = if requires_review || (mode == NetworkMode::Limited && !brokered_http) {
         ConnectMitmMode::Enabled
     } else {
         match host_mitm_requirement {
@@ -341,7 +316,7 @@ async fn http_connect_accept(
     };
 
     if connect_mitm_mode == ConnectMitmMode::Enabled && mitm_state.is_none() {
-        // Limited-mode enforcement and host-specific hooks require interception. Credential-only
+        // Request review, limited mode, and host-specific hooks require interception. Credential-only
         // interception is deferred until the upgraded stream presents a supported protocol.
         emit_http_block_decision_audit_event(
             &app_state,
@@ -401,17 +376,58 @@ async fn http_connect_accept(
     ))
 }
 
+pub(crate) async fn enforce_https_decision(
+    state: &NetworkProxyState,
+    request: &NetworkPolicyRequest,
+    result: Result<NetworkDecision>,
+) -> Result<(), Response> {
+    let NetworkDecision::Deny {
+        reason,
+        source,
+        decision,
+    } = result.map_err(|err| internal_error("failed to evaluate HTTPS policy", err))?
+    else {
+        return Ok(());
+    };
+    let details = PolicyDecisionDetails {
+        decision,
+        reason: &reason,
+        source,
+        protocol: request.protocol,
+        host: &request.host,
+        port: request.port,
+    };
+    let _ = state
+        .record_blocked(BlockedRequest::new(BlockedRequestArgs {
+            host: request.host.clone(),
+            reason: reason.clone(),
+            client: request.client_addr.clone(),
+            method: request.method.clone(),
+            mode: None,
+            protocol: "http-connect".to_string(),
+            decision: Some(decision.as_str().to_string()),
+            source: Some(source.as_str().to_string()),
+            port: Some(request.port),
+        }))
+        .await;
+    let client = request.client_addr.as_deref().unwrap_or_default();
+    warn!(
+        "HTTPS blocked (client={client}, host={}, reason={reason})",
+        request.host
+    );
+    Err(blocked_text_with_details(&reason, &details))
+}
+
 async fn http_connect_proxy(upgraded: Upgraded) -> Result<(), Infallible> {
     let mode = upgraded
         .extensions()
         .get::<NetworkMode>()
         .copied()
         .unwrap_or(NetworkMode::Full);
-    let connect_mitm_mode = upgraded
-        .extensions()
-        .get::<ConnectMitmMode>()
-        .copied()
-        .unwrap_or(ConnectMitmMode::Disabled);
+    let Some(connect_mitm_mode) = upgraded.extensions().get::<ConnectMitmMode>().copied() else {
+        warn!("CONNECT missing interception policy");
+        return Ok(());
+    };
     let result: Result<(), OpaqueError> = match connect_mitm_mode {
         ConnectMitmMode::Disabled => forward_connect_tunnel(upgraded).await,
         ConnectMitmMode::Enabled => mitm_connect_tunnel(upgraded).await,
@@ -497,10 +513,10 @@ where
             false
         }
     };
-    let proxy = if allow_upstream_proxy {
+    let (proxy, connect_call_id) = if allow_upstream_proxy {
         proxy_for_connect(&authority, &app_state)
     } else {
-        None
+        (None, None)
     };
     match proxy.as_ref() {
         Some(proxy) => info!(
@@ -520,7 +536,8 @@ where
 
     let req = TcpRequest::new_with_extensions(authority.clone(), extensions)
         .with_protocol(Protocol::HTTPS);
-    let proxy_connector = HttpProxyConnector::optional(TargetCheckedTcpConnector::new(app_state));
+    let proxy_connector =
+        upstream_proxy_connector(TargetCheckedTcpConnector::new(app_state), connect_call_id);
     let tls_config = TlsConnectorDataBuilder::new()
         .with_alpn_protocols_http_auto()
         .build();
@@ -796,17 +813,27 @@ async fn http_plain_proxy(
         exec_policy_hint: None,
     });
 
+    let mut reviewed = false;
     request.disconnect = Some(disconnect.clone());
     match disconnect
-        .track_http_request(
-            started_at,
+        .track_http_request(started_at, async {
+            if let Some(decider) = &policy_decider
+                && crate::transaction::requires_review(&app_state, decider, &request).await?
+            {
+                reviewed = true;
+                return crate::transaction::evaluate(
+                    &app_state, decider, &request, &authority, &mut req,
+                )
+                .await;
+            }
             evaluate_host_policy_for_dial(
                 &app_state,
                 policy_decider.as_ref(),
                 &request,
                 Some((&authority, req.extensions_mut())),
-            ),
-        )
+            )
+            .await
+        })
         .await
     {
         Ok(NetworkDecision::Deny {
@@ -1026,7 +1053,7 @@ async fn http_plain_proxy(
         Ok(allow) => allow,
         Err(resp) => return Ok(resp),
     };
-    let client = if allow_upstream_proxy {
+    let client = if allow_upstream_proxy && !reviewed {
         UpstreamClient::from_env_proxy(app_state.clone())
     } else {
         UpstreamClient::direct(app_state.clone())
@@ -1716,9 +1743,11 @@ mod tests {
     #[tokio::test]
     async fn http_connect_accept_blocks_hooked_host_in_full_mode_without_mitm_state() {
         let mut policy = NetworkProxyConfig {
+            // Reach the MITM check without requiring public DNS for the test host.
+            allow_local_binding: Some(true),
             mitm: true,
             mitm_hooks: vec![crate::mitm_hook::MitmHookConfig {
-                host: "api.github.com".to_string(),
+                host: "hook.example.invalid".to_string(),
                 matcher: crate::mitm_hook::MitmHookMatchConfig {
                     methods: vec!["POST".to_string()],
                     path_prefixes: vec!["/repos/openai/".to_string()],
@@ -1728,13 +1757,13 @@ mod tests {
             }],
             ..Default::default()
         };
-        policy.set_allowed_domains(vec!["api.github.com".to_string()]);
+        policy.set_allowed_domains(vec!["hook.example.invalid".to_string()]);
         let state = Arc::new(network_proxy_state_for_policy(policy));
 
         let mut req = Request::builder()
             .method(Method::CONNECT)
-            .uri("https://api.github.com:8443")
-            .header("host", "api.github.com:8443")
+            .uri("https://hook.example.invalid:8443")
+            .header("host", "hook.example.invalid:8443")
             .body(Body::empty())
             .unwrap();
         req.extensions_mut().insert(state);
@@ -1837,6 +1866,119 @@ mod tests {
         proxy_task.abort();
         let _ = proxy_task.await;
         target_task.await.expect("target task should finish");
+    }
+
+    #[tokio::test]
+    async fn inbound_connect_attributes_the_selected_upstream() {
+        use tokio::io::AsyncBufReadExt;
+        use tokio::io::BufReader;
+        use tokio::process::Command;
+
+        const CHILD_ENV: &str = "CODEX_TEST_INBOUND_CONNECT_ATTRIBUTION";
+        const TARGET: &str = "same.example:443";
+        const HEADER: &str = "x-openai-internal-tool-call-id";
+        const CALL_ID: &str = "controller-call";
+        const TUNNEL_BYTES: &[u8] = b"tunnel ready";
+
+        async fn read_http_head(stream: &mut BufReader<tokio::net::TcpStream>) -> String {
+            let mut head = String::new();
+            loop {
+                let previous_len = head.len();
+                assert_ne!(stream.read_line(&mut head).await.unwrap(), 0, "early EOF");
+                if &head[previous_len..] == "\r\n" {
+                    return head;
+                }
+            }
+        }
+
+        if std::env::var_os(CHILD_ENV).is_some() {
+            let mut config = NetworkProxyConfig {
+                allow_local_binding: Some(true),
+                ..NetworkProxyConfig::default()
+            };
+            config.set_allowed_domains(vec!["same.example".to_string()]);
+            let mut state = network_proxy_state_for_policy(config);
+            state.set_process_log_metadata(crate::NetworkProxyProcessLogMetadata {
+                tool_call_id: Some(CALL_ID.to_string()),
+                ..Default::default()
+            });
+            let listener = StdTcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+            let proxy_addr = listener.local_addr().unwrap();
+            let lifecycle = crate::connection_lifecycle::ConnectionLifecycle::new();
+            let proxy_task = tokio::spawn(run_http_proxy_with_std_listener(
+                Arc::new(state),
+                listener,
+                /*policy_decider*/ None,
+                /*environment_id*/ None,
+                lifecycle.guard(),
+            ));
+            let mut stream =
+                BufReader::new(tokio::net::TcpStream::connect(proxy_addr).await.unwrap());
+            let connect = format!(
+                "CONNECT {TARGET} HTTP/1.1\r\nHost: {TARGET}\r\n{HEADER}: guest-value\r\n\r\n"
+            );
+            stream
+                .get_mut()
+                .write_all(connect.as_bytes())
+                .await
+                .unwrap();
+            let response = read_http_head(&mut stream).await;
+            assert!(response.starts_with("HTTP/1.1 200 "), "{response}");
+            let mut tunnel_bytes = [0; TUNNEL_BYTES.len()];
+            stream.read_exact(&mut tunnel_bytes).await.unwrap();
+            assert_eq!(&tunnel_bytes, TUNNEL_BYTES);
+            proxy_task.abort();
+            return;
+        }
+
+        let listener = TokioTcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        let upstream = format!("http://{}", listener.local_addr().unwrap());
+        let mut child = Command::new(std::env::current_exe().unwrap());
+        child
+            .args([
+                "--exact",
+                concat!(
+                    module_path!(),
+                    "::inbound_connect_attributes_the_selected_upstream"
+                )
+                .split_once("::")
+                .unwrap()
+                .1,
+                "--nocapture",
+            ])
+            .env(CHILD_ENV, "1")
+            .env("HTTPS_PROXY", &upstream)
+            .env("CODEX_TOOL_CALL_ATTRIBUTION_PROXY", &upstream)
+            .kill_on_drop(true);
+        let capture = async {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut stream = BufReader::new(stream);
+            let head = read_http_head(&mut stream).await;
+            stream
+                .get_mut()
+                .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+                .await
+                .unwrap();
+            stream.get_mut().write_all(TUNNEL_BYTES).await.unwrap();
+            head
+        };
+        let (output, head) = timeout(Duration::from_secs(10), async {
+            tokio::join!(child.output(), capture)
+        })
+        .await
+        .expect("inbound CONNECT should reach the configured upstream");
+        let output = output.unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert!(head.starts_with(&format!("CONNECT {TARGET} HTTP/1.1\r\n")));
+        let ids: Vec<_> = head
+            .lines()
+            .filter_map(|line| line.split_once(':'))
+            .filter(|(name, _)| name.eq_ignore_ascii_case(HEADER))
+            .map(|(_, value)| value.trim())
+            .collect();
+        assert_eq!(ids, vec![CALL_ID]);
     }
 
     #[tokio::test]

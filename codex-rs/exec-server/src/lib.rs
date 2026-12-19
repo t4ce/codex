@@ -1,3 +1,4 @@
+mod account_auth;
 mod arg0_exec_helper;
 mod capability_discovery;
 mod capability_discovery_cache;
@@ -20,6 +21,7 @@ mod file_handle;
 mod forward;
 mod fs_helper;
 mod fs_helper_main;
+mod fs_helper_pool;
 mod fs_sandbox;
 #[cfg(any(target_os = "trueos", test))]
 mod native_file_system;
@@ -37,6 +39,7 @@ mod network_policy_decisions;
 mod no_follow;
 mod noise_channel;
 mod noise_relay;
+mod plugin_reconcile;
 mod process;
 mod process_sandbox;
 mod process_telemetry;
@@ -76,6 +79,8 @@ use codex_exec_server_protocol as protocol;
 pub const CODEX_EXEC_SERVER_EXIT_ON_STDIN_CLOSE_ENV_VAR: &str =
     "CODEX_EXEC_SERVER_EXIT_ON_STDIN_CLOSE";
 
+pub use account_auth::ReloadingChatgptAuthProvider;
+pub use account_auth::chatgpt_auth_provider;
 pub use arg0_exec_helper::CODEX_ARG0_EXEC_HELPER_ARG1;
 pub use arg0_exec_helper::main as run_arg0_exec_helper_main;
 pub use capability_discovery::CapabilityDiscoveryError;
@@ -119,6 +124,7 @@ pub use codex_file_system::WalkOptions;
 pub use codex_file_system::WalkOutcome;
 pub use codex_file_system::WindowsSandboxSelection;
 pub use codex_file_system::WriteFileOptions;
+pub use codex_network_proxy::TcpUpstreamProxy;
 pub use codex_protocol::shell_environment::CODEX_EXEC_SERVER_NOISE_AUTH_TOKEN_ENV_VAR;
 pub use environment::CODEX_EXEC_SERVER_NOISE_CHATGPT_ACCOUNT_ID_ENV_VAR;
 pub use environment::CODEX_EXEC_SERVER_NOISE_ENVIRONMENT_ID_ENV_VAR;
@@ -130,12 +136,14 @@ pub use environment::EnvironmentConnectionState;
 pub use environment::EnvironmentManager;
 pub use environment::EnvironmentObservedStatus;
 pub use environment::EnvironmentReadyInfo;
+pub use environment::ExecutorPolicyInputs;
 pub use environment::LOCAL_ENVIRONMENT_ID;
 pub use environment::MAX_SELECTED_CAPABILITY_ROOTS;
 pub use environment::REMOTE_ENVIRONMENT_ID;
 pub use environment::RemoteEnvironmentOptions;
 pub use environment::supports_capability_discovery_v2;
 pub use environment_bootstrap::PreparedEnvironmentManager;
+pub use environment_config::ExecutorConfigConnection;
 pub use environment_provider::DefaultEnvironmentProvider;
 pub use environment_provider::EnvironmentProvider;
 pub use environment_provider::EnvironmentProviderFuture;
@@ -153,12 +161,14 @@ pub use no_follow::BoundOutput;
 pub use noise_channel::NoiseChannelError;
 pub use noise_channel::NoiseChannelIdentity;
 pub use noise_channel::NoiseChannelPublicKey;
+pub use plugin_reconcile::ExecutorPluginConfig;
 pub use process::ExecBackend;
 pub use process::ExecBackendFuture;
 pub use process::ExecProcess;
 pub use process::ExecProcessEvent;
 pub use process::ExecProcessEventReceiver;
 pub use process::ExecProcessFuture;
+pub use process::ExecStartOptions;
 pub use process::StartedExecProcess;
 pub use protocol::ByteChunk;
 pub use protocol::CAPABILITIES_DISCOVER_V2_METHOD;
@@ -231,6 +241,9 @@ pub use protocol::InitializeParams;
 pub use protocol::InitializeResponse;
 pub use protocol::NetworkPolicyRequestParams;
 pub use protocol::NetworkPolicyRequestResponse;
+pub use protocol::PLUGIN_RECONCILE_METHOD;
+pub use protocol::PluginReconcileParams;
+pub use protocol::PluginReconcileResponse;
 pub use protocol::ProcessOutputChunk;
 pub use protocol::ProcessSignal;
 pub use protocol::ReadParams;
@@ -268,4 +281,4 @@ pub use telemetry::ExecServerTelemetry;
 pub use sandbox_integrity::run_integrity_checks;
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
-pub async fn run_integrity_checks(_request: &codex_sandboxing::SandboxExecRequest) {}
+pub async fn run_integrity_checks(_request: codex_sandboxing::SandboxIntegrityRequest<'_>) {}

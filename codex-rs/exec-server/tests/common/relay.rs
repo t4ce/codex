@@ -55,8 +55,8 @@ pub(crate) fn static_registry_auth_provider() -> codex_transport::api::SharedAut
 }
 
 pub(crate) struct RelayTest {
-    registry: MockServer,
-    listener: TcpListener,
+    pub(crate) registry: MockServer,
+    pub(crate) listener: TcpListener,
 }
 
 pub(crate) struct RelayConnection {
@@ -112,6 +112,7 @@ impl RelayTest {
         let harness_identity = NoiseChannelIdentity::generate()?;
         let client_args = NoiseRendezvousConnectArgs {
             bundle: NoiseRendezvousConnectBundle {
+                http_headers: Default::default(),
                 websocket_url: format!("{rendezvous_url}/relay?role=harness"),
                 environment_id: ENVIRONMENT_ID.to_string(),
                 executor_registration_id: EXECUTOR_REGISTRATION_ID.to_string(),

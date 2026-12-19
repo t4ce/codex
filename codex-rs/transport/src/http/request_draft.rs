@@ -20,6 +20,14 @@ use crate::http::client::TransportClient;
 pub(crate) struct RequestDraft {
     pub(crate) request: reqwest::Request,
     pub(crate) headers: Vec<HeaderUpdate>,
+    pub(crate) private_body: bool,
+    pub(crate) same_origin_redirects_only: bool,
+}
+
+/// Streaming preserves the exact length but prevents reqwest from replaying the body on redirects.
+pub(crate) fn prevent_body_redirects(request: &mut reqwest::Request) {
+    let body = request.body_mut();
+    *body = body.take().map(reqwest::Body::wrap);
 }
 
 pub(crate) enum HeaderUpdate {
@@ -30,7 +38,12 @@ pub(crate) enum HeaderUpdate {
 impl From<reqwest::Request> for RequestDraft {
     fn from(mut request: reqwest::Request) -> Self {
         let headers = vec![HeaderUpdate::Replace(std::mem::take(request.headers_mut()))];
-        Self { request, headers }
+        Self {
+            request,
+            headers,
+            private_body: false,
+            same_origin_redirects_only: false,
+        }
     }
 }
 

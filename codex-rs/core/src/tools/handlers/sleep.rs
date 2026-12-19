@@ -1,3 +1,4 @@
+use crate::SleepRequest;
 use crate::context::CurrentTimeUnavailable;
 use crate::function_tool::FunctionCallError;
 use crate::tools::context::FunctionToolOutput;
@@ -75,18 +76,16 @@ impl ToolExecutor<ToolInvocation> for SleepHandler {
         ToolExposure::DirectModelOnly
     }
 
-    fn handle<'a>(&'a self, invocation: ToolInvocation) -> codex_tools::ToolExecutorFuture<'a>
-    where
-        ToolInvocation: 'a,
-    {
+    fn handle(&self, invocation: ToolInvocation) -> codex_tools::ToolExecutorFuture<'_> {
         Box::pin(async move {
             let ToolInvocation {
                 session,
-                turn,
+                step_context,
                 call_id,
                 payload,
                 ..
             } = invocation;
+            let turn = step_context.turn.clone();
             let ToolPayload::Function { arguments } = payload else {
                 return Err(FunctionCallError::RespondToModel(format!(
                     "{TOOL_NAME} handler received unsupported payload"
@@ -101,25 +100,22 @@ impl ToolExecutor<ToolInvocation> for SleepHandler {
 
             let started = Instant::now();
             let item = TurnItem::Extension(ExtensionItem::Sleep(SleepItem {
-                id: call_id,
+                id: call_id.into(),
                 duration_ms: args.duration_ms,
             }));
             session.emit_turn_item_started(turn.as_ref(), &item).await;
-            let turn_state = session
-                .input_queue
-                .turn_state_for_sub_id(&session.active_turn, &turn.sub_id)
-                .await;
             let (mut activity_rx, pending_activity) = session
-                .input_queue
-                .subscribe_activity(turn_state.as_deref())
+                .subscribe_input_activity(|current| current.same_execution(&turn))
                 .await;
             let sleep_result = if pending_activity.is_some() {
                 Ok(true)
             } else {
-                let sleep = session
-                    .services
-                    .time_provider
-                    .sleep(session.thread_id, Duration::from_millis(args.duration_ms));
+                let sleep = session.services.time_provider.sleep(SleepRequest {
+                    thread_id: session.thread_id,
+                    turn_id: turn.sub_id.clone(),
+                    call_id: item.id(),
+                    duration: Duration::from_millis(args.duration_ms),
+                });
                 tokio::pin!(sleep);
                 tokio::select! {
                     result = &mut sleep => result.map(|()| false),

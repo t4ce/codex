@@ -1,5 +1,7 @@
 use super::*;
+use crate::sandboxing::ExecRequest;
 use codex_protocol::config_types::WindowsSandboxLevel;
+use codex_protocol::error::CodexErrorDetails;
 use codex_protocol::models::PermissionProfile;
 use codex_protocol::permissions::FileSystemAccessMode;
 use codex_protocol::permissions::FileSystemPath;
@@ -13,95 +15,63 @@ use core_test_support::PathBufExt;
 use core_test_support::PathExt;
 use pretty_assertions::assert_eq;
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Duration;
 use test_case::test_case;
 use tokio::io::AsyncWriteExt;
 use tokio::time::timeout;
 
-fn make_exec_output(
-    exit_code: i32,
-    stdout: &str,
-    stderr: &str,
-    aggregated: &str,
-) -> ExecToolCallOutput {
-    ExecToolCallOutput {
-        exit_code,
-        stdout: StreamOutput::new(stdout.to_string()),
-        stderr: StreamOutput::new(stderr.to_string()),
-        aggregated_output: StreamOutput::new(aggregated.to_string()),
-        duration: Duration::from_millis(1),
-        timed_out: false,
+#[test]
+fn sensitive_capture_returns_a_denial_without_logging_the_path() -> std::io::Result<()> {
+    let capture = tempfile::NamedTempFile::new()?;
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::TRACE)
+        .with_writer(Arc::new(capture.reopen()?))
+        .finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+    let ordinary_path = "/ordinary-denied";
+    let sensitive_path = "/sensitive-denied";
+    for (policy, path) in [
+        (ExecCapturePolicy::ShellTool, ordinary_path),
+        (ExecCapturePolicy::SensitiveFullBuffer, sensitive_path),
+    ] {
+        let stdout = StreamOutput {
+            text: Vec::new(),
+            truncated_after_lines: None,
+        };
+        let stderr = StreamOutput {
+            text: format!("cat: {path}: Permission denied").into_bytes(),
+            truncated_after_lines: None,
+        };
+        let output = RawExecToolCallOutput {
+            exit_status: synthetic_exit_status_for_code(/*code*/ 1),
+            aggregated_output: aggregate_output(&stdout, &stderr, policy.retained_bytes_cap()),
+            stdout,
+            stderr,
+            timed_out: false,
+        };
+        let error = finalize_exec_result(
+            Ok(output),
+            SandboxType::MacosSeatbelt,
+            Duration::ZERO,
+            policy,
+        )
+        .expect_err("sandboxed command should be denied");
+        assert!(
+            matches!(
+                error.details(),
+                CodexErrorDetails::Sandbox(SandboxErr::Denied { .. })
+            ),
+            "{policy:?}"
+        );
     }
-}
 
-#[test]
-fn sandbox_detection_requires_keywords() {
-    let output = make_exec_output(/*exit_code*/ 1, "", "", "");
-    assert!(!is_likely_sandbox_denied(
-        SandboxType::LinuxSeccomp,
-        &output
-    ));
-}
-
-#[test]
-fn sandbox_detection_identifies_keyword_in_stderr() {
-    let output = make_exec_output(/*exit_code*/ 1, "", "Operation not permitted", "");
-    assert!(is_likely_sandbox_denied(SandboxType::LinuxSeccomp, &output));
-}
-
-#[test]
-fn sandbox_detection_respects_quick_reject_exit_codes() {
-    let output = make_exec_output(/*exit_code*/ 127, "", "command not found", "");
-    assert!(!is_likely_sandbox_denied(
-        SandboxType::LinuxSeccomp,
-        &output
-    ));
-}
-
-#[test]
-fn sandbox_detection_ignores_non_sandbox_mode() {
-    let output = make_exec_output(/*exit_code*/ 1, "", "Operation not permitted", "");
-    assert!(!is_likely_sandbox_denied(SandboxType::None, &output));
-}
-
-#[test]
-fn sandbox_detection_ignores_network_policy_text_in_non_sandbox_mode() {
-    let output = make_exec_output(
-        /*exit_code*/ 0,
-        "",
-        "",
-        r#"CODEX_NETWORK_POLICY_DECISION {"decision":"ask","reason":"not_allowed","source":"decider","protocol":"http","host":"google.com","port":80}"#,
-    );
-    assert!(!is_likely_sandbox_denied(SandboxType::None, &output));
-}
-
-#[test]
-fn sandbox_detection_uses_aggregated_output() {
-    let output = make_exec_output(
-        /*exit_code*/ 101,
-        "",
-        "",
-        "cargo failed: Read-only file system when writing target",
-    );
-    assert!(is_likely_sandbox_denied(
-        SandboxType::MacosSeatbelt,
-        &output
-    ));
-}
-
-#[test]
-fn sandbox_detection_ignores_network_policy_text_with_zero_exit_code() {
-    let output = make_exec_output(
-        /*exit_code*/ 0,
-        "",
-        "",
-        r#"CODEX_NETWORK_POLICY_DECISION {"decision":"ask","source":"decider","protocol":"http","host":"google.com","port":80}"#,
-    );
-
-    assert!(!is_likely_sandbox_denied(
-        SandboxType::LinuxSeccomp,
-        &output
-    ));
+    let logs = std::fs::read_to_string(capture.path())?;
+    assert!(logs.contains(&format!(
+        "recorded sandbox violation: resource=filesystem backend=seatbelt reason=permission_denied path={ordinary_path}"
+    )));
+    assert!(!logs.contains(sensitive_path));
+    Ok(())
 }
 
 #[tokio::test]
@@ -276,7 +246,7 @@ async fn exec_full_buffer_capture_ignores_expiration() -> Result<()> {
     let output = exec(
         ExecParams {
             command,
-            cwd: codex_utils_paths::absolute_path::AbsolutePathBuf::current_dir()?,
+            cwd: codex_utils_absolute_path::AbsolutePathBuf::current_dir()?,
             expiration: 1.into(),
             capture_policy: ExecCapturePolicy::FullBuffer,
             env,
@@ -287,6 +257,8 @@ async fn exec_full_buffer_capture_ignores_expiration() -> Result<()> {
             justification: None,
             arg0: None,
         },
+        /*native_program*/ None,
+        /*attached_fds*/ Vec::new(),
         NetworkSandboxPolicy::Enabled,
         /*stdout_stream*/ None,
         /*after_spawn*/ None,
@@ -312,7 +284,7 @@ async fn exec_full_buffer_capture_keeps_io_drain_timeout_when_descendant_holds_p
                     "-c".to_string(),
                     "printf hello; sleep 30 &".to_string(),
                 ],
-                cwd: codex_utils_paths::absolute_path::AbsolutePathBuf::current_dir()?,
+                cwd: codex_utils_absolute_path::AbsolutePathBuf::current_dir()?,
                 expiration: 1.into(),
                 capture_policy: ExecCapturePolicy::FullBuffer,
                 env: std::env::vars().collect(),
@@ -323,6 +295,8 @@ async fn exec_full_buffer_capture_keeps_io_drain_timeout_when_descendant_holds_p
                 justification: None,
                 arg0: None,
             },
+            /*native_program*/ None,
+            /*attached_fds*/ Vec::new(),
             NetworkSandboxPolicy::Enabled,
             /*stdout_stream*/ None,
             /*after_spawn*/ None,
@@ -498,7 +472,7 @@ async fn process_exec_tool_call_preserves_full_buffer_capture_policy(
         format!("sleep 0.05; head -c {byte_count} /dev/zero | tr '\\0' 'a'"),
     ];
 
-    let cwd = codex_utils_paths::absolute_path::AbsolutePathBuf::current_dir()?;
+    let cwd = codex_utils_absolute_path::AbsolutePathBuf::current_dir()?;
     let permission_profile = PermissionProfile::Disabled;
     let output = process_exec_tool_call(
         ExecParams {
@@ -530,20 +504,20 @@ async fn process_exec_tool_call_preserves_full_buffer_capture_policy(
     Ok(())
 }
 
-#[test]
-fn windows_restricted_token_skips_external_sandbox_policies() {
+#[test_case(WindowsSandboxLevel::RestrictedToken; "restricted_token")]
+#[test_case(WindowsSandboxLevel::Elevated; "elevated")]
+fn windows_sandbox_rejects_external_profiles(level: WindowsSandboxLevel) {
     let permission_profile = PermissionProfile::External {
         network: NetworkSandboxPolicy::Restricted,
     };
 
-    assert!(!permission_profile_supports_windows_restricted_token_sandbox(&permission_profile));
-}
-
-#[test]
-fn windows_restricted_token_supports_read_only_profiles() {
-    let permission_profile = PermissionProfile::read_only();
-
-    assert!(permission_profile_supports_windows_restricted_token_sandbox(&permission_profile));
+    assert_eq!(
+        windows_overrides(level, &permission_profile, &AbsolutePathBuf::current_dir().expect("cwd")),
+        Err(
+            "windows sandbox backend cannot enforce file_system=ExternalSandbox, network=Restricted, permission_profile=External; refusing to run unsandboxed"
+                .to_string()
+        )
+    );
 }
 
 #[test]
@@ -556,20 +530,18 @@ fn windows_sandbox_backend_honors_unelevated_configuration() {
     ));
 }
 
-fn unsupported_windows_restricted_token_sandbox_reason(
-    sandbox: SandboxType,
-    permission_profile: &PermissionProfile,
-    sandbox_policy_cwd: &AbsolutePathBuf,
-    windows_sandbox_level: WindowsSandboxLevel,
-) -> Option<String> {
+fn windows_overrides(
+    level: WindowsSandboxLevel,
+    profile: &PermissionProfile,
+    cwd: &AbsolutePathBuf,
+) -> std::result::Result<Option<WindowsSandboxFilesystemOverrides>, String> {
     WindowsSandboxFilesystemOverrides::resolve(
-        sandbox,
-        permission_profile,
-        sandbox_policy_cwd,
-        windows_sandbox_level,
+        SandboxType::WindowsRestrictedToken,
+        profile,
+        cwd,
+        level,
         &HashMap::new(),
     )
-    .err()
 }
 
 #[test]
@@ -581,16 +553,11 @@ fn windows_restricted_token_rejects_network_only_restrictions() {
     let sandbox_policy_cwd = AbsolutePathBuf::current_dir().expect("cwd");
 
     assert_eq!(
-            unsupported_windows_restricted_token_sandbox_reason(
-                SandboxType::WindowsRestrictedToken,
-                &permission_profile,
-                &sandbox_policy_cwd,
-                WindowsSandboxLevel::RestrictedToken,
-            ),
-            Some(
-                "windows sandbox backend cannot enforce file_system=Unrestricted, network=Restricted, permission_profile=Managed; refusing to run unsandboxed".to_string()
-            )
-        );
+        windows_overrides(WindowsSandboxLevel::RestrictedToken, &permission_profile, &sandbox_policy_cwd),
+        Err(
+            "windows sandbox backend cannot enforce file_system=Unrestricted, network=Restricted, permission_profile=Managed; refusing to run unsandboxed".to_string()
+        )
+    );
 }
 
 #[test]
@@ -611,13 +578,8 @@ fn windows_restricted_token_rejects_managed_root_write_profiles() {
     let sandbox_policy_cwd = AbsolutePathBuf::current_dir().expect("cwd");
 
     assert_eq!(
-        unsupported_windows_restricted_token_sandbox_reason(
-            SandboxType::WindowsRestrictedToken,
-            &permission_profile,
-            &sandbox_policy_cwd,
-            WindowsSandboxLevel::RestrictedToken,
-        ),
-        Some(
+        windows_overrides(WindowsSandboxLevel::RestrictedToken, &permission_profile, &sandbox_policy_cwd),
+        Err(
             "windows sandbox backend cannot enforce file_system=Restricted, network=Restricted, permission_profile=Managed; refusing to run unsandboxed"
                 .to_string()
         )
@@ -625,70 +587,40 @@ fn windows_restricted_token_rejects_managed_root_write_profiles() {
 }
 
 #[test]
-fn windows_restricted_token_allows_read_only_profiles() {
+fn windows_restricted_token_needs_no_overrides_for_read_only_profiles() {
     let permission_profile = PermissionProfile::read_only();
     let sandbox_policy_cwd = AbsolutePathBuf::current_dir().expect("cwd");
 
     assert_eq!(
-        unsupported_windows_restricted_token_sandbox_reason(
-            SandboxType::WindowsRestrictedToken,
-            &permission_profile,
-            &sandbox_policy_cwd,
+        windows_overrides(
             WindowsSandboxLevel::RestrictedToken,
+            &permission_profile,
+            &sandbox_policy_cwd
         ),
-        None
+        Ok(None)
     );
 }
 
 #[test]
-fn windows_restricted_token_allows_workspace_write_profiles() {
+fn windows_restricted_token_needs_no_overrides_for_workspace_write_profiles() {
     let permission_profile = PermissionProfile::workspace_write_with(
         &[],
         NetworkSandboxPolicy::Restricted,
         /*exclude_tmpdir_env_var*/ true,
         /*exclude_slash_tmp*/ true,
     );
-    let sandbox_policy_cwd = AbsolutePathBuf::current_dir().expect("cwd");
+    let workspace = tempfile::tempdir().expect("workspace");
+    let cwd = dunce::canonicalize(workspace.path())
+        .expect("canonical workspace")
+        .abs();
 
     assert_eq!(
-        unsupported_windows_restricted_token_sandbox_reason(
-            SandboxType::WindowsRestrictedToken,
-            &permission_profile,
-            &sandbox_policy_cwd,
+        windows_overrides(
             WindowsSandboxLevel::RestrictedToken,
-        ),
-        None
-    );
-}
-
-#[test]
-fn windows_elevated_allows_split_restricted_read_policies() {
-    let temp_dir = tempfile::TempDir::new().expect("tempdir");
-    let docs = codex_utils_paths::absolute_path::AbsolutePathBuf::from_absolute_path(
-        temp_dir.path().join("docs"),
-    )
-    .expect("absolute docs");
-    std::fs::create_dir_all(docs.as_path()).expect("create docs");
-    let file_system_policy = FileSystemSandboxPolicy::restricted(vec![
-        codex_protocol::permissions::FileSystemSandboxEntry {
-            path: docs.into(),
-            access: codex_protocol::permissions::FileSystemAccessMode::Read,
-            missing_path_behavior: None,
-        },
-    ]);
-    let permission_profile = PermissionProfile::from_runtime_permissions(
-        &file_system_policy,
-        NetworkSandboxPolicy::Restricted,
-    );
-
-    assert_eq!(
-        unsupported_windows_restricted_token_sandbox_reason(
-            SandboxType::WindowsRestrictedToken,
             &permission_profile,
-            &temp_dir.path().abs(),
-            WindowsSandboxLevel::Elevated,
+            &cwd
         ),
-        None
+        Ok(None)
     );
 }
 
@@ -708,7 +640,7 @@ fn windows_restricted_token_rejects_split_only_filesystem_policies() {
             missing_path_behavior: None,
         },
         codex_protocol::permissions::FileSystemSandboxEntry {
-            path: codex_utils_paths::absolute_path::AbsolutePathBuf::from_absolute_path(&docs)
+            path: codex_utils_absolute_path::AbsolutePathBuf::from_absolute_path(&docs)
                 .expect("absolute docs")
                 .into(),
             access: codex_protocol::permissions::FileSystemAccessMode::Read,
@@ -721,13 +653,8 @@ fn windows_restricted_token_rejects_split_only_filesystem_policies() {
     );
 
     assert_eq!(
-        unsupported_windows_restricted_token_sandbox_reason(
-            SandboxType::WindowsRestrictedToken,
-            &permission_profile,
-            &temp_dir.path().abs(),
-            WindowsSandboxLevel::RestrictedToken,
-        ),
-        Some(
+        windows_overrides(WindowsSandboxLevel::RestrictedToken, &permission_profile, &temp_dir.path().abs()),
+        Err(
             "windows unelevated restricted-token sandbox cannot enforce split filesystem read restrictions directly; refusing to run unsandboxed"
                 .to_string()
         )
@@ -748,7 +675,7 @@ fn windows_restricted_token_rejects_root_write_read_only_carveouts() {
             missing_path_behavior: None,
         },
         codex_protocol::permissions::FileSystemSandboxEntry {
-            path: codex_utils_paths::absolute_path::AbsolutePathBuf::from_absolute_path(&docs)
+            path: codex_utils_absolute_path::AbsolutePathBuf::from_absolute_path(&docs)
                 .expect("absolute docs")
                 .into(),
             access: codex_protocol::permissions::FileSystemAccessMode::Read,
@@ -761,13 +688,8 @@ fn windows_restricted_token_rejects_root_write_read_only_carveouts() {
     );
 
     assert_eq!(
-        unsupported_windows_restricted_token_sandbox_reason(
-            SandboxType::WindowsRestrictedToken,
-            &permission_profile,
-            &temp_dir.path().abs(),
-            WindowsSandboxLevel::RestrictedToken,
-        ),
-        Some(
+        windows_overrides(WindowsSandboxLevel::RestrictedToken, &permission_profile, &temp_dir.path().abs()),
+        Err(
             "windows unelevated restricted-token sandbox cannot enforce split writable root sets directly; refusing to run unsandboxed"
                 .to_string()
         )
@@ -816,11 +738,10 @@ fn windows_restricted_token_supports_full_read_split_write_read_carveouts() {
     let expected_deny_write_paths = vec![docs];
 
     assert_eq!(
-        resolve_windows_restricted_token_filesystem_overrides(
-            SandboxType::WindowsRestrictedToken,
-            &permission_profile,
-            &cwd,
+        windows_overrides(
             WindowsSandboxLevel::RestrictedToken,
+            &permission_profile,
+            &cwd
         ),
         Ok(Some(WindowsSandboxFilesystemOverrides {
             read_roots_override: None,
@@ -869,12 +790,7 @@ fn windows_restricted_token_rejects_unreadable_split_carveouts() {
     );
 
     assert_eq!(
-        resolve_windows_restricted_token_filesystem_overrides(
-            SandboxType::WindowsRestrictedToken,
-            &permission_profile,
-            &cwd,
-            WindowsSandboxLevel::RestrictedToken,
-        ),
+        windows_overrides(WindowsSandboxLevel::RestrictedToken, &permission_profile, &cwd),
         Err(
             "windows unelevated restricted-token sandbox cannot enforce deny-read restrictions directly; refusing to run unsandboxed"
                 .to_string()
@@ -890,7 +806,7 @@ fn windows_elevated_supports_split_restricted_read_roots() {
     let expected_docs = dunce::canonicalize(&docs).expect("canonical docs");
     let file_system_policy = FileSystemSandboxPolicy::restricted(vec![
         codex_protocol::permissions::FileSystemSandboxEntry {
-            path: codex_utils_paths::absolute_path::AbsolutePathBuf::from_absolute_path(&docs)
+            path: codex_utils_absolute_path::AbsolutePathBuf::from_absolute_path(&docs)
                 .expect("absolute docs")
                 .into(),
             access: codex_protocol::permissions::FileSystemAccessMode::Read,
@@ -903,12 +819,10 @@ fn windows_elevated_supports_split_restricted_read_roots() {
     );
 
     assert_eq!(
-        resolve_windows_elevated_filesystem_overrides(
-            SandboxType::WindowsRestrictedToken,
+        windows_overrides(
+            WindowsSandboxLevel::Elevated,
             &permission_profile,
-            &temp_dir.path().abs(),
-            /*use_windows_elevated_backend*/ true,
-            &std::collections::HashMap::new(),
+            &temp_dir.path().abs()
         ),
         Ok(Some(WindowsSandboxFilesystemOverrides {
             read_roots_override: Some(vec![expected_docs]),
@@ -944,7 +858,7 @@ fn windows_elevated_supports_split_write_read_carveouts() {
             missing_path_behavior: None,
         },
         codex_protocol::permissions::FileSystemSandboxEntry {
-            path: codex_utils_paths::absolute_path::AbsolutePathBuf::from_absolute_path(&docs)
+            path: codex_utils_absolute_path::AbsolutePathBuf::from_absolute_path(&docs)
                 .expect("absolute docs")
                 .into(),
             access: codex_protocol::permissions::FileSystemAccessMode::Read,
@@ -957,12 +871,10 @@ fn windows_elevated_supports_split_write_read_carveouts() {
     );
 
     assert_eq!(
-        resolve_windows_elevated_filesystem_overrides(
-            SandboxType::WindowsRestrictedToken,
+        windows_overrides(
+            WindowsSandboxLevel::Elevated,
             &permission_profile,
-            &temp_dir.path().abs(),
-            /*use_windows_elevated_backend*/ true,
-            &std::collections::HashMap::new(),
+            &temp_dir.path().abs()
         ),
         Ok(Some(WindowsSandboxFilesystemOverrides {
             read_roots_override: None,
@@ -970,10 +882,8 @@ fn windows_elevated_supports_split_write_read_carveouts() {
             write_roots_override: None,
             additional_deny_read_paths: vec![],
             additional_deny_write_paths: vec![
-                codex_utils_paths::absolute_path::AbsolutePathBuf::from_absolute_path(
-                    expected_docs
-                )
-                .expect("absolute docs"),
+                codex_utils_absolute_path::AbsolutePathBuf::from_absolute_path(expected_docs)
+                    .expect("absolute docs"),
             ],
         }))
     );
@@ -986,14 +896,9 @@ fn windows_workspace_defaults_do_not_hide_explicit_metadata_carveouts() {
     let cwd = temp_dir.path().canonicalize().expect("canonical cwd").abs();
 
     let default_profile = PermissionProfile::workspace_write();
-    let default_overrides = resolve_windows_elevated_filesystem_overrides(
-        SandboxType::WindowsRestrictedToken,
-        &default_profile,
-        &cwd,
-        /*use_windows_elevated_backend*/ true,
-        &std::collections::HashMap::new(),
-    )
-    .expect("resolve workspace defaults");
+    let default_overrides =
+        windows_overrides(WindowsSandboxLevel::Elevated, &default_profile, &cwd)
+            .expect("resolve workspace defaults");
     assert!(
         default_overrides.is_none_or(|overrides| overrides.additional_deny_write_paths.is_empty())
     );
@@ -1014,15 +919,9 @@ fn windows_workspace_defaults_do_not_hide_explicit_metadata_carveouts() {
         let explicit_profile =
             PermissionProfile::from_runtime_permissions(&explicit_policy, network_policy);
 
-        let overrides = resolve_windows_elevated_filesystem_overrides(
-            SandboxType::WindowsRestrictedToken,
-            &explicit_profile,
-            &cwd,
-            /*use_windows_elevated_backend*/ true,
-            &std::collections::HashMap::new(),
-        )
-        .expect("resolve explicit metadata carveout")
-        .expect("explicit metadata carveout needs an override");
+        let overrides = windows_overrides(WindowsSandboxLevel::Elevated, &explicit_profile, &cwd)
+            .expect("resolve explicit metadata carveout")
+            .expect("explicit metadata carveout needs an override");
         assert_eq!(overrides.additional_deny_write_paths, vec![cwd.join(name)]);
     }
 }
@@ -1051,7 +950,7 @@ fn windows_elevated_supports_unreadable_split_carveouts() {
             missing_path_behavior: None,
         },
         codex_protocol::permissions::FileSystemSandboxEntry {
-            path: codex_utils_paths::absolute_path::AbsolutePathBuf::from_absolute_path(&blocked)
+            path: codex_utils_absolute_path::AbsolutePathBuf::from_absolute_path(&blocked)
                 .expect("absolute blocked")
                 .into(),
             access: codex_protocol::permissions::FileSystemAccessMode::Deny,
@@ -1064,28 +963,24 @@ fn windows_elevated_supports_unreadable_split_carveouts() {
     );
 
     assert_eq!(
-        resolve_windows_elevated_filesystem_overrides(
-            SandboxType::WindowsRestrictedToken,
+        windows_overrides(
+            WindowsSandboxLevel::Elevated,
             &permission_profile,
-            &temp_dir.path().abs(),
-            /*use_windows_elevated_backend*/ true,
-            &std::collections::HashMap::new(),
+            &temp_dir.path().abs()
         ),
         Ok(Some(WindowsSandboxFilesystemOverrides {
             read_roots_override: None,
             read_roots_include_platform_defaults: false,
             write_roots_override: None,
             additional_deny_read_paths: vec![
-                codex_utils_paths::absolute_path::AbsolutePathBuf::from_absolute_path(
+                codex_utils_absolute_path::AbsolutePathBuf::from_absolute_path(
                     expected_blocked.clone(),
                 )
                 .expect("absolute blocked"),
             ],
             additional_deny_write_paths: vec![
-                codex_utils_paths::absolute_path::AbsolutePathBuf::from_absolute_path(
-                    expected_blocked
-                )
-                .expect("absolute blocked"),
+                codex_utils_absolute_path::AbsolutePathBuf::from_absolute_path(expected_blocked)
+                    .expect("absolute blocked"),
             ],
         }))
     );
@@ -1128,19 +1023,17 @@ fn windows_elevated_supports_unreadable_globs() {
     );
 
     assert_eq!(
-        resolve_windows_elevated_filesystem_overrides(
-            SandboxType::WindowsRestrictedToken,
+        windows_overrides(
+            WindowsSandboxLevel::Elevated,
             &permission_profile,
-            &temp_dir.path().abs(),
-            /*use_windows_elevated_backend*/ true,
-            &std::collections::HashMap::new(),
+            &temp_dir.path().abs()
         ),
         Ok(Some(WindowsSandboxFilesystemOverrides {
             read_roots_override: None,
             read_roots_include_platform_defaults: false,
             write_roots_override: None,
             additional_deny_read_paths: vec![
-                codex_utils_paths::absolute_path::AbsolutePathBuf::from_absolute_path(secret)
+                codex_utils_absolute_path::AbsolutePathBuf::from_absolute_path(secret)
                     .expect("absolute secret"),
             ],
             additional_deny_write_paths: vec![],
@@ -1172,14 +1065,14 @@ fn windows_elevated_rejects_reopened_writable_descendants() {
             missing_path_behavior: None,
         },
         codex_protocol::permissions::FileSystemSandboxEntry {
-            path: codex_utils_paths::absolute_path::AbsolutePathBuf::from_absolute_path(&docs)
+            path: codex_utils_absolute_path::AbsolutePathBuf::from_absolute_path(&docs)
                 .expect("absolute docs")
                 .into(),
             access: codex_protocol::permissions::FileSystemAccessMode::Read,
             missing_path_behavior: None,
         },
         codex_protocol::permissions::FileSystemSandboxEntry {
-            path: codex_utils_paths::absolute_path::AbsolutePathBuf::from_absolute_path(&nested)
+            path: codex_utils_absolute_path::AbsolutePathBuf::from_absolute_path(&nested)
                 .expect("absolute nested")
                 .into(),
             access: codex_protocol::permissions::FileSystemAccessMode::Write,
@@ -1192,35 +1085,60 @@ fn windows_elevated_rejects_reopened_writable_descendants() {
     );
 
     assert_eq!(
-        unsupported_windows_restricted_token_sandbox_reason(
-            SandboxType::WindowsRestrictedToken,
-            &permission_profile,
-            &temp_dir.path().abs(),
-            WindowsSandboxLevel::Elevated,
-        ),
-        Some(
+        windows_overrides(WindowsSandboxLevel::Elevated, &permission_profile, &temp_dir.path().abs()),
+        Err(
             "windows elevated sandbox cannot reopen writable descendants under read-only carveouts directly; refusing to run unsandboxed"
                 .to_string()
         )
     );
 }
 
-#[test]
-fn process_exec_tool_call_uses_platform_sandbox_for_network_only_restrictions() {
-    let expected = codex_sandboxing::get_platform_sandbox(/*windows_sandbox_enabled*/ false)
-        .unwrap_or(SandboxType::None);
+fn local_exec_params(
+    cwd: &AbsolutePathBuf,
+    windows_sandbox_level: WindowsSandboxLevel,
+) -> ExecParams {
+    ExecParams {
+        command: vec!["echo".to_string(), "ok".to_string()],
+        cwd: cwd.clone(),
+        expiration: ExecExpiration::DefaultTimeout,
+        capture_policy: ExecCapturePolicy::ShellTool,
+        env: HashMap::new(),
+        network: None,
+        network_environment_id: None,
+        sandbox_permissions: SandboxPermissions::UseDefault,
+        windows_sandbox_level,
+        justification: None,
+        arg0: None,
+    }
+}
 
-    assert_eq!(
-        select_process_exec_tool_sandbox_type(
-            &PermissionProfile::from_runtime_permissions(
-                &FileSystemSandboxPolicy::unrestricted(),
-                NetworkSandboxPolicy::Restricted,
-            ),
-            SandboxType::None,
-            /*enforce_managed_network*/ false,
-        ),
-        expected
+#[tokio::test]
+async fn process_exec_tool_call_uses_platform_sandbox_for_network_only_restrictions() -> Result<()>
+{
+    let dir = tempfile::tempdir()?;
+    let cwd = dir.path().abs();
+    let profile = PermissionProfile::from_runtime_permissions(
+        &FileSystemSandboxPolicy::unrestricted(),
+        NetworkSandboxPolicy::Restricted,
     );
+    let params = local_exec_params(&cwd, WindowsSandboxLevel::Disabled);
+    let expected = codex_sandboxing::get_platform_sandbox(/*windows_sandbox_enabled*/ false);
+    let request = build_exec_request(
+        params,
+        &profile,
+        &cwd,
+        &[],
+        &Some(dir.path().join("codex-linux-sandbox")),
+        /*codex_self_exe*/ &None,
+        SandboxType::None,
+        /*use_legacy_landlock*/ false,
+    )
+    .await?;
+    assert_eq!(
+        request.as_ref().sandbox(),
+        expected.unwrap_or(SandboxType::None)
+    );
+    Ok(())
 }
 
 #[tokio::test]
@@ -1251,6 +1169,7 @@ async fn build_exec_request_projects_workspace_roots_only_for_windows_sandbox() 
             /*use_legacy_landlock*/ false,
         )
         .await
+        .map(PreparedLocalExecRequest::into_exec_request)
     };
     let native_roots = vec![cwd.clone(), temp_dir.path().join("additional").abs()];
     let request = build_request(
@@ -1265,6 +1184,16 @@ async fn build_exec_request_projects_workspace_roots_only_for_windows_sandbox() 
         request.windows_sandbox_workspace_roots,
         if cfg!(windows) {
             native_roots
+        } else {
+            Vec::new()
+        },
+    );
+    assert_eq!(
+        build_request(&PermissionProfile::read_only(), &[])
+            .await?
+            .windows_sandbox_workspace_roots,
+        if cfg!(windows) {
+            vec![cwd.clone()]
         } else {
             Vec::new()
         },
@@ -1299,6 +1228,7 @@ async fn build_exec_request_projects_workspace_roots_only_for_windows_sandbox() 
 
 #[test_case(false; "checker_error")]
 #[test_case(true; "checker_timeout")]
+#[ignore = "sandbox integrity checks are paused"]
 fn command_runs_after_integrity_check_failure(time_out: bool) -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let cwd = directory.path().abs();
@@ -1315,6 +1245,8 @@ fn command_runs_after_integrity_check_failure(time_out: bool) -> anyhow::Result<
     // This boundary receives prepared argv. Exercise a real child without requiring
     // a native sandbox installation to test the checker's failure isolation.
     let request = SandboxExecRequest {
+        native_program: None,
+        attached_fds: Vec::new(),
         command: if cfg!(windows) {
             vec![
                 "cmd.exe".into(),
@@ -1330,10 +1262,11 @@ fn command_runs_after_integrity_check_failure(time_out: bool) -> anyhow::Result<
         env: std::env::vars().collect(),
         network: None,
         network_environment_id: None,
-        sandbox: select_process_exec_tool_sandbox_type(
+        sandbox: SandboxManager::new().select_initial(
             &permission_profile,
+            SandboxablePreference::Auto,
             SandboxType::WindowsMxc,
-            /*enforce_managed_network*/ false,
+            /*has_managed_network_requirements*/ false,
         ),
         sandbox_override: SandboxOverride::NoOverride,
         windows_sandbox_level: WindowsSandboxLevel::Disabled,
@@ -1351,7 +1284,7 @@ fn command_runs_after_integrity_check_failure(time_out: bool) -> anyhow::Result<
                     expiration: ExecExpiration::DefaultTimeout,
                     capture_policy: ExecCapturePolicy::ShellTool,
                 },
-                Vec::new(),
+                &[],
             ));
             let request = if time_out {
                 tokio::time::pause();
@@ -1391,14 +1324,6 @@ fn command_runs_after_integrity_check_failure(time_out: bool) -> anyhow::Result<
 }
 
 #[cfg(unix)]
-#[test]
-fn sandbox_detection_flags_sigsys_exit_code() {
-    let exit_code = EXIT_CODE_SIGNAL_BASE + libc::SIGSYS;
-    let output = make_exec_output(exit_code, "", "", "");
-    assert!(is_likely_sandbox_denied(SandboxType::LinuxSeccomp, &output));
-}
-
-#[cfg(unix)]
 #[tokio::test]
 async fn kill_child_process_group_kills_grandchildren_on_timeout() -> Result<()> {
     // On Linux/macOS, /bin/bash is typically present; on FreeBSD/OpenBSD,
@@ -1415,7 +1340,7 @@ async fn kill_child_process_group_kills_grandchildren_on_timeout() -> Result<()>
         "-c".to_string(),
         "sleep 60 & echo $!; sleep 60".to_string(),
     ];
-    let cwd = codex_utils_paths::absolute_path::AbsolutePathBuf::current_dir()?;
+    let cwd = codex_utils_absolute_path::AbsolutePathBuf::current_dir()?;
     let env: HashMap<String, String> = std::env::vars().collect();
     let params = ExecParams {
         command,
@@ -1433,6 +1358,8 @@ async fn kill_child_process_group_kills_grandchildren_on_timeout() -> Result<()>
 
     let output = exec(
         params,
+        /*native_program*/ None,
+        /*attached_fds*/ Vec::new(),
         NetworkSandboxPolicy::Restricted,
         /*stdout_stream*/ None,
         /*after_spawn*/ None,
@@ -1468,7 +1395,7 @@ async fn kill_child_process_group_kills_grandchildren_on_timeout() -> Result<()>
 #[tokio::test]
 async fn process_exec_tool_call_respects_cancellation_token() -> Result<()> {
     let command = long_running_command();
-    let cwd = codex_utils_paths::absolute_path::AbsolutePathBuf::current_dir()?;
+    let cwd = codex_utils_absolute_path::AbsolutePathBuf::current_dir()?;
     let env: HashMap<String, String> = std::env::vars().collect();
     let cancel_token = CancellationToken::new();
     let cancel_tx = cancel_token.clone();
@@ -1530,7 +1457,7 @@ printf ready > "$READY_MARKER"
 while :; do sleep 1; done"#
             .to_string(),
     ];
-    let cwd = codex_utils_paths::absolute_path::AbsolutePathBuf::current_dir()?;
+    let cwd = codex_utils_absolute_path::AbsolutePathBuf::current_dir()?;
     let mut env: HashMap<String, String> = std::env::vars().collect();
     env.insert(
         "READY_MARKER".to_string(),

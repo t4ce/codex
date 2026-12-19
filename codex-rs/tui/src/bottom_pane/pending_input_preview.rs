@@ -7,7 +7,9 @@ use ratatui::style::Stylize;
 use ratatui::text::Line;
 
 use crate::key_hint;
+use crate::render::renderable::FlexRenderable;
 use crate::render::renderable::Renderable;
+use crate::status_indicator_widget::StatusIndicator;
 use crate::wrapping::RtOptions;
 use crate::wrapping::adaptive_wrap_lines;
 
@@ -21,6 +23,7 @@ use crate::wrapping::adaptive_wrap_lines;
 /// queued user inputs to pop back into the composer. The displayed binding is
 /// configurable via [`set_edit_binding`](Self::set_edit_binding).
 pub(crate) struct PendingInputPreview {
+    pub(super) painted_steer_hint: std::cell::Cell<bool>,
     pub pending_steers: Vec<String>,
     pub rejected_steers: Vec<String>,
     pub queued_messages: Vec<String>,
@@ -40,6 +43,7 @@ const PREVIEW_LINE_LIMIT: usize = 3;
 impl PendingInputPreview {
     pub(crate) fn new() -> Self {
         Self {
+            painted_steer_hint: Default::default(),
             pending_steers: Vec::new(),
             rejected_steers: Vec::new(),
             queued_messages: Vec::new(),
@@ -82,18 +86,18 @@ impl PendingInputPreview {
         ));
     }
 
-    fn as_renderable(&self, width: u16, questions: QuestionPresence) -> Box<dyn Renderable> {
+    fn layout(&self, width: u16, questions: QuestionPresence) -> (HyperlinkRows, Option<usize>) {
         let has_questions = matches!(questions, QuestionPresence::Present);
         if (self.pending_steers.is_empty()
             && self.rejected_steers.is_empty()
-            && self.queued_messages.is_empty()
-            && !has_questions)
+            && self.queued_messages.is_empty())
             || width < 4
         {
-            return Box::new(());
+            return (HyperlinkRows::from(Vec::new()), None);
         }
 
         let mut lines = vec![];
+        let mut hint_height = None;
 
         if !self.pending_steers.is_empty() {
             let mut header = vec!["Messages to be submitted after next tool call".into()];
@@ -103,6 +107,8 @@ impl PendingInputPreview {
                 header.push(" to interrupt and send immediately)".dim());
             }
             Self::push_section_header(&mut lines, width, Line::from(header));
+
+            hint_height = self.interrupt_binding.map(|_| lines.len());
 
             for steer in &self.pending_steers {
                 let wrapped = wrap_preview_lines(
@@ -142,7 +148,7 @@ impl PendingInputPreview {
             }
         }
 
-        if !self.queued_messages.is_empty() || has_questions {
+        if !self.queued_messages.is_empty() {
             if !lines.is_empty() {
                 lines.push(HyperlinkLine::new(Line::from("")));
             }
@@ -176,7 +182,14 @@ impl PendingInputPreview {
             lines.push(HyperlinkLine::new(hint));
         }
 
-        Box::new(HyperlinkRows::from(lines))
+        (HyperlinkRows::from(lines), hint_height)
+    }
+
+    fn render_preview(&self, area: Rect, buf: &mut Buffer, questions: QuestionPresence) {
+        let (rows, hint_height) = self.layout(area.width, questions);
+        rows.render(area, buf);
+        self.painted_steer_hint
+            .set(hint_height.is_some_and(|height| height <= usize::from(area.height)));
     }
 }
 
@@ -220,29 +233,61 @@ impl Renderable for PendingInputPreview {
             return;
         }
 
-        self.as_renderable(area.width, QuestionPresence::Absent)
-            .render(area, buf);
+        self.render_preview(area, buf, QuestionPresence::Absent);
     }
 
     fn desired_height(&self, width: u16) -> u16 {
-        self.as_renderable(width, QuestionPresence::Absent)
+        self.layout(width, QuestionPresence::Absent)
+            .0
             .desired_height(width)
     }
 }
 
-/// Pending questions keep the follow-up group visible and provide its navigation hint.
+/// Reserve the status row first, but paint it after the previews. Only a complete
+/// steer header in this frame can take over the interrupt shortcut.
+pub(super) struct StatusWithSteers<'a> {
+    pub(super) status: StatusIndicator<'a>,
+    pub(super) previews: FlexRenderable<'a>,
+    pub(super) input: &'a PendingInputPreview,
+}
+
+impl Renderable for StatusWithSteers<'_> {
+    fn desired_height(&self, width: u16) -> u16 {
+        self.status
+            .without_interrupt_hint()
+            .desired_height(width)
+            .saturating_add(self.previews.desired_height(width))
+    }
+
+    fn render(&self, mut area: Rect, buf: &mut Buffer) {
+        let compact = self.status.without_interrupt_hint();
+        let height = compact.desired_height(area.width).min(area.height);
+        let status_area = Rect { height, ..area };
+        area.y += height;
+        area.height -= height;
+        self.input.painted_steer_hint.set(false);
+        self.previews.render(area, buf);
+        let status = if self.input.painted_steer_hint.get() {
+            compact
+        } else {
+            self.status
+        };
+        status.render(status_area, buf);
+    }
+}
+
+/// Pending questions take over the shortcut for editing queued messages.
 pub(super) struct PendingInputPreviewContent<'a>(pub(super) &'a PendingInputPreview);
 
 impl Renderable for PendingInputPreviewContent<'_> {
     fn render(&self, area: Rect, buf: &mut Buffer) {
-        self.0
-            .as_renderable(area.width, QuestionPresence::Present)
-            .render(area, buf);
+        self.0.render_preview(area, buf, QuestionPresence::Present);
     }
 
     fn desired_height(&self, width: u16) -> u16 {
         self.0
-            .as_renderable(width, QuestionPresence::Present)
+            .layout(width, QuestionPresence::Present)
+            .0
             .desired_height(width)
     }
 }

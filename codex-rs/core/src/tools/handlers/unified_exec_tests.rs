@@ -9,7 +9,6 @@ use codex_utils_paths::path_uri::PathUri;
 use pretty_assertions::assert_eq;
 use std::sync::Arc;
 
-use crate::environment_selection::TurnEnvironmentState;
 use crate::function_tool::FunctionCallError;
 use crate::session::step_context::StepContext;
 use crate::session::tests::make_session_and_context;
@@ -35,10 +34,9 @@ async fn invocation_for_payload(
     ToolInvocation {
         session: session.into(),
         step_context: StepContext::for_test(Arc::clone(&turn)),
-        turn,
         cancellation_token: tokio_util::sync::CancellationToken::new(),
         tracker: Arc::new(Mutex::new(TurnDiffTracker::new())),
-        call_id: call_id.to_string(),
+        call_id: call_id.into(),
         tool_name: codex_tools::ToolName::plain(tool_name),
         source: ToolCallSource::Direct,
         payload,
@@ -254,6 +252,31 @@ fn test_get_command_does_not_change_nested_login_or_powershell() -> anyhow::Resu
 }
 
 #[test]
+fn matching_shell_type_reuses_the_selected_executable() -> anyhow::Result<()> {
+    let mut args: ExecCommandArgs = parse_arguments(r#"{"cmd":"pwd","login":false}"#)?;
+    for (shell_type, requested, selected) in [
+        (ShellType::PowerShell, "powershell", "selected/pwsh.exe"),
+        (ShellType::Bash, "/bin/bash", "selected/bash"),
+        (ShellType::Zsh, "zsh", "selected/zsh"),
+        (ShellType::Sh, "sh", "selected/sh"),
+        (ShellType::Cmd, "cmd.exe", "selected/cmd.exe"),
+    ] {
+        args.shell = Some(requested.to_string());
+        let shell = Arc::new(Shell {
+            shell_type,
+            shell_path: PathBuf::from(selected),
+        });
+        let resolved = get_command(&args, Arc::clone(&shell), /*allow_login_shell*/ true)
+            .map_err(anyhow::Error::msg)?;
+        assert_eq!(
+            resolved.command,
+            shell.derive_exec_args(&args.cmd, /*use_login_shell*/ false)
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn test_get_command_resolves_powershell_by_type() -> anyhow::Result<()> {
     let temp_dir = tempfile::tempdir()?;
     let powershell_path = temp_dir.path().join(if cfg!(windows) {
@@ -277,7 +300,10 @@ fn test_get_command_resolves_powershell_by_type() -> anyhow::Result<()> {
 
     let resolved = get_command(
         &args,
-        Arc::new(default_user_shell()),
+        Arc::new(Shell {
+            shell_type: ShellType::Cmd,
+            shell_path: "cmd".into(),
+        }),
         /*allow_login_shell*/ true,
     )
     .map_err(anyhow::Error::msg)?;
@@ -334,24 +360,16 @@ fn test_get_command_rejects_explicit_login_when_disallowed() -> anyhow::Result<(
 async fn exec_command_rejects_login_when_selected_environment_disallows_it() {
     let (session, mut turn) = make_session_and_context().await;
     assert!(turn.config.permissions.allow_login_shell);
-    let TurnEnvironmentState::Ready(environment) = turn
-        .initial_environments
-        .environments
-        .first_mut()
-        .expect("primary environment")
-    else {
-        panic!("primary environment should be ready");
-    };
+    let environment = turn.initial_environments.ready_mut(/*index*/ 0);
     environment.config_mut().allow_login_shell = false;
 
     let turn = Arc::new(turn);
     let invocation = ToolInvocation {
         session: session.into(),
         step_context: StepContext::for_test(Arc::clone(&turn)),
-        turn,
         cancellation_token: tokio_util::sync::CancellationToken::new(),
         tracker: Arc::new(Mutex::new(TurnDiffTracker::new())),
-        call_id: "login-disallowed".to_string(),
+        call_id: "login-disallowed".into(),
         tool_name: codex_tools::ToolName::plain("exec_command"),
         source: ToolCallSource::Direct,
         native_call: None,
@@ -414,14 +432,7 @@ async fn exec_command_reuses_foreign_windows_grant() {
     );
     {
         let turn = Arc::get_mut(&mut turn).expect("turn should be uniquely owned");
-        let TurnEnvironmentState::Ready(environment) = turn
-            .initial_environments
-            .environments
-            .first_mut()
-            .expect("primary environment")
-        else {
-            panic!("primary environment should be ready");
-        };
+        let environment = turn.initial_environments.ready_mut(/*index*/ 0);
         environment.selection.environment_id = codex_exec_server::REMOTE_ENVIRONMENT_ID.to_string();
         environment.selection.cwd = cwd.clone();
         environment.selection.workspace_roots = vec![cwd.clone()];
@@ -439,10 +450,9 @@ async fn exec_command_reuses_foreign_windows_grant() {
         .handle(ToolInvocation {
             session: Arc::clone(&session),
             step_context,
-            turn,
             cancellation_token: tokio_util::sync::CancellationToken::new(),
             tracker: Arc::new(Mutex::new(TurnDiffTracker::new())),
-            call_id: "foreign-windows-grant".to_string(),
+            call_id: "foreign-windows-grant".into(),
             tool_name: codex_tools::ToolName::plain("exec_command"),
             source: ToolCallSource::Direct,
             native_call: None,
@@ -459,7 +469,7 @@ async fn exec_command_reuses_foreign_windows_grant() {
         })
         .await;
 
-    let Err(FunctionCallError::RespondToModel(message)) = response else {
+    let Err(FunctionCallError::FailedBeforeExecution(message)) = response else {
         panic!("raw patch should stop before remote execution");
     };
     assert!(
@@ -481,10 +491,9 @@ async fn exec_command_pre_tool_use_payload_uses_raw_command() {
         handler.pre_tool_use_payload(&ToolInvocation {
             session: session.into(),
             step_context: StepContext::for_test(Arc::clone(&turn)),
-            turn,
             cancellation_token: tokio_util::sync::CancellationToken::new(),
             tracker: Arc::new(Mutex::new(TurnDiffTracker::new())),
-            call_id: "call-43".to_string(),
+            call_id: "call-43".into(),
             tool_name: codex_tools::ToolName::plain("exec_command"),
             source: crate::tools::context::ToolCallSource::Direct,
             payload,
@@ -501,21 +510,21 @@ async fn exec_command_pre_tool_use_payload_uses_raw_command() {
 #[tokio::test]
 async fn exec_command_pre_tool_use_cwd_resolves_selected_environment() {
     let (session, mut turn) = make_session_and_context().await;
-    let mut selected = turn.initial_environments.environments[0].clone();
-    let TurnEnvironmentState::Ready(environment) = &mut selected else {
-        panic!("ready environment");
-    };
+    let mut environment = turn
+        .initial_environments
+        .resolve_env(/*target*/ None)
+        .unwrap()
+        .clone();
     environment.selection.environment_id = "other".to_string();
     environment.selection.cwd = PathUri::parse("file:///C:/repo-B").unwrap();
-    turn.initial_environments.environments.push(selected);
+    turn.initial_environments.push_ready(environment);
     let turn = Arc::new(turn);
     let mut invocation = ToolInvocation {
         session: session.into(),
         step_context: StepContext::for_test(Arc::clone(&turn)),
-        turn,
         cancellation_token: tokio_util::sync::CancellationToken::new(),
         tracker: Arc::new(Mutex::new(TurnDiffTracker::new())),
-        call_id: "hook-cwd".to_string(),
+        call_id: "hook-cwd".into(),
         tool_name: codex_tools::ToolName::plain("exec_command"),
         source: ToolCallSource::Direct,
         payload: ToolPayload::Function {
@@ -585,10 +594,9 @@ async fn exec_command_pre_tool_use_payload_skips_write_stdin() {
         handler.pre_tool_use_payload(&ToolInvocation {
             session: session.into(),
             step_context: StepContext::for_test(Arc::clone(&turn)),
-            turn,
             cancellation_token: tokio_util::sync::CancellationToken::new(),
             tracker: Arc::new(Mutex::new(TurnDiffTracker::new())),
-            call_id: "call-44".to_string(),
+            call_id: "call-44".into(),
             tool_name: codex_tools::ToolName::plain("write_stdin"),
             source: crate::tools::context::ToolCallSource::Direct,
             payload,
@@ -625,6 +633,7 @@ async fn exec_command_post_tool_use_payload_uses_output_for_noninteractive_one_s
             tool_cwd: Some(PathUri::parse("file:///C:/workspace").expect("valid Windows cwd")),
             tool_name: HookToolName::bash(),
             tool_use_id: "call-43".to_string(),
+            parent_tool_use_id: None,
             tool_input: serde_json::json!({ "command": "echo three" }),
             tool_response: serde_json::json!("three"),
         })
@@ -658,6 +667,7 @@ async fn exec_command_post_tool_use_payload_uses_output_for_interactive_completi
             tool_cwd: None,
             tool_name: HookToolName::bash(),
             tool_use_id: "call-44".to_string(),
+            parent_tool_use_id: None,
             tool_input: serde_json::json!({ "command": "echo three" }),
             tool_response: serde_json::json!("three"),
         })
@@ -718,6 +728,7 @@ async fn write_stdin_post_tool_use_payload_uses_original_exec_call_id_and_comman
             tool_cwd: None,
             tool_name: HookToolName::bash(),
             tool_use_id: "exec-call-45".to_string(),
+            parent_tool_use_id: None,
             tool_input: serde_json::json!({ "command": "sleep 1; echo finished" }),
             tool_response: serde_json::json!("finished\n"),
         })
@@ -773,6 +784,7 @@ async fn write_stdin_post_tool_use_payload_keeps_parallel_session_metadata_separ
                 ),
                 tool_name: HookToolName::bash(),
                 tool_use_id: "exec-call-b".to_string(),
+                parent_tool_use_id: None,
                 tool_input: serde_json::json!({ "command": "sleep 1; echo beta" }),
                 tool_response: serde_json::json!("beta\n"),
             }),
@@ -782,6 +794,7 @@ async fn write_stdin_post_tool_use_payload_keeps_parallel_session_metadata_separ
                 ),
                 tool_name: HookToolName::bash(),
                 tool_use_id: "exec-call-a".to_string(),
+                parent_tool_use_id: None,
                 tool_input: serde_json::json!({ "command": "sleep 2; echo alpha" }),
                 tool_response: serde_json::json!("alpha\n"),
             }),
@@ -866,10 +879,9 @@ async fn exec_command_telemetry_records_configured_snapshot_mode(
     let invocation = ToolInvocation {
         session,
         step_context: StepContext::for_test(Arc::clone(&turn)),
-        turn,
         cancellation_token: tokio_util::sync::CancellationToken::new(),
         tracker: Arc::new(Mutex::new(TurnDiffTracker::new())),
-        call_id: "snapshot-metric".to_string(),
+        call_id: "snapshot-metric".into(),
         tool_name: codex_tools::ToolName::plain("exec_command"),
         source: ToolCallSource::Direct,
         // Non-login commands cannot use V2 but must stay in the configured cohort.

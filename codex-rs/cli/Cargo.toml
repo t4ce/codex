@@ -88,6 +88,7 @@ external-reporting = ["codex-core/external-reporting", "codex-app-server/externa
 codex-shell-command = { workspace = true }
 codex-utils-pty = { workspace = true }
 httpdate = { version = "1.0.3", features = ["std-system-time"] }
+base64 = { workspace = true }
 codex-utils-process = { workspace = true }
 anyhow = { workspace = true }
 chrono = { workspace = true }
@@ -103,7 +104,6 @@ codex-transport = { workspace = true }
 codex-aws-auth = { workspace = true, optional = true }
 codex-chatgpt = { workspace = true }
 codex-cloud-config = { workspace = true }
-codex-cloud-tasks = { path = "../cloud-tasks" }
 codex-utils-cli = { workspace = true }
 codex-config = { workspace = true }
 codex-core = { workspace = true }
@@ -135,7 +135,6 @@ codex-rollout-trace = { workspace = true }
 codex-sandboxing = { workspace = true }
 codex-skills-extension = { workspace = true }
 codex-state = { workspace = true }
-codex-stdio-to-uds = { workspace = true }
 codex-terminal-detection = { workspace = true }
 codex-thread-store = { workspace = true }
 codex-tui = { path = "../tui", default-features = false }
@@ -143,6 +142,9 @@ codex-utils-paths = { workspace = true }
 codex-utils-redacted-string = { workspace = true }
 codex-websocket-auth = { workspace = true }
 crossterm = { version = "0.29.0", features = ["event-stream"] }
+codex-uds = { workspace = true }
+codex-utils-path = { workspace = true }
+filedescriptor = "0.8.3"
 futures = { workspace = true }
 http = { workspace = true }
 libc = { workspace = true }
@@ -164,6 +166,10 @@ unicode-segmentation = { workspace = true }
 url = { workspace = true }
 which = { workspace = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+codex-network-proxy = { workspace = true }
+uuid = { workspace = true, features = ["v4"] }
+
 [target.'cfg(all(target_os = "linux", target_env = "musl", any(target_arch = "x86_64", target_arch = "aarch64")))'.dependencies]
 tikv-jemallocator = { workspace = true }
 
@@ -180,7 +186,6 @@ app_test_support = { workspace = true }
 assert_cmd = { workspace = true }
 assert_matches = { workspace = true }
 codex-app-server-client = { workspace = true }
-codex-uds = { workspace = true }
 codex-utils-cargo-bin = { workspace = true }
 codex-utils-pty = { workspace = true }
 core_test_support = { workspace = true }

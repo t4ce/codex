@@ -208,6 +208,7 @@ async fn feedback_upload_sends_safe_reason_tag_and_full_comment() {
     let snapshot = CodexFeedback::new().snapshot(/*session_id*/ None);
     let reason = format!("first\r\nsecond\n{}tail", "界🌍".repeat(120));
     let tags = BTreeMap::from([("reason".to_string(), "caller override\n".to_string())]);
+    let mut report_id = None;
     snapshot
         .upload_feedback_with_dsn(
             FeedbackUploadOptions {
@@ -215,6 +216,7 @@ async fn feedback_upload_sends_safe_reason_tag_and_full_comment() {
                 reason: Some(&reason),
                 tags: Some(&tags),
                 include_logs: false,
+                rollouts: Default::default(),
                 extra_attachments: Vec::new(),
                 extra_attachment_paths: &[],
                 session_source: None,
@@ -223,6 +225,7 @@ async fn feedback_upload_sends_safe_reason_tag_and_full_comment() {
             &HttpClientFactory::new(OutboundProxyPolicy::ReqwestDefault),
             &format!("http://public@{}/42", server.address()),
             Instant::now() + UPLOAD_TIMEOUT,
+            |accepted_id| report_id = Some(accepted_id),
         )
         .await
         .unwrap();
@@ -240,6 +243,7 @@ async fn feedback_upload_sends_safe_reason_tag_and_full_comment() {
         .nth(/*n*/ 2)
         .unwrap();
     let event: Value = payload.parse().unwrap();
+    assert_eq!(event["event_id"], report_id.unwrap().replace('-', ""));
     assert_eq!(
         event["tags"]["reason"].as_str().unwrap().chars().count(),
         200

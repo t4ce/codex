@@ -1,4 +1,3 @@
-#[cfg(test)]
 use crate::app_command::AppCommand as Op;
 use codex_app_server_protocol::McpServerElicitationAction;
 use codex_app_server_protocol::RequestId as AppServerRequestId;
@@ -80,9 +79,14 @@ pub(crate) struct AppLinkViewParams {
 }
 
 impl AppLinkViewParams {
+    pub(crate) fn is_app_sign_in_url(server_name: &str, environment_id: Option<&str>) -> bool {
+        server_name == MCP_CODEX_APPS_SERVER_NAME && environment_id.is_none()
+    }
+
     pub(crate) fn from_url_app_server_request(
         thread_id: ThreadId,
         server_name: &str,
+        environment_id: Option<&str>,
         request_id: AppServerRequestId,
         request: &codex_app_server_protocol::McpServerElicitationRequest,
     ) -> Option<Self> {
@@ -95,7 +99,7 @@ impl AppLinkViewParams {
         else {
             return None;
         };
-        if server_name == MCP_CODEX_APPS_SERVER_NAME {
+        if Self::is_app_sign_in_url(server_name, environment_id) {
             let url = validate_external_url(url, /*require_chatgpt_host*/ true)?;
             return Self::from_codex_apps_auth_url_parts(
                 thread_id,
@@ -112,6 +116,7 @@ impl AppLinkViewParams {
         Some(Self::from_generic_url_parts(
             thread_id,
             server_name,
+            environment_id,
             request_id,
             message,
             url.as_str(),
@@ -178,6 +183,7 @@ impl AppLinkViewParams {
     fn from_generic_url_parts(
         thread_id: ThreadId,
         server_name: &str,
+        environment_id: Option<&str>,
         request_id: AppServerRequestId,
         message: &str,
         url: &str,
@@ -186,7 +192,13 @@ impl AppLinkViewParams {
         Self {
             app_id: elicitation_id.to_string(),
             title: "Action required".to_string(),
-            description: Some(format!("Server: {server_name}")),
+            description: Some(format!(
+                "Server: {}",
+                crate::app_server_approval_conversions::mcp_server_label(
+                    server_name,
+                    environment_id
+                )
+            )),
             instructions: "Complete the requested action in your browser, then return here."
                 .to_string(),
             url: url.to_string(),
@@ -249,7 +261,7 @@ impl AppLinkView {
         Self::new_with_keymap(
             params,
             app_event_tx,
-            crate::keymap::RuntimeKeymap::defaults().list,
+            crate::keymap::RuntimeKeymap::default_list(),
         )
     }
 
@@ -352,6 +364,17 @@ impl AppLinkView {
         let Some(target) = self.elicitation_target.as_ref() else {
             return;
         };
+        if self.is_auth_suggestion() {
+            self.app_event_tx.send(AppEvent::SubmitThreadOp {
+                thread_id: target.thread_id,
+                op: Op::ResolveAppSignIn {
+                    server_name: target.server_name.clone(),
+                    request_id: target.request_id.clone(),
+                    decision,
+                },
+            });
+            return;
+        }
         self.app_event_tx.resolve_elicitation(
             target.thread_id,
             target.server_name.clone(),
@@ -478,6 +501,16 @@ impl AppLinkView {
         }
     }
 
+    fn push_suggest_reason(&self, lines: &mut Vec<Line<'static>>, width: usize) {
+        let reason = self.suggest_reason.as_deref().unwrap_or_default().trim();
+        if !reason.is_empty() {
+            for line in wrap(reason, width) {
+                lines.push(Line::from(line.into_owned().italic()));
+            }
+            lines.push(Line::from(""));
+        }
+    }
+
     fn link_content_lines(&self, width: u16) -> Vec<Line<'static>> {
         let usable_width = width.max(1) as usize;
         let mut lines: Vec<Line<'static>> = Vec::new();
@@ -495,17 +528,7 @@ impl AppLinkView {
         }
 
         lines.push(Line::from(""));
-        if let Some(suggest_reason) = self
-            .suggest_reason
-            .as_deref()
-            .map(str::trim)
-            .filter(|suggest_reason| !suggest_reason.is_empty())
-        {
-            for line in wrap(suggest_reason, usable_width) {
-                lines.push(Line::from(line.into_owned().italic()));
-            }
-            lines.push(Line::from(""));
-        }
+        self.push_suggest_reason(&mut lines, usable_width);
         let is_browser_action_suggestion = self.is_browser_action_suggestion();
         if self.is_installed && !is_browser_action_suggestion {
             for line in wrap("Use $ to insert this app into the prompt.", usable_width) {
@@ -594,6 +617,7 @@ impl AppLinkView {
                 lines.push(Line::from(line.into_owned()));
             }
         } else if is_external_action_suggestion {
+            self.push_suggest_reason(&mut lines, usable_width);
             for line in wrap(
                 "Complete the requested action in the browser window that just opened.",
                 usable_width,
@@ -791,16 +815,29 @@ impl BottomPaneView for AppLinkView {
         self.complete
     }
 
+    fn sign_in_target(&self) -> Option<&AppLinkElicitationTarget> {
+        self.elicitation_target
+            .as_ref()
+            .filter(|_| self.is_auth_suggestion())
+    }
+
     fn dismiss_app_server_request(&mut self, request: &ResolvedAppServerRequest) -> bool {
-        let ResolvedAppServerRequest::McpElicitation {
-            server_name,
-            request_id,
-        } = request
-        else {
-            return false;
-        };
         let Some(target) = self.elicitation_target.as_ref() else {
             return false;
+        };
+        let (server_name, request_id) = match request {
+            ResolvedAppServerRequest::AppSignIn {
+                thread_id,
+                server_name,
+                request_id,
+            } if self.is_auth_suggestion() && target.thread_id.to_string() == *thread_id => {
+                (server_name, request_id)
+            }
+            ResolvedAppServerRequest::McpElicitation {
+                server_name,
+                request_id,
+            } if !self.is_auth_suggestion() => (server_name, request_id),
+            _ => return false,
         };
         if target.server_name != *server_name || target.request_id != *request_id {
             return false;
@@ -954,6 +991,7 @@ mod tests {
         let params = AppLinkViewParams::from_url_app_server_request(
             target.thread_id,
             &target.server_name,
+            /*environment_id*/ None,
             target.request_id.clone(),
             &request,
         )
@@ -982,6 +1020,7 @@ mod tests {
         let params = AppLinkViewParams::from_url_app_server_request(
             target.thread_id,
             &target.server_name,
+            /*environment_id*/ None,
             target.request_id.clone(),
             &request,
         )
@@ -1018,6 +1057,7 @@ mod tests {
             let params = AppLinkViewParams::from_url_app_server_request(
                 target.thread_id,
                 &target.server_name,
+                /*environment_id*/ None,
                 target.request_id.clone(),
                 &request,
             );
@@ -1041,6 +1081,7 @@ mod tests {
             let params = AppLinkViewParams::from_url_app_server_request(
                 target.thread_id,
                 &target.server_name,
+                /*environment_id*/ None,
                 target.request_id.clone(),
                 &request,
             );
@@ -1176,7 +1217,7 @@ mod tests {
     fn remapped_horizontal_list_keys_control_action_selection() {
         let (tx_raw, _rx) = unbounded_channel::<AppEvent>();
         let tx = AppEventSender::new(tx_raw);
-        let mut list_keymap = crate::keymap::RuntimeKeymap::defaults().list;
+        let mut list_keymap = crate::keymap::RuntimeKeymap::default_list();
         list_keymap.move_left = vec![key_hint::plain(KeyCode::Char('x'))];
         list_keymap.move_right = vec![key_hint::plain(KeyCode::Char('z'))];
         let mut view = AppLinkView::new_with_keymap(
@@ -1264,6 +1305,7 @@ mod tests {
         let params = AppLinkViewParams::from_url_app_server_request(
             target.thread_id,
             &target.server_name,
+            /*environment_id*/ None,
             target.request_id.clone(),
             &request,
         )
@@ -1709,6 +1751,7 @@ mod tests {
         let params = AppLinkViewParams::from_url_app_server_request(
             target.thread_id,
             &target.server_name,
+            Some("env-b"),
             target.request_id.clone(),
             &request,
         )
@@ -1731,13 +1774,14 @@ mod tests {
         let target = generic_url_target();
         let request = codex_app_server_protocol::McpServerElicitationRequest::Url {
             meta: None,
-            message: "Review the payment details to continue.".to_string(),
+            message: "Enter code ABCD-1234 to confirm the payment.".to_string(),
             url: "https://payments.example/checkout/123".to_string(),
             elicitation_id: "payment-123".to_string(),
         };
         let params = AppLinkViewParams::from_url_app_server_request(
             target.thread_id,
             &target.server_name,
+            /*environment_id*/ None,
             target.request_id.clone(),
             &request,
         )

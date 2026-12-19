@@ -32,7 +32,11 @@ impl PluginRequestProcessor {
         let outcome = self
             .thread_manager
             .plugins_manager()
-            .reconcile_remote_installed_plugins(&plugins_input, auth.as_ref())
+            .reconcile_remote_installed_plugins_with_notify(
+                &plugins_input,
+                auth.as_ref(),
+                Some(self.effective_plugins_changed_callback()),
+            )
             .await
             .map_err(|err| {
                 internal_error(format!(
@@ -44,7 +48,6 @@ impl PluginRequestProcessor {
             .changed_plugins
             .iter()
             .any(|plugin| plugin.capabilities.has_hooks);
-        // Preserve materialization-owned trust: unchanged background passes cannot recover it.
         // Serialize hook updates with config writes, after releasing the bundle writer gate.
         // Changes without hooks or eligible materializations still skip this queue.
         if hooks_changed

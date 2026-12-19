@@ -204,8 +204,13 @@ Each connection follows this sequence:
 3. Send `initialized`.
 4. Call process or filesystem RPCs.
 
-Requests run sequentially by default. Pass `--concurrent-requests <COUNT>` to
-enable concurrent processing.
+The CLI defaults to `--concurrent-requests 32` per connection. Pass
+`--concurrent-requests 1` for sequential processing.
+
+Filesystem mutations on the same connection run in arrival order, including
+`fs/open` in `replace` mode and individual `fs/writeBlock` requests. Reads and
+`fs/close` can still run concurrently. Wait for a write to finish before reading
+back its contents.
 
 If the server receives any notification other than `initialized`, it replies
 with an error using request id `-1`.
@@ -263,6 +268,58 @@ Handshake acknowledgement notification sent by the client after a successful
 
 Params are currently ignored. Sending any other notification method is treated
 as an invalid request.
+
+### `plugin/reconcile`
+
+Executors registered with `--remote` using local ChatGPT auth advertise
+`environmentInfo.capabilities.pluginReconcile` when plugins are enabled, required
+managed configuration is loaded, and Plugin Service authentication is configured.
+Reconciliation uses account settings and ignores the launch directory's project config.
+Startup and DiscoveryV2 do not fetch plugins.
+
+The RPC accepts no credentials. Inventory and signing-key requests use
+the configured residency requirement and registration account. On managed CaaS
+containers, the proxy can supply credentials for the local placeholder.
+By default, Plugin Service receives the ChatGPT bearer and account ID.
+When runtime authentication applies, `dual_header` adds a signed assertion and
+`assertion_only` replaces the bearer with the assertion. A failed assertion
+never falls back to the bearer. Bundle downloads omit these credentials.
+
+Both outbound and inbound Noise connections use the registration account.
+Restart and register again after switching accounts.
+Standalone stdio and WebSocket listeners and other registration credentials
+do not expose this RPC. Forwarding delegates to the destination server.
+
+An executor registration serializes reconciliation across its connections.
+App-server coordinates its remote writers independently. Both stage a complete
+plugin directory with its receipt, move the old entry aside, and publish only
+if the destination is still absent. Cleanup touches only the detached entry.
+A reader can briefly miss a plugin. A crash during replacement can leave it
+missing until a later successful reconcile. Concurrent updates can leave an
+older version active. Older clients that prune live versions can still race.
+
+Send `{}`. The executor reads the full installed inventory for the account and
+product. An explicit `release.requires_executor: false` leaves cached files
+untouched. If the flag is true or omitted, the shared reconciler reuses a
+matching remote ID and version or downloads and verifies the bundle. Release
+metadata can omit an implicit `.mcp.json`.
+
+Both servers assume local and image-baked plugins have distinct `name@marketplace`
+IDs from remote plugins. For an eligible release with a matching ID and no
+receipt, they write the receipt if the version matches and download the bundle
+if it differs. In remote marketplaces, both servers prune unlisted bundles with
+valid or malformed receipts and preserve unlisted bundles without receipts.
+Config and hook trust are left alone.
+The result is `{ "changed": true, "failedRemotePluginIds": [] }`. A listing
+error fails the RPC before changing installed bundles. Bundle failures are reported by ID.
+For the same marketplace and plugin name, the last successfully prepared
+executor bundle in service order wins. A required bundle with a malformed
+receipt is reinstalled even if the version matches.
+
+Await `Environment::reconcile_plugins()` before invalidating the caller's DiscoveryV2 cache.
+Discovery continues while inventory and bundles are downloaded and staged.
+It waits across sessions while the executor commits cache changes. Use concurrent
+request dispatch for unrelated work on the same connection during reconciliation.
 
 ### `process/start`
 
@@ -372,11 +429,16 @@ Response:
 Behavior notes:
 
 - Writes to an unknown `processId` are rejected.
+- On one connection, writes to the same process run in arrival order, even with concurrent dispatch.
 - Writes to a non-PTY process are rejected unless it started with `pipeStdin`.
 
 ### `process/terminate`
 
-Terminates a running managed process.
+Terminates a running managed process immediately by default. On Unix, set
+`graceful` to `true` to send the process group `SIGTERM` and give it 50 ms to
+clean up before sending `SIGKILL`. The server can handle other requests during
+that wait, even with sequential dispatch. It replies after the final kill
+attempt. Older servers ignore `graceful` and terminate immediately.
 
 Request params:
 
@@ -470,6 +532,7 @@ callers must convert them to `file:` URIs before sending requests:
   reads also back `ExecutorFileSystem::read_file_stream`)
 - `fs/writeFile`
 - `fs/createDirectory`
+- `fs/getMetadataBatch` (requires `fsMetadataBatch`, returns metadata or an error for each input path in the same order)
 - `fs/getMetadata`
 - `fs/canonicalize`
 - `fs/readDirectory`
@@ -479,6 +542,9 @@ callers must convert them to `file:` URIs before sending requests:
 `fs/open.mode` is `read` (default) or `replace` (create or truncate for writing).
 Writable handles require `fileWriteStreaming`; `fs/writeBlock` writes a nonempty
 base64 `chunk` of up to 1 MiB at an explicit `offset`.
+
+`fs/writeFile` requires a regular file. On Unix, `fs/copy` checks for an
+existing FIFO destination before starting a file copy.
 
 Path-based filesystem requests accept an optional `sandbox` object. When `sandbox`
 contains a `ReadOnly` or `WorkspaceWrite` policy, the operation runs in a
@@ -536,6 +602,27 @@ includes unset, malformed, or unsupported proxy settings. Setting
 Destination policy still applies to every route. Enforcing mandatory upstream routing
 would require a separate fail-closed mode. A connection failure after selecting an
 upstream proxy is returned as an error, without retrying directly.
+
+### Transparent TCP
+
+In managed `requirements.toml`, set `enabled = true` and `transparent_tcp = true` in the
+network policy table you already use (`[permissions.network]`, `[network_proxy]`, or
+`[experimental_network]`). Use one table. Managed SOCKS5 must be enabled.
+
+Capture defaults to off. When requested through configuration, the controller requires a Linux
+executor advertising `networkProxyTransparentTcp`. If the sandbox cannot open or configure
+`/dev/net/tun`, the launch fails before the command runs. To opt in at executor startup:
+
+```sh
+codex exec-server --linux-sandbox-transparent-tcp --tcp-upstream-proxy proxy:8088
+```
+
+The executor chooses the mandatory plaintext HTTP CONNECT next hop for opaque SOCKS traffic.
+HTTP clients retain their existing proxy configuration. A failed CONNECT never retries directly.
+The upstream resolves hostnames; named tunnels are refused if local binding is disabled or
+an IP deny/review rule requires local resolution. Private IP literals additionally require
+`--proxy-private-ips-via-upstream`; loopback, link-local and the upstream itself are rejected.
+The upstream must enforce policy on the address it dials. See the [Linux host requirements](../linux-sandbox/README.md#transparent-tcp).
 
 ## Example session
 

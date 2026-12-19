@@ -1,6 +1,8 @@
 use crate::function_tool::FunctionCallError;
 use crate::tools::context::ToolEnvironments;
 use crate::tools::context::ToolInvocation;
+use crate::tools::handlers::mcp_resource_spec::McpResourceToolNamespace;
+use crate::tools::handlers::mcp_resource_spec::READ_RESOURCE_TOOL_NAME;
 use crate::tools::handlers::mcp_resource_spec::create_read_mcp_resource_tool;
 use crate::tools::registry::CoreToolRuntime;
 use crate::tools::registry::ToolExecutor;
@@ -20,12 +22,13 @@ use super::resource_environments;
 use super::run_resource_operation;
 
 pub struct ReadMcpResourceHandler {
+    namespace: McpResourceToolNamespace,
     spec: ToolSpec,
 }
 
 impl ToolExecutor<ToolInvocation> for ReadMcpResourceHandler {
     fn tool_name(&self) -> ToolName {
-        ToolName::plain("read_mcp_resource")
+        self.namespace.tool_name(READ_RESOURCE_TOOL_NAME)
     }
 
     fn spec(&self) -> ToolSpec {
@@ -36,18 +39,20 @@ impl ToolExecutor<ToolInvocation> for ReadMcpResourceHandler {
         true
     }
 
-    fn handle<'a>(&'a self, invocation: ToolInvocation) -> codex_tools::ToolExecutorFuture<'a>
-    where
-        ToolInvocation: 'a,
-    {
+    fn handle(&self, invocation: ToolInvocation) -> codex_tools::ToolExecutorFuture<'_> {
         Box::pin(self.handle_call(invocation))
     }
 }
 
 impl ReadMcpResourceHandler {
-    pub fn new(messages: Option<&ToolMessage>, include_environment_id: bool) -> Self {
+    pub(crate) fn new(
+        namespace: McpResourceToolNamespace,
+        messages: Option<&ToolMessage>,
+        include_environment_id: bool,
+    ) -> Self {
         Self {
-            spec: create_read_mcp_resource_tool(messages, include_environment_id),
+            namespace,
+            spec: create_read_mcp_resource_tool(namespace, messages, include_environment_id),
         }
     }
 
@@ -70,16 +75,21 @@ impl ReadMcpResourceHandler {
             uri,
             environment_id,
         } = ReadResourceArgs::parse(arguments.clone())?;
+        let server_key = resolve_resource_server(&step_context, &server, environment_id.as_deref());
 
         let invocation = McpInvocation {
             server: server.clone(),
-            tool: "read_mcp_resource".to_string(),
+            environment_id: server_key
+                .as_ref()
+                .ok()
+                .and_then(|key| key.scoped_environment_id())
+                .map(str::to_owned),
+            tool: READ_RESOURCE_TOOL_NAME.to_string(),
             arguments: arguments.clone(),
         };
 
         run_resource_operation(&session, &step_context, &call_id, invocation, async {
-            let server_key =
-                resolve_resource_server(&step_context, &server, environment_id.as_deref())?;
+            let server_key = server_key?;
             let result = mcp
                 .read_resource(server_key, ReadResourceRequestParams::new(uri.clone()))
                 .await

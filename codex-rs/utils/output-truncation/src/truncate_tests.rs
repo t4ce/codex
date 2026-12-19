@@ -8,6 +8,7 @@ use crate::formatted_truncate_text;
 use crate::mixed_output_at_token_boundaries;
 use crate::truncate_function_output_items_with_policy;
 use crate::truncate_mcp_tool_result;
+use crate::truncate_measured_tool_output;
 use crate::truncate_text;
 use codex_protocol::mcp::CallToolResult;
 use codex_protocol::models::AudioReference;
@@ -15,6 +16,7 @@ use codex_protocol::models::DEFAULT_IMAGE_DETAIL;
 use codex_protocol::models::FunctionCallOutputContentItem;
 use codex_protocol::models::ImageReference;
 use pretty_assertions::assert_eq;
+use std::sync::Arc;
 
 #[test]
 fn truncate_mcp_tool_result_borrows_small_result() {
@@ -45,7 +47,8 @@ fn truncate_mcp_tool_result_compacts_large_result() {
         structured_content: Some(serde_json::json!({"x": "y".repeat(5_000)})),
         is_error: Some(true),
         meta: Some(serde_json::json!({
-            "private": format!("meta-head{}meta-tail", "z".repeat(5_000)),
+            "extra": format!("meta-head{}meta-tail", "z".repeat(5_000)),
+            "mcp/www_authenticate": ["Bearer private-challenge"],
         })),
     };
 
@@ -70,6 +73,7 @@ fn truncate_mcp_tool_result_compacts_large_result() {
     assert!(preview.contains("head"));
     assert!(preview.contains("chars truncated"));
     assert!(preview.contains("meta-tail"));
+    assert!(!preview.contains("private-challenge"));
 
     let truncated_again = truncate_mcp_tool_result(&truncated, max_bytes);
     assert!(matches!(truncated_again, std::borrow::Cow::Borrowed(_)));
@@ -182,7 +186,7 @@ fn truncates_across_multiple_under_limit_texts_and_reports_omitted() {
         FunctionCallOutputContentItem::InputText { text: t2.clone() },
         FunctionCallOutputContentItem::InputImage {
             image: ImageReference::Inline {
-                image_url: "img:mid".to_string(),
+                image_url: Arc::from("img:mid"),
             },
             detail: Some(DEFAULT_IMAGE_DETAIL),
         },
@@ -212,7 +216,7 @@ fn truncates_across_multiple_under_limit_texts_and_reports_omitted() {
         output[2],
         FunctionCallOutputContentItem::InputImage {
             image: ImageReference::Inline {
-                image_url: "img:mid".to_string()
+                image_url: Arc::from("img:mid")
             },
             detail: Some(DEFAULT_IMAGE_DETAIL),
         }
@@ -255,7 +259,7 @@ fn truncate_function_output_items_with_policy_discards_empty_text() {
         },
         FunctionCallOutputContentItem::InputImage {
             image: ImageReference::Inline {
-                image_url: "img:one".to_string(),
+                image_url: Arc::from("img:one"),
             },
             detail: Some(DEFAULT_IMAGE_DETAIL),
         },
@@ -322,12 +326,12 @@ fn formatted_mixed_output_budgets_text_and_audio_in_order() {
     };
     let items = vec![
         text("abcd"),
-        inline_image("img:one".to_owned()),
+        inline_image("img:one".into()),
         text("efgh"),
         audio.clone(),
         file_image.clone(),
         text("ijkl"),
-        inline_image("img:two".to_owned()),
+        inline_image("img:two".into()),
     ];
 
     let output = formatted_truncate_function_output_items_with_policy(
@@ -340,11 +344,11 @@ fn formatted_mixed_output_budgets_text_and_audio_in_order() {
         output,
         vec![
             text("abcd"),
-            inline_image("img:one".to_owned()),
+            inline_image("img:one".into()),
             text("efgh"),
             audio,
             file_image,
-            inline_image("img:two".to_owned()),
+            inline_image("img:two".into()),
             text("[omitted 1 text items ...]"),
         ]
     );
@@ -483,7 +487,7 @@ fn text(s: &str) -> FunctionCallOutputContentItem {
     FunctionCallOutputContentItem::InputText { text: s.to_owned() }
 }
 
-fn inline_image(image_url: String) -> FunctionCallOutputContentItem {
+fn inline_image(image_url: Arc<str>) -> FunctionCallOutputContentItem {
     FunctionCallOutputContentItem::InputImage {
         image: ImageReference::Inline { image_url },
         detail: Some(DEFAULT_IMAGE_DETAIL),
@@ -517,7 +521,7 @@ fn boundary_formatters_normalize_input_and_remap_truncated_text() {
         ]
     );
 
-    for (middle, middle_end) in [(text("after"), 5), (inline_image("img:one".to_owned()), 0)] {
+    for (middle, middle_end) in [(text("after"), 5), (inline_image("img:one".into()), 0)] {
         let items = [text("🙂é boundary"), middle, text("last")];
         for formatter in [
             formatted_output_at_token_boundaries,
@@ -548,7 +552,7 @@ fn boundary_formatters_normalize_input_and_remap_truncated_text() {
 
 #[test]
 fn owned_mixed_output_moves_a_preserved_image_across_text_truncation() {
-    let image_url = "data:image/png;base64,".to_owned() + &"a".repeat(4096);
+    let image_url: Arc<str> = Arc::from("data:image/png;base64,".to_owned() + &"a".repeat(4096));
     let url_ptr = image_url.as_ptr();
     let items = vec![
         text("long prefix"),
@@ -576,4 +580,27 @@ fn owned_mixed_output_moves_a_preserved_image_across_text_truncation() {
         panic!("expected preserved image")
     };
     assert_eq!(image_url.as_ptr(), url_ptr);
+}
+
+#[test]
+fn measured_tool_output_keeps_charges_paired_with_retained_clips() {
+    let clip = FunctionCallOutputContentItem::inline_audio("clip".into());
+    let text = FunctionCallOutputContentItem::InputText {
+        text: "keep".into(),
+    };
+    let omitted = FunctionCallOutputContentItem::InputText {
+        text: "[omitted 1 audio items ...]".into(),
+    };
+    assert_eq!(
+        truncate_measured_tool_output(
+            vec![
+                (clip.clone(), 9),
+                (text.clone(), 0),
+                (clip.clone(), 2),
+                (clip.clone(), 1)
+            ],
+            TruncationPolicy::Tokens(4)
+        ),
+        vec![(text, 0), (clip.clone(), 2), (clip, 1), (omitted, 0)]
+    );
 }

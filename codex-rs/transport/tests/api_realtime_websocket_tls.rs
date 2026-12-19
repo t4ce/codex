@@ -8,16 +8,15 @@ use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
 
-use codex_protocol::protocol::RealtimeVoice;
-use codex_transport::api::Provider;
-use codex_transport::api::RealtimeEventParser;
-use codex_transport::api::RealtimeOutputModality;
-use codex_transport::api::RealtimeSessionConfig;
-use codex_transport::api::RealtimeSessionMode;
-use codex_transport::api::RealtimeWebsocketClient;
-use codex_transport::api::RetryConfig;
-use codex_transport::http::HttpClientFactory;
-use codex_transport::http::OutboundProxyPolicy;
+use codex_api::Provider;
+use codex_api::RealtimeEventParser;
+use codex_api::RealtimeOutputModality;
+use codex_api::RealtimeSessionConfig;
+use codex_api::RealtimeSessionMode;
+use codex_api::RealtimeWebsocketClient;
+use codex_api::RetryConfig;
+use codex_http_client::HttpClientFactory;
+use codex_http_client::OutboundProxyPolicy;
 use http::HeaderMap;
 use pretty_assertions::assert_eq;
 
@@ -35,7 +34,7 @@ fn realtime_tls_selects_system_and_custom_trust() {
         return;
     }
 
-    codex_network_foundation::ensure_rustls_crypto_provider();
+    codex_utils_rustls_provider::ensure_rustls_crypto_provider();
     let certificate = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).unwrap();
     let temp = tempfile::TempDir::new().unwrap();
     let ca = temp.path().join("ca.pem");
@@ -145,7 +144,6 @@ async fn check_connection(address: String) {
                 event_parser: RealtimeEventParser::V1,
                 session_mode: RealtimeSessionMode::Conversational,
                 output_modality: RealtimeOutputModality::Audio,
-                voice: RealtimeVoice::Cove,
             },
             HeaderMap::new(),
             HeaderMap::new(),

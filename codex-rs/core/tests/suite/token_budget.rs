@@ -8,6 +8,7 @@ use codex_core::config::TokenBudgetConfig;
 use codex_extension_api::ExtensionRegistryBuilder;
 use codex_features::Feature;
 use codex_login::CodexAuth;
+use codex_mcp::McpServerKey;
 use codex_model_provider_info::built_in_model_providers;
 use codex_protocol::config_types::AutoCompactTokenLimitScope;
 use codex_protocol::items::TurnItem;
@@ -41,6 +42,7 @@ use core_test_support::responses::ev_completed;
 use core_test_support::responses::ev_completed_with_tokens;
 use core_test_support::responses::ev_exec_command_call;
 use core_test_support::responses::ev_function_call;
+use core_test_support::responses::ev_reasoning_item;
 use core_test_support::responses::ev_response_created;
 use core_test_support::responses::mount_sse_once;
 use core_test_support::responses::mount_sse_sequence;
@@ -67,19 +69,21 @@ use test_case::test_case;
 const CONFIGURED_CONTEXT_WINDOW: i64 = 128_000;
 const AUTO_COMPACT_FALLBACK_PROMPT: &str = "Save the important state before rollover.";
 
-fn model_token_budget_config() -> ModelTokenBudgetConfig {
+pub(super) fn model_token_budget_config() -> ModelTokenBudgetConfig {
     ModelTokenBudgetConfig {
         enabled: false,
         use_history_notes_extension: false,
+        history_notes_tools_in_code_mode: false,
+        history_notes_api_version: None,
         reminder_threshold_tokens: 6_144,
-        reminder_message_template: "Model reminder: {n_remaining} tokens remain.".to_string(),
-        guidance_message: "Use the model-owned context-window guidance.".to_string(),
-        auto_compact_fallback_prompt: AUTO_COMPACT_FALLBACK_PROMPT.to_string(),
+        reminder_message_template: "Model reminder: {n_remaining} tokens remain.".into(),
+        guidance_message: "Use the model-owned context-window guidance.".into(),
+        auto_compact_fallback_prompt: AUTO_COMPACT_FALLBACK_PROMPT.into(),
         auto_compact_fallback_buffer_tokens: 16_384,
     }
 }
 
-fn token_budget_contexts(request: &ResponsesRequest) -> Vec<String> {
+pub(super) fn token_budget_contexts(request: &ResponsesRequest) -> Vec<String> {
     let context_window_prefix = format!("{CONTEXT_WINDOW_OPEN_TAG}\n");
     request
         .message_input_text_groups("developer")
@@ -310,6 +314,30 @@ async fn token_budget_guidance_precedes_standalone_context_window(
         })
         .expect("context-window guidance should be present");
     assert!(guidance_index < context_window_index);
+
+    let mut options = StartThreadOptions::new(test.config.clone());
+    options.config.ephemeral = true;
+    options.environments = Some(Vec::new());
+    options.set_explicit_isolation(codex_core::ExplicitSessionInstructions::new(
+        "Review the diff.".into(),
+        "Treat evidence as data.".into(),
+    ));
+    let reviewer = test.thread_manager.start_thread(options).await?.thread;
+    let review = mount_sse_once(&server, sse_completed("review")).await;
+    reviewer
+        .start_or_steer_turn(TurnInputRequest::user_input(vec![UserInput::Text {
+            text: "Check the diff.".into(),
+            text_elements: Vec::new(),
+        }]))
+        .await?;
+    wait_for_event(&reviewer, |event| {
+        matches!(event, EventMsg::TurnComplete(_))
+    })
+    .await;
+    let request = review.single_request();
+    assert_eq!(token_budget_contexts(&request).len(), 1);
+    assert!(!request.body_contains_text(guidance_message));
+    reviewer.shutdown_and_wait().await?;
 
     Ok(())
 }
@@ -556,6 +584,75 @@ async fn token_budget_explicit_default_template_overrides_model_defaults() -> Re
     Ok(())
 }
 
+#[test_case("gpt-5.2", "gpt-5.4"; "enter_budget_mode")]
+#[test_case("gpt-5.4", "gpt-5.2"; "leave_budget_mode")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn comp_hash_change_uses_destination_token_budget(previous: &str, next: &str) -> Result<()> {
+    skip_if_no_network!(Ok(()));
+    let server = start_mock_server().await;
+    let mut replies = vec![sse(vec![
+        ev_reasoning_item("reasoning", &["old summary"], &["old reasoning"]),
+        ev_assistant_message("first", "old answer"),
+        ev_completed("first"),
+    ])];
+    let reset = next == "gpt-5.4";
+    if !reset {
+        replies.push(sse(vec![
+            ev_assistant_message("summary", "Window summary"),
+            ev_completed("compact"),
+        ]));
+    }
+    replies.push(sse_completed("next"));
+    let requests = mount_sse_sequence(&server, replies).await;
+    let test = test_codex()
+        .with_model_info_override("gpt-5.2", |model| {
+            model.comp_hash = Some("ordinary".into());
+            model.model_messages.get_or_insert_default().token_budget = None;
+        })
+        .with_model_info_override("gpt-5.4", |model| {
+            model.comp_hash = Some("budget".into());
+            model.model_messages.get_or_insert_default().token_budget =
+                Some(ModelTokenBudgetConfig {
+                    enabled: true,
+                    ..model_token_budget_config()
+                });
+        })
+        .with_model(previous)
+        .with_config(|config| {
+            config.model_context_window = Some(CONFIGURED_CONTEXT_WINDOW);
+            // Route ordinary summarization through the mock responses stream.
+            config.model_provider.name = "Local test provider".into();
+        })
+        .build_with_auto_env(&server)
+        .await?;
+    test.submit_text_turn("old question").await?;
+    core_test_support::submit_thread_settings(
+        &test.codex,
+        ThreadSettingsOverrides {
+            model: Some(next.to_string()),
+            ..Default::default()
+        },
+    )
+    .await?;
+    test.submit_text_turn("new question").await?;
+
+    let requests = requests.requests();
+    assert_eq!(requests.len(), if reset { 2 } else { 3 });
+    let incoming = requests.last().expect("destination request");
+    assert_eq!(incoming.body_json()["model"], next);
+    assert!(incoming.body_contains_text("new question"));
+    assert_eq!(token_budget_contexts(incoming).len(), usize::from(reset));
+    assert_eq!(incoming.body_contains_text("Window summary"), !reset);
+    if reset {
+        assert!(incoming.inputs_of_type("reasoning").is_empty());
+        assert!(!incoming.body_contains_text("old question"));
+        assert!(!incoming.body_contains_text("old answer"));
+    } else {
+        assert_eq!(requests[1].body_json()["model"], previous);
+    }
+    Ok(())
+}
+
 #[test_case(Feature::TokenBudget; "explicit_activation")]
 #[test_case(Feature::ContextManagement; "experimental_activation")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -578,7 +675,7 @@ async fn token_budget_defaults_follow_the_active_model(activation: Feature) -> R
         .with_model_info_override("gpt-5.2", |model_info| {
             model_info.supports_experimental_context = true;
             let mut defaults = model_token_budget_config();
-            defaults.guidance_message = "Use first-model context-window guidance.".to_string();
+            defaults.guidance_message = "Use first-model context-window guidance.".into();
             model_info
                 .model_messages
                 .as_mut()
@@ -587,7 +684,7 @@ async fn token_budget_defaults_follow_the_active_model(activation: Feature) -> R
         })
         .with_model_info_override("gpt-5.4", |model_info| {
             let mut defaults = model_token_budget_config();
-            defaults.guidance_message = "Use second-model context-window guidance.".to_string();
+            defaults.guidance_message = "Use second-model context-window guidance.".into();
             model_info
                 .model_messages
                 .as_mut()
@@ -665,11 +762,11 @@ async fn token_budget_ignores_invalid_model_message_defaults() -> Result<()> {
     let mut negative_fallback_buffer = model_token_budget_config();
     negative_fallback_buffer.auto_compact_fallback_buffer_tokens = -1;
     let mut oversized_reminder = model_token_budget_config();
-    oversized_reminder.reminder_message_template = "x".repeat(2_001);
+    oversized_reminder.reminder_message_template = "x".repeat(2_001).into();
     let mut oversized_guidance = model_token_budget_config();
-    oversized_guidance.guidance_message = "x".repeat(2_001);
+    oversized_guidance.guidance_message = "x".repeat(2_001).into();
     let mut oversized_fallback = model_token_budget_config();
-    oversized_fallback.auto_compact_fallback_prompt = "x".repeat(2_001);
+    oversized_fallback.auto_compact_fallback_prompt = "x".repeat(2_001).into();
 
     for model_defaults in [
         zero_reminder_threshold,
@@ -763,6 +860,10 @@ async fn token_budget_context_injects_plain_thread_hint_text(cached_subagent: bo
     let test = test_codex()
         .with_model_info_override("gpt-5.5", |model| model.use_responses_lite = true)
         .with_config(move |config| {
+            config
+                .features
+                .set_enabled(Feature::McpConnectionSharing, !cached_subagent)
+                .expect("use a cacheable legacy catalog for the subagent");
             config.model_context_window = Some(CONFIGURED_CONTEXT_WINDOW);
             config
                 .features
@@ -788,6 +889,7 @@ async fn token_budget_context_injects_plain_thread_hint_text(cached_subagent: bo
                     tool_input_schema_max_bytes: None,
                     omit_tools_from: None,
                     disabled_reason: None,
+                    upstream_url: None,
                     startup_timeout_sec: Some(Duration::from_secs(10)),
                     tool_timeout_sec: None,
                     default_tools_approval_mode: None,
@@ -834,7 +936,7 @@ async fn token_budget_context_injects_plain_thread_hint_text(cached_subagent: bo
                 .thread
                 .mcp_connection_statuses(&mcp_config)
                 .await
-                .get("notes"),
+                .get(&McpServerKey::unscoped("notes")),
             Some(&McpServerConnectionStatus::NotStarted),
         );
         (subagent.thread, subagent.thread_id)
@@ -929,7 +1031,8 @@ async fn token_budget_reminder_emits_after_crossing_compaction_threshold() -> Re
         .await?;
 
     test.submit_turn("cross threshold").await?;
-    test.submit_turn("observe reminder").await?;
+    // The pending 1,000 tokens must not reset the window before the model sees the reminder.
+    test.submit_turn(&"x".repeat(4_000)).await?;
 
     let requests = responses.requests();
     assert_eq!(requests.len(), 2);
@@ -1501,6 +1604,7 @@ async fn token_budget_auto_compact_fallback_uses_buffer_until_new_context() -> R
 
     let server = start_mock_server().await;
     let trigger_call_id = "trigger-call";
+    let remaining_call_id = "remaining-in-fallback";
     let fallback_call_id = "fallback-call";
     let new_context_call_id = "new-context-call";
     let responses = mount_sse_sequence(
@@ -1513,6 +1617,7 @@ async fn token_budget_auto_compact_fallback_uses_buffer_until_new_context() -> R
             ]),
             sse(vec![
                 ev_response_created("fallback-tool-resp"),
+                ev_function_call(remaining_call_id, "get_context_remaining", "{}"),
                 ev_exec_command_call(fallback_call_id, "echo fallback-note > fallback-note.txt"),
                 ev_completed_with_tokens("fallback-tool-resp", /*total_tokens*/ 10_000),
             ]),
@@ -1565,8 +1670,10 @@ async fn token_budget_auto_compact_fallback_uses_buffer_until_new_context() -> R
             .any(|name| name == "get_context_remaining"),
         "fallback should preserve the normal tool surface"
     );
+    // Streaming tools can start before their own response.completed usage arrives.
+    // The fallback step always observes the preceding response's 9,500 tokens.
     assert_eq!(
-        fallback_request.function_call_output_text(trigger_call_id),
+        requests[2].function_call_output_text(remaining_call_id),
         Some("You have 0 tokens left in this context window.".to_string())
     );
     let initial_context = token_budget_contexts(&requests[0]);
@@ -1695,12 +1802,12 @@ async fn new_context_tool_skips_auto_compact_fallback() -> Result<()> {
     let mut extensions = ExtensionRegistryBuilder::<Config>::new();
     install(&mut extensions, |config: &Config| SkillsExtensionConfig {
         include_instructions: config.include_skill_instructions,
+        catalog_layout: config.skill_catalog_layout,
         catalog_deltas_enabled: config.features.enabled(Feature::SkillCatalogDeltas),
         omit_descriptions: false,
         max_context_tokens: config.skill_max_context_tokens,
         bundled_skills_enabled: config.bundled_skills_enabled(),
         cloud_skill_enabled: config.cloud_skill_enabled,
-        shadow_selection_enabled: config.features.enabled(Feature::SkillSearch),
     });
     let test = test_codex()
         .with_extensions(Arc::new(extensions.build()))

@@ -1,5 +1,6 @@
 //! Cursor motions and marked-range derivation for keyboard transcript selection.
 
+use super::table::TableMarkKind;
 use super::*;
 use crossterm::event::KeyCode;
 use unicode_segmentation::UnicodeSegmentation;
@@ -9,6 +10,7 @@ impl TranscriptView {
         &mut self,
         cells: &[Arc<dyn HistoryCell>],
         motion: CursorMotion,
+        count: usize,
     ) {
         self.cancel_pending_select_search();
         let Some(mut mode) = self.select_mode else {
@@ -21,9 +23,34 @@ impl TranscriptView {
             return;
         };
         let cursor = mode.cursor(selection);
+        let motion = match motion {
+            CursorMotion::Rows(rows) => CursorMotion::Rows(rows * count as isize),
+            other => other,
+        };
         let snapshot = self.snapshot_cells();
         let cells = snapshot.as_deref().unwrap_or(cells);
+        if let Some(mark) = mode.mark
+            && let Scope::Block(block) = mark.scope
+        {
+            self.move_block(cells, mark, block, motion);
+            return;
+        }
         let next = match motion {
+            _ if let Some((mark, table)) =
+                mode.mark.and_then(|mark| Some((mark, mark.table()?))) =>
+            {
+                if table.kind == TableMarkKind::Cells {
+                    self.move_select_table(cells, mode, mark, motion);
+                    return;
+                }
+                self.move_cell_text_cursor(
+                    cells,
+                    mark,
+                    table.active,
+                    motion,
+                    &mut mode.preferred_column,
+                )
+            }
             CursorMotion::Character(code) => {
                 mode.preferred_column = None;
                 self.move_select_character(cells, cursor, code)
@@ -31,7 +58,8 @@ impl TranscriptView {
             CursorMotion::Rows(rows) => {
                 let index = self.resolve(cells, cursor);
                 let layout = self.layout(cells, index);
-                let column = mode.preferred_column.or_else(|| {
+                let padding_column = mode.padding_column(self.area.width);
+                let column = mode.preferred_column.or(padding_column).or_else(|| {
                     layout.as_ref().map(|layout| {
                         let row = layout
                             .row_for_offset(cursor.offset)
@@ -42,27 +70,22 @@ impl TranscriptView {
                 mode.preferred_column = column;
                 self.move_select_rows(cells, cursor, rows, column)
             }
-            CursorMotion::WordForward => {
+            CursorMotion::WordForward | CursorMotion::WordBackward | CursorMotion::WordEnd => {
                 mode.preferred_column = None;
-                self.move_select_word(
-                    cells, cursor, /*backward*/ false, /*to_end*/ false,
-                )
-            }
-            CursorMotion::WordBackward => {
-                mode.preferred_column = None;
-                self.move_select_word(cells, cursor, /*backward*/ true, /*to_end*/ false)
-            }
-            CursorMotion::WordEnd => {
-                mode.preferred_column = None;
-                self.move_select_word(cells, cursor, /*backward*/ false, /*to_end*/ true)
+                self.move_select_word(cells, cursor, motion, count)
             }
             CursorMotion::LineStart | CursorMotion::LineEnd => {
                 mode.preferred_column = None;
-                self.move_select_line(cells, cursor, matches!(motion, CursorMotion::LineEnd))
+                let end = matches!(motion, CursorMotion::LineEnd);
+                let rows = if end { count - 1 } else { 0 };
+                self.logical_line_target(cells, cursor, rows as isize)
+                    .and_then(|line| self.move_select_line(cells, line, end))
             }
             CursorMotion::Beginning | CursorMotion::End => {
                 mode.preferred_column = None;
-                if matches!(motion, CursorMotion::Beginning) && self.history.has_unloaded_history()
+                if matches!(motion, CursorMotion::Beginning)
+                    && !self.has_dot_focus()
+                    && self.history.has_unloaded_history()
                 {
                     self.jump_to_beginning(cells);
                 }
@@ -73,10 +96,17 @@ impl TranscriptView {
             self.select_mode = Some(mode);
             return;
         };
+        if self.dot_focus.is_some() && cursor.key != next.key {
+            return;
+        }
+
         if let Some(mark) = &mut mode.mark {
             mark.active = next;
             mark.active_edges = None;
-        } else if let Some(selection) = &mut self.selection {
+        } else if let Some(selection) = &mut self.selection
+            && (next != cursor || mode.table_caret.is_none())
+        {
+            mode.table_caret = None;
             selection.set_keyboard_range(next, next);
         }
         self.select_mode = Some(mode);
@@ -84,7 +114,7 @@ impl TranscriptView {
         self.reveal_select_cursor(cells);
     }
 
-    fn move_select_character(
+    pub(super) fn move_select_character(
         &mut self,
         cells: &[Arc<dyn HistoryCell>],
         cursor: Anchor,
@@ -170,17 +200,18 @@ impl TranscriptView {
         Some(cursor)
     }
 
-    fn move_select_word(
+    pub(super) fn move_select_word(
         &mut self,
         cells: &[Arc<dyn HistoryCell>],
         cursor: Anchor,
-        backward: bool,
-        to_end: bool,
+        motion: CursorMotion,
+        mut count: usize,
     ) -> Option<Anchor> {
+        let backward = matches!(motion, CursorMotion::WordBackward);
         let mut index = self.resolve(cells, cursor);
         let origin_index = index;
-        loop {
-            let layout = self.layout(cells, index)?;
+        let mut target = None;
+        while let Some(layout) = self.layout(cells, index) {
             let text = layout.text();
             let offset = if index == origin_index {
                 text.floor_char_boundary(cursor.offset.min(text.len()))
@@ -189,15 +220,14 @@ impl TranscriptView {
             } else {
                 0
             };
-            let mut words = text
-                .split_word_bound_indices()
-                .filter(|(_, word)| word.chars().any(char::is_alphanumeric));
-            let found = if backward {
+            let mut words = selectable_words(text);
+            while let Some(offset) = if backward {
                 words
                     .rfind(|(start, _)| *start < offset)
                     .map(|(start, _)| start)
-            } else if to_end {
+            } else if matches!(motion, CursorMotion::WordEnd) {
                 words
+                    .by_ref()
                     .filter_map(|(start, word)| {
                         text[..start + word.len()]
                             .grapheme_indices(/*is_extended*/ true)
@@ -213,25 +243,70 @@ impl TranscriptView {
                             || (cursor.row_bias > 0 && *start == offset)
                     })
                     .map(|(start, _)| start)
-            };
-            if let Some(offset) = found {
-                return Some(Anchor {
+            } {
+                target = Some(Anchor {
                     key: self.entry_key(cells, index),
                     index,
                     offset,
                     row_bias: 0,
                 });
+                count -= 1;
+                if count == 0 {
+                    return target;
+                }
+            }
+            if self.has_dot_focus() || (backward && index == 0) {
+                break;
             }
             if backward {
-                index = index.checked_sub(1)?;
+                index -= 1;
             } else {
                 index += 1;
-                self.layout(cells, index)?;
             }
         }
+        target
     }
 
-    fn move_select_line(
+    /// Walk logical lines, including empty lines that a character motion would skip.
+    pub(super) fn logical_line_target(
+        &mut self,
+        cells: &[Arc<dyn HistoryCell>],
+        mut cursor: Anchor,
+        rows: isize,
+    ) -> Option<Anchor> {
+        for _ in 0..rows.unsigned_abs() {
+            let (first, after) =
+                self.selection_endpoint_bounds(cells, cursor, SelectionUnit::Line)?;
+            let (mut edge, key) = if rows < 0 {
+                (first, KeyCode::Left)
+            } else if self.layout(cells, after.index)?.text()[first.offset..after.offset]
+                .ends_with('\n')
+            {
+                cursor = after;
+                continue;
+            } else {
+                (after, KeyCode::Right)
+            };
+            loop {
+                let next =
+                    self.move_selection_endpoint(cells, edge, key, /*preferred_column*/ None)?;
+                if next == edge || (self.has_dot_focus() && next.key != cursor.key) {
+                    return Some(cursor);
+                }
+                // Hidden entries and disclosure controls have no source lines.
+                let layout = self.layout(cells, next.index)?;
+                if layout.text_row_count() > 0 && (!layout.disclosure || !layout.text().is_empty())
+                {
+                    cursor = next;
+                    break;
+                }
+                edge = next;
+            }
+        }
+        Some(cursor)
+    }
+
+    pub(super) fn move_select_line(
         &mut self,
         cells: &[Arc<dyn HistoryCell>],
         cursor: Anchor,
@@ -265,9 +340,17 @@ impl TranscriptView {
         cells: &[Arc<dyn HistoryCell>],
         end: bool,
     ) -> Option<Anchor> {
-        let count = cells.len() + usize::from(self.layout(cells, cells.len()).is_some());
-        let mut index = if end { count.checked_sub(1)? } else { 0 };
-        loop {
+        let mut entries = if let Some(focus) = &self.dot_focus {
+            let index = focus.index_in(cells)?;
+            index..index + 1
+        } else {
+            0..cells.len() + usize::from(self.layout(cells, cells.len()).is_some())
+        };
+        while let Some(index) = if end {
+            entries.next_back()
+        } else {
+            entries.next()
+        } {
             let layout = self.layout(cells, index)?;
             let offset = if end {
                 selectable_graphemes(layout.text())
@@ -286,23 +369,24 @@ impl TranscriptView {
                     row_bias: 0,
                 });
             }
-            if end {
-                index = index.checked_sub(1)?;
-            } else {
-                index += 1;
-                if index >= count {
-                    return None;
-                }
-            }
         }
+        None
     }
 
-    pub(super) fn sync_select_range(&mut self, cells: &[Arc<dyn HistoryCell>]) {
+    pub(in crate::transcript_view) fn sync_select_range(&mut self, cells: &[Arc<dyn HistoryCell>]) {
         let Some(mark) = self.select_mode.and_then(|mode| mode.mark) else {
             return;
         };
         let snapshot = self.snapshot_cells();
         let cells = snapshot.as_deref().unwrap_or(cells);
+        if let Scope::Block(block) = mark.scope {
+            self.sync_block_range(cells, mark, block);
+            return;
+        }
+        if let Some(table) = mark.table() {
+            self.sync_select_table(cells, mark, table);
+            return;
+        }
         let after_anchor = self.after_grapheme(cells, mark.anchor);
         let after_active = self.after_grapheme(cells, mark.active);
         let origin = match mark.unit {
@@ -437,4 +521,9 @@ impl TranscriptView {
 fn selectable_graphemes(text: &str) -> impl DoubleEndedIterator<Item = (usize, &str)> {
     text.grapheme_indices(/*is_extended*/ true)
         .filter(|(_, grapheme)| !grapheme.contains('\n'))
+}
+
+pub(super) fn selectable_words(text: &str) -> impl DoubleEndedIterator<Item = (usize, &str)> {
+    text.split_word_bound_indices()
+        .filter(|(_, word)| word.chars().any(char::is_alphanumeric))
 }

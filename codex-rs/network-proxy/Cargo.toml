@@ -29,7 +29,10 @@ clap = { workspace = true, features = ["derive"] }
 chrono = { workspace = true }
 codex-utils-paths = { workspace = true }
 codex-network-foundation = { workspace = true }
+codex-utils-home-dir = { workspace = true }
+codex-utils-rustls-provider = { workspace = true }
 globset = { workspace = true }
+jsonwebtoken = { workspace = true }
 opentelemetry = { workspace = true }
 rand = { workspace = true }
 rand_regex = { workspace = true }
@@ -39,7 +42,9 @@ regex-syntax = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_ignored = { workspace = true }
-serde_json = { workspace = true }
+serde_json = { workspace = true, features = ["raw_value"] }
+serde_with = { workspace = true }
+tempfile = { workspace = true }
 thiserror = { workspace = true }
 time = { workspace = true }
 tokio = { workspace = true, features = ["full"] }
@@ -62,15 +67,16 @@ sha2 = { workspace = true }
 
 [dev-dependencies]
 pretty_assertions = { workspace = true }
-tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 
 [target.'cfg(target_family = "unix")'.dependencies]
 libc = { workspace = true }
 rama-unix = { version = "=0.3.0-alpha.4" }
 
-[target.'cfg(target_os = "macos")'.dependencies]
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
 rama-dns = { version = "=0.3.0-alpha.4" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3"
 
 [target.'cfg(windows)'.dependencies]

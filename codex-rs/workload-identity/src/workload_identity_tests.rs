@@ -1,11 +1,15 @@
+use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use codex_transport::http::HttpClientFactory;
-use codex_transport::http::OutboundProxyPolicy;
+use codex_http_client::BuildCustomCaTransportError;
+use codex_http_client::HttpClientFactory;
+use codex_http_client::HttpError;
+use codex_http_client::OutboundProxyPolicy;
+use codex_http_client::RouteAwareClientPoolError;
 use pretty_assertions::assert_eq;
 use tempfile::TempDir;
 use url::Url;
@@ -20,24 +24,55 @@ use super::ACCESS_TOKEN_TYPE;
 use super::JWT_BEARER_GRANT_TYPE;
 use super::WorkloadIdentityExchange;
 use super::WorkloadIdentityToken;
+use super::classify_exchange_request_error;
 use crate::ApiTokenMetadata;
+use crate::AssertionSource;
 use crate::ChatgptTokenMetadata;
 use crate::WorkloadIdentityConfig;
 use crate::WorkloadIdentityError;
 use crate::WorkloadIdentityMetadata;
 
-fn assertion_file(assertion: &str) -> (TempDir, PathBuf) {
+#[test]
+fn exchange_tls_failure_gives_certificate_guidance_and_remains_transient() {
+    let failure = BuildCustomCaTransportError::InvalidCaFile {
+        source_env: "CODEX_CA_CERTIFICATE",
+        path: PathBuf::from("test-ca.pem"),
+        detail: "invalid PEM".to_string(),
+    };
+    let error = classify_exchange_request_error(HttpError::Route(
+        RouteAwareClientPoolError::Build(failure.into()),
+    ));
+
+    assert!(matches!(error, WorkloadIdentityError::ExchangeTlsFailure));
+    assert_eq!(
+        error.to_string(),
+        "Could not establish a secure connection for workload identity sign-in. Check the trusted CA certificates on this host or container."
+    );
+    assert!(error.is_transient());
+
+    let timeout = classify_exchange_request_error(HttpError::Timeout);
+    assert!(matches!(
+        timeout,
+        WorkloadIdentityError::ExchangeUnavailable
+    ));
+    assert!(timeout.is_transient());
+}
+
+pub(super) fn assertion_file(assertion: &str) -> (TempDir, PathBuf) {
     let temp_dir = TempDir::new().expect("tempdir");
     let path = temp_dir.path().join("identity-token");
     std::fs::write(&path, assertion).expect("write assertion");
     (temp_dir, path)
 }
 
-fn make_exchange(path: PathBuf, server: &MockServer) -> WorkloadIdentityExchange {
+pub(super) fn make_exchange(
+    source: impl Into<AssertionSource>,
+    server: &MockServer,
+) -> WorkloadIdentityExchange {
     WorkloadIdentityExchange::new(
         WorkloadIdentityConfig::new(
             "idpm_rule_one".to_string(),
-            path,
+            source,
             /*workload_identity_context*/ None,
         )
         .expect("valid config"),
@@ -46,6 +81,10 @@ fn make_exchange(path: PathBuf, server: &MockServer) -> WorkloadIdentityExchange
     )
     .expect("valid exchange")
 }
+
+#[cfg(unix)]
+#[path = "spiffe_tests.rs"]
+mod spiffe_tests;
 
 fn success_body(access_token: &str, expires_in: u64) -> serde_json::Value {
     serde_json::json!({
@@ -391,6 +430,20 @@ async fn transient_proactive_refresh_failure_uses_still_valid_token() {
 }
 
 #[test]
+fn assertion_file_permission_error_explains_read_access() {
+    let error = WorkloadIdentityError::AssertionFile {
+        path: PathBuf::from("identity.jwt"),
+        source: io::Error::from(io::ErrorKind::PermissionDenied).into(),
+    };
+
+    assert_eq!(
+        error.to_string(),
+        "Permission denied reading the workload identity token file. Check that the Codex process can read the file configured by OPENAI_IDENTITY_TOKEN_FILE. Path: identity.jwt"
+    );
+    assert!(!error.is_transient());
+}
+
+#[test]
 fn configuration_requires_an_absolute_file_and_secure_token_url() {
     assert!(matches!(
         WorkloadIdentityConfig::new(
@@ -454,7 +507,7 @@ async fn managed_exchange_denies_before_reading_assertion_or_sending() {
     let server = MockServer::start().await;
     let (_home, assertion_path) = assertion_file("assertion");
     std::fs::remove_file(&assertion_path).unwrap();
-    let controller = codex_transport::http::NetworkPolicyController::default();
+    let controller = codex_http_client::NetworkPolicyController::default();
     let exchange = WorkloadIdentityExchange::new(
         WorkloadIdentityConfig::new(
             "rule".into(),
@@ -470,20 +523,20 @@ async fn managed_exchange_denies_before_reading_assertion_or_sending() {
     assert!(matches!(
         exchange.resolve().await,
         Err(WorkloadIdentityError::Policy(
-            codex_transport::http::NetworkPolicyDenied::Unavailable
+            codex_http_client::NetworkPolicyDenied::Unavailable
         ))
     ));
     assert!(server.received_requests().await.unwrap().is_empty());
     controller.publish(
         controller.policy().revision(),
-        codex_transport::http::DestinationPolicy::Restricted {
+        codex_http_client::DestinationPolicy::Restricted {
             allowed_hosts: Default::default(),
         },
     );
     assert!(matches!(
         exchange.resolve().await,
         Err(WorkloadIdentityError::Policy(
-            codex_transport::http::NetworkPolicyDenied::Destination
+            codex_http_client::NetworkPolicyDenied::Destination
         ))
     ));
     assert!(server.received_requests().await.unwrap().is_empty());
@@ -500,10 +553,10 @@ async fn managed_exchange_revokes_an_active_token_response() {
         .mount(&server)
         .await;
     let (_home, assertion_path) = assertion_file("assertion");
-    let controller = codex_transport::http::NetworkPolicyController::default();
+    let controller = codex_http_client::NetworkPolicyController::default();
     controller.publish(
         controller.policy().revision(),
-        codex_transport::http::DestinationPolicy::Unrestricted,
+        codex_http_client::DestinationPolicy::Unrestricted,
     );
     let exchange = WorkloadIdentityExchange::new(
         WorkloadIdentityConfig::new(
@@ -523,7 +576,7 @@ async fn managed_exchange_revokes_an_active_token_response() {
         }
         controller.publish(
             controller.policy().revision(),
-            codex_transport::http::DestinationPolicy::Restricted {
+            codex_http_client::DestinationPolicy::Restricted {
                 allowed_hosts: Default::default(),
             },
         );
@@ -536,7 +589,7 @@ async fn managed_exchange_revokes_an_active_token_response() {
     assert!(matches!(
         result,
         Err(WorkloadIdentityError::Policy(
-            codex_transport::http::NetworkPolicyDenied::Revoked
+            codex_http_client::NetworkPolicyDenied::Revoked
         ))
     ));
 }

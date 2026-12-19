@@ -24,6 +24,7 @@ use codex_protocol::protocol::ThreadSettingsOverrides;
 use codex_protocol::request_permissions::PermissionGrantScope;
 use codex_protocol::request_permissions::RequestPermissionsResponse;
 use codex_protocol::user_input::UserInput;
+use core_test_support::AnswerPrompt;
 use core_test_support::create_directory_symlink;
 use core_test_support::responses::ev_assistant_message;
 use core_test_support::responses::ev_completed;
@@ -38,6 +39,7 @@ use core_test_support::skip_if_sandbox;
 use core_test_support::skip_if_target_windows;
 use core_test_support::test_codex::TestCodexBuilder;
 use core_test_support::test_codex::TestCodexHarness;
+use core_test_support::test_codex::configure_scenario_catalog;
 use core_test_support::test_codex::test_codex;
 use core_test_support::wait_for_event;
 use core_test_support::wait_for_event_match;
@@ -115,14 +117,14 @@ async fn stdin_reviews_retained_grants_after_turn_permissions_expire() -> Result
     })
     .await;
     test.codex
-        .submit(Op::RequestPermissionsResponse {
-            id: request.call_id,
-            response: RequestPermissionsResponse {
-                permissions: request.permissions,
+        .answer_permissions(
+            &request,
+            RequestPermissionsResponse {
+                permissions: request.permissions.clone(),
                 scope: PermissionGrantScope::Turn,
                 strict_auto_review: false,
             },
-        })
+        )
         .await?;
     wait_for_event(&test.codex, |event| {
         matches!(event, EventMsg::TurnComplete(_))
@@ -404,14 +406,14 @@ async fn strict_stdin_review_reaches_guardian_with_sandbox_prompts_disabled() ->
     })
     .await;
     test.codex
-        .submit(Op::RequestPermissionsResponse {
-            id: request.call_id,
-            response: RequestPermissionsResponse {
-                permissions: request.permissions,
+        .answer_permissions(
+            &request,
+            RequestPermissionsResponse {
+                permissions: request.permissions.clone(),
                 scope: PermissionGrantScope::Turn,
                 strict_auto_review: true,
             },
-        })
+        )
         .await?;
     wait_for_event(&test.codex, |event| {
         matches!(event, EventMsg::TurnComplete(_))
@@ -490,7 +492,8 @@ async fn stdin_reviews_current_grants_with_sandbox_prompts_disabled(
             return Ok(());
         }
     }
-    let harness = harness(test_codex()).await?;
+    // Refresh only the fixture's skills after each grant, independent of the checkout's catalog.
+    let harness = harness(test_codex().with_config(configure_scenario_catalog)).await?;
     let test = harness.test();
     harness.create_dir_all("allowed").await?;
     let allowed = test.workspace_path_uri("allowed")?.to_abs_path()?;
@@ -598,7 +601,16 @@ async fn stdin_reviews_current_grants_with_sandbox_prompts_disabled(
         }
         GrantChange::Unchanged => "",
     };
-    responses.push(tool_response("allowed", "write_stdin", json!({"session_id":1000, "chars":format!("{grant_probe}printf 'CURRENT_%s_OK\\n' GRANT\n")})));
+    let mut input = json!({
+        "session_id": 1000,
+        "chars": format!("{grant_probe}printf 'CURRENT_%s_OK\\n' GRANT\n"),
+    });
+    if matches!(grant_change, GrantChange::UnchangedOrderedDenies) {
+        // Only this probe launches cat. The default 250 ms can return just the
+        // terminal echo before cat is denied and the shell prints the marker.
+        input["yield_time_ms"] = json!(2_000);
+    }
+    responses.push(tool_response("allowed", "write_stdin", input));
     if matches!(reviewer, StdinReviewer::Guardian) {
         responses.push(decision("allow"));
     }
@@ -629,14 +641,14 @@ async fn stdin_reviews_current_grants_with_sandbox_prompts_disabled(
         match wait_for_event(&test.codex, |_| true).await {
             EventMsg::RequestPermissions(request) => {
                 test.codex
-                    .submit(Op::RequestPermissionsResponse {
-                        id: request.call_id,
-                        response: RequestPermissionsResponse {
-                            permissions: request.permissions,
+                    .answer_permissions(
+                        &request,
+                        RequestPermissionsResponse {
+                            permissions: request.permissions.clone(),
                             scope: grant_scopes.next().expect("requested grant"),
                             strict_auto_review: matches!(reviewer, StdinReviewer::Guardian),
                         },
-                    })
+                    )
                     .await?;
             }
             EventMsg::ExecApprovalRequest(request) => {

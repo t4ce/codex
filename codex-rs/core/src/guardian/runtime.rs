@@ -1,5 +1,6 @@
 //! Prepares and validates host approval actions for the extension-owned reviewer.
 
+use codex_extension_api::ConversationHistorySnapshot;
 use codex_protocol::protocol::ReviewDecision;
 use codex_utils_paths::path_uri::PathConvention;
 use std::sync::Arc;
@@ -83,10 +84,13 @@ pub(super) fn validate<'a>(
 
 #[derive(Clone)]
 pub(super) struct ReviewRuntime {
+    pub(super) attached_reviewer: Option<Arc<dyn crate::guardian_review::AttachedReviewer>>,
+    /// GV3 evidence captured while the action was pending, when local replay is enabled.
+    pub(super) captured_actor_history: Option<Arc<dyn ConversationHistorySnapshot>>,
     pub(super) session: Arc<Session>,
     pub(super) history_reset: CancellationToken,
     pub(super) context: GuardianReviewContext,
-    pub(super) request: ReviewAction,
+    pub(super) request: Arc<ReviewAction>,
     pub(super) reasons: ApprovalRequestReasons,
     pub(super) options: GuardianReviewOptions,
 }

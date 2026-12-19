@@ -15,6 +15,7 @@ use codex_login::ExternalAuthRefreshContext;
 use codex_login::TokenData;
 use codex_protocol::auth::AuthMode;
 use codex_protocol::error::CodexErr;
+use codex_protocol::openai_models::DaybreakAvailability;
 use codex_protocol::openai_models::ModelAccessPrograms;
 use codex_protocol::openai_models::ModelOrigin;
 use codex_protocol::openai_models::ModelsResponse;
@@ -99,6 +100,7 @@ fn assert_models_contain(actual: &[ModelInfo], expected: &[ModelInfo]) {
 #[derive(Debug, Default)]
 struct TestModelsEndpoint {
     has_command_auth: bool,
+    supports_gateway_catalog: bool,
     uses_codex_backend: bool,
     responses: Mutex<VecDeque<CoreResult<Vec<ModelInfo>>>>,
     etag: Option<String>,
@@ -286,6 +288,10 @@ impl ModelsEndpointClient for TestModelsEndpoint {
         true
     }
 
+    fn supports_gateway_catalog(&self) -> bool {
+        self.supports_gateway_catalog
+    }
+
     fn identity(&self) -> Option<String> {
         Some("test-provider".to_string())
     }
@@ -373,10 +379,8 @@ async fn file_cache_implements_models_cache_contract() {
         client_version: Some(client_version.clone()),
         models: vec![ModelInfo {
             available_access_programs: Some(ModelAccessPrograms {
-                cyber: vec![
-                    CyberAccessProgram::Standard,
-                    CyberAccessProgram::DaybreakBlue,
-                ],
+                daybreak_availability: DaybreakAvailability::EnrollmentRequired,
+                cyber: vec![CyberAccessProgram::Standard],
             }),
             ..remote_model("file-cached", "File Cached", /*priority*/ 0)
         }],
@@ -591,9 +595,16 @@ async fn initialization_retains_loaded_catalogs_including_empty_responses() {
         vec![remote_model("remote", "Remote", /*priority*/ 0)],
     ] {
         let endpoint = TestModelsEndpoint::new(vec![models.clone()]);
-        let manager =
-            OpenAiModelsManager::new_without_cache(endpoint.clone(), /*auth_manager*/ None)
-                .with_provider_catalog();
+        let manager = OpenAiModelsManager::with_settings(
+            ModelCatalogSettings {
+                skip_bundled_seed: true,
+                ..Default::default()
+            },
+            endpoint.clone(),
+            /*auth_manager*/ None,
+        );
+        assert!(manager.remote_models.read().await.entry.models.is_empty());
+        let manager = manager.with_provider_catalog();
         manager
             .ensure_initialized(DEFAULT_HTTP_CLIENT_FACTORY)
             .await;
@@ -603,6 +614,160 @@ async fn initialization_retains_loaded_catalogs_including_empty_responses() {
         assert_eq!(manager.get_remote_models().await, models);
         assert_eq!(endpoint.fetch_count(), 1);
     }
+}
+
+#[tokio::test]
+async fn etag_hint_counts_one_outcome_per_comparison() -> Result<(), Box<dyn std::error::Error>> {
+    use opentelemetry_sdk::metrics::data::AggregatedMetrics;
+    use opentelemetry_sdk::metrics::data::MetricData;
+    use opentelemetry_sdk::metrics::data::ScopeMetrics;
+
+    // The metrics installation is process-wide. Isolate it from other manager tests under libtest.
+    if std::env::var_os("CODEX_ETAG_METRICS_TEST_CHILD").is_none() {
+        let output = std::process::Command::new(std::env::current_exe()?)
+            .args([
+                "--exact",
+                std::thread::current().name().unwrap(),
+                "--nocapture",
+            ])
+            .env("CODEX_ETAG_METRICS_TEST_CHILD", "1")
+            .output()?;
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("1 passed"),
+            "{stdout}{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return Ok(());
+    }
+    let metrics = codex_otel::install_global_metrics(codex_otel::MetricsClient::new(
+        codex_otel::MetricsConfig::in_memory("test", "test", "1", Default::default())
+            .with_runtime_reader(),
+    )?);
+    let endpoint = Arc::new(TestModelsEndpoint {
+        uses_codex_backend: true,
+        etag: Some("current".into()),
+        responses: Mutex::new(vec![Ok(vec![]), Err(CodexErr::RequestTimeout)].into()),
+        ..TestModelsEndpoint::default()
+    });
+    let manager =
+        OpenAiModelsManager::new_without_cache(endpoint.clone(), /*auth_manager*/ None);
+
+    // The first hint has no cached ETag. The fetch supplies the baseline for subsequent hints.
+    apply_hint(&manager, EtagHint::Catalog("current".into())).await;
+    apply_hint(&manager, EtagHint::Catalog("current".into())).await;
+    assert_eq!(endpoint.fetch_count(), 1);
+    apply_hint(&manager, EtagHint::Catalog("different".into())).await;
+    assert_eq!(endpoint.fetch_count(), 2);
+
+    // The comparison counts even when auth prevents a fetch. An equal ETag from another
+    // identity is not comparable.
+    let disabled = TestModelsEndpoint::without_refresh(vec![]);
+    let manager =
+        OpenAiModelsManager::new_without_cache(disabled.clone(), /*auth_manager*/ None);
+    manager.remote_models.write().await.entry.etag = Some("old".into());
+    apply_hint(&manager, EtagHint::Catalog("new".into())).await;
+    manager.remote_models.write().await.entry.identity = Some("other-provider".into());
+    apply_hint(&manager, EtagHint::Catalog("old".into())).await;
+    assert_eq!(disabled.fetch_count(), 0);
+
+    let snapshot = metrics.snapshot()?;
+    let mut counts = Vec::new();
+    for metric in snapshot.scope_metrics().flat_map(ScopeMetrics::metrics) {
+        if metric.name() == "codex.remote_models.etag_hint"
+            && let AggregatedMetrics::U64(MetricData::Sum(sum)) = metric.data()
+        {
+            for point in sum.data_points() {
+                let mut tags = point.attributes();
+                let tag = tags.next().unwrap();
+                assert_eq!(tag.key.as_str(), "result");
+                assert!(tags.next().is_none());
+                counts.push((tag.value.to_string(), point.value()));
+            }
+        }
+    }
+    counts.sort();
+    assert_eq!(
+        counts,
+        vec![
+            ("match".into(), 1),
+            ("mismatch".into(), 2),
+            ("no_baseline".into(), 2),
+        ],
+    );
+    Ok(())
+}
+
+fn model_hint(slug: &str, etag: &str) -> EtagHint {
+    EtagHint::Model {
+        slug: slug.into(),
+        etag: etag.into(),
+    }
+}
+
+async fn apply_hint(manager: &OpenAiModelsManager, hint: EtagHint) {
+    manager
+        .refresh_if_new_etag(hint, DEFAULT_HTTP_CLIENT_FACTORY)
+        .await;
+}
+
+#[tokio::test]
+async fn model_etag_refreshes_changed_and_untagged_provider_rows() {
+    let mut selected = remote_model("selected", "Selected", /*priority*/ 0);
+    selected.model_etag = Some("old".into());
+    let legacy = remote_model("legacy", "Legacy", /*priority*/ 1);
+    let mut updated = selected.clone();
+    updated.model_etag = Some("new".into());
+    let mut tagged = legacy.clone();
+    tagged.model_etag = Some("first".into());
+    let first_refresh = vec![selected.clone(), tagged];
+    let endpoint = TestModelsEndpoint::new(vec![first_refresh.clone(), vec![updated.clone()]]);
+    let cache = TestModelsCache::with_entry(ModelsCacheEntry {
+        identity: Some("test-provider".into()),
+        fetched_at: Utc::now(),
+        etag: Some("catalog".into()),
+        client_version: Some(crate::client_version_to_whole()),
+        models: vec![selected, legacy],
+    });
+    let manager = OpenAiModelsManager::new_with_cache(
+        cache.clone(),
+        endpoint.clone(),
+        /*auth_manager*/ None,
+    );
+    manager
+        .raw_model_catalog(
+            RefreshStrategy::OnlineIfUncached,
+            DEFAULT_HTTP_CLIENT_FACTORY,
+        )
+        .await;
+    let bundled = load_remote_models_from_file().expect("bundled models should parse");
+    for (slug, hint) in [
+        ("selected", "old"),
+        (bundled[0].slug.as_str(), "new"),
+        ("absent", "new"),
+        ("selected-test", "different-slug"),
+        ("custom/selected", "different-slug"),
+    ] {
+        apply_hint(&manager, model_hint(slug, hint)).await;
+    }
+    assert_eq!(endpoint.fetch_count(), 0);
+    assert_eq!(cache.stored_entries(), vec![]);
+    manager.remote_models.write().await.entry.identity = Some("other".into());
+    apply_hint(&manager, model_hint("selected", "new")).await;
+    apply_hint(&manager, model_hint("legacy", "first")).await;
+    assert_eq!(endpoint.fetch_count(), 0);
+    manager.remote_models.write().await.entry.identity = Some("test-provider".into());
+    for _ in 0..2 {
+        apply_hint(&manager, model_hint("legacy", "first")).await;
+    }
+    assert_eq!(endpoint.fetch_count(), 1);
+    assert_eq!(cache.stored_entries()[0].models, first_refresh);
+    for _ in 0..2 {
+        apply_hint(&manager, model_hint("selected", "new")).await;
+    }
+    assert_eq!(endpoint.fetch_count(), 2);
+    assert_eq!(cache.stored_entries().len(), 2);
+    assert_eq!(cache.stored_entries()[1].models, vec![updated]);
 }
 
 #[tokio::test]
@@ -631,9 +796,7 @@ async fn injected_cache_ttl_refresh_preserves_cached_payload() {
             DEFAULT_HTTP_CLIENT_FACTORY,
         )
         .await;
-    manager
-        .refresh_if_new_etag("cached-etag".to_string(), DEFAULT_HTTP_CLIENT_FACTORY)
-        .await;
+    apply_hint(&manager, EtagHint::Catalog("cached-etag".into())).await;
 
     let stored_entries = cache.stored_entries();
     assert_eq!(stored_entries.len(), 1);
@@ -942,6 +1105,39 @@ async fn get_model_info_rejects_multi_segment_namespace_suffix_matching() {
 }
 
 #[tokio::test]
+async fn fresh_provider_models_requires_a_current_unexpired_provider_snapshot() {
+    let catalog = vec![remote_model_with_visibility(
+        "provider-only",
+        "Provider only",
+        /*priority*/ 1,
+        "hide",
+    )];
+    let home = tempdir().expect("temp dir");
+    let endpoint = TestModelsEndpoint::new(vec![catalog.clone()]);
+    let manager = openai_manager_for_tests(home.path().to_path_buf(), endpoint.clone());
+    assert_eq!(manager.fresh_provider_models(), None);
+
+    manager
+        .refresh_available_models(RefreshStrategy::Online, &DEFAULT_HTTP_CLIENT_FACTORY)
+        .await
+        .expect("refresh");
+    // The ordinary picker merges this hidden-only catalog with bundled models.
+    assert_eq!(manager.fresh_provider_models(), Some(catalog));
+    manager.catalog_updates.send_modify(|catalog| {
+        let update = Arc::get_mut(catalog.as_mut().unwrap()).unwrap();
+        update.identity = "another-account".into();
+    });
+    assert_eq!(manager.fresh_provider_models(), None);
+    manager.catalog_updates.send_modify(|catalog| {
+        let update = Arc::get_mut(catalog.as_mut().unwrap()).unwrap();
+        update.identity = endpoint.identity().unwrap();
+        update.fetched_at = Utc::now() - chrono::Duration::hours(1);
+    });
+    assert_eq!(manager.fresh_provider_models(), None);
+    assert_eq!(endpoint.fetch_count(), 1);
+}
+
+#[tokio::test]
 async fn refresh_available_models_sorts_by_priority() {
     let remote_models = vec![
         remote_model("priority-low", "Low", /*priority*/ 1),
@@ -1041,7 +1237,7 @@ async fn refresh_available_models_uses_cached_remote_only_catalog_for_chatgpt_au
 }
 
 #[tokio::test]
-async fn get_model_info_uses_fallback_for_bundled_models_when_chatgpt_remote_is_authoritative() {
+async fn custom_endpoint_omitting_a_bundled_model_keeps_synthetic_metadata() {
     let remote_models = vec![remote_model(
         "chatgpt-authoritative-model-info",
         "ChatGPT Model Info",
@@ -1300,9 +1496,7 @@ async fn authoritative_catalog_refresh_failure_preserves_snapshot_and_freshness(
         let stored = cache.stored_entries();
         assert_eq!(initial.models, models);
 
-        manager
-            .refresh_if_new_etag("new-etag".to_string(), DEFAULT_HTTP_CLIENT_FACTORY)
-            .await;
+        apply_hint(&manager, EtagHint::Catalog("new-etag".into())).await;
         assert_eq!(manager.get_remote_models().await, models);
         assert_eq!(
             manager
@@ -1417,6 +1611,7 @@ async fn online_refresh_updates_access_programs_with_unchanged_etag() {
     let codex_home = tempdir().expect("temp dir");
     let granted_model = ModelInfo {
         available_access_programs: Some(ModelAccessPrograms {
+            daybreak_availability: Default::default(),
             cyber: vec![
                 CyberAccessProgram::Standard,
                 CyberAccessProgram::DaybreakBlue,
@@ -1425,7 +1620,10 @@ async fn online_refresh_updates_access_programs_with_unchanged_etag() {
         ..remote_model("access-programs", "Access Programs", /*priority*/ 0)
     };
     let revoked_model = ModelInfo {
-        available_access_programs: Some(ModelAccessPrograms { cyber: Vec::new() }),
+        available_access_programs: Some(ModelAccessPrograms {
+            cyber: Vec::new(),
+            daybreak_availability: Default::default(),
+        }),
         ..granted_model.clone()
     };
     let responses = vec![vec![granted_model.clone()], vec![revoked_model.clone()]];
@@ -1447,13 +1645,20 @@ async fn online_refresh_updates_access_programs_with_unchanged_etag() {
                 .await,
             vec![expected.clone()]
         );
+        assert_eq!(manager.fresh_provider_models(), Some(vec![model.clone()]));
         assert_eq!(manager.get_remote_models().await, vec![model]);
         assert_eq!(
             manager.remote_models.read().await.entry.etag.as_deref(),
             Some("stable-catalog-etag")
         );
 
-        // A new manager must read the latest access metadata from the disk cache.
+        // An ETag can renew the picker cache, but cannot establish fresh access
+        // for an automatic retry in a new process.
+        mutate_file_cache_for_test(codex_home.path(), |entry| {
+            entry.fetched_at = Utc::now() - chrono::Duration::hours(1);
+        })
+        .await;
+        apply_hint(&manager, EtagHint::Catalog("stable-catalog-etag".into())).await;
         let cache_endpoint = TestModelsEndpoint::new(Vec::new());
         let cache_manager =
             openai_manager_for_tests(codex_home.path().to_path_buf(), cache_endpoint.clone());
@@ -1467,6 +1672,7 @@ async fn online_refresh_updates_access_programs_with_unchanged_etag() {
             vec![expected]
         );
         assert_eq!(cache_endpoint.fetch_count(), 0);
+        assert_eq!(cache_manager.fresh_provider_models(), None);
         assert_eq!(
             cache_manager
                 .remote_models
@@ -1927,5 +2133,110 @@ fn bundled_models_json_roundtrips() {
     assert!(
         !response.models.is_empty(),
         "bundled models.json should contain at least one model"
+    );
+}
+
+#[tokio::test]
+async fn catalog_lookup_records_one_final_outcome_per_caller() {
+    let endpoint =
+        TestModelsEndpoint::with_command_auth(vec![Ok(Vec::new()), Err(CodexErr::RequestTimeout)]);
+    let manager = OpenAiModelsManager::new_with_cache(
+        Arc::new(TestModelsCache::default()),
+        endpoint.clone(),
+        /*auth_manager*/ None,
+    )
+    .with_provider_catalog();
+    let http = DEFAULT_HTTP_CLIENT_FACTORY;
+    let outcomes = crate::lookup::observe(async {
+        manager
+            .list_models(RefreshStrategy::Offline, http.clone())
+            .await;
+        CatalogLookupPurpose::ColdResume
+            .scope(async {
+                manager
+                    .list_models(RefreshStrategy::OnlineIfUncached, http.clone())
+                    .await;
+                manager.ensure_initialized(http.clone()).await;
+            })
+            .await;
+        CatalogLookupPurpose::Warmup
+            .scope(manager.raw_model_catalog(RefreshStrategy::OnlineIfUncached, http.clone()))
+            .await;
+        manager
+            .list_models(RefreshStrategy::Online, http.clone())
+            .await;
+        manager.get_remote_models().await;
+        manager.try_list_models().unwrap();
+        let _lock = manager.remote_models.write().await;
+        manager.try_list_models().unwrap_err();
+    })
+    .await;
+    assert_eq!(
+        outcomes,
+        vec![
+            ("fallback", "fallback", "foreground"),
+            ("miss", "endpoint", "cold_resume"),
+            ("hit", "core_memory", "cold_resume"),
+            ("hit", "other_cache", "warmup"),
+            ("error", "core_memory", "foreground"),
+            ("hit", "core_memory", "foreground"),
+            ("hit", "core_memory", "foreground"),
+            ("error", "none", "foreground"),
+        ]
+    );
+    assert_eq!(endpoint.fetch_count(), 2);
+}
+
+#[tokio::test]
+async fn unavailable_gateway_catalog_records_error_with_bundled_fallback() {
+    let endpoint = Arc::new(TestModelsEndpoint {
+        supports_gateway_catalog: true,
+        responses: Mutex::new([Err(CodexErr::RequestTimeout)].into()),
+        ..TestModelsEndpoint::default()
+    });
+    let manager = OpenAiModelsManager::new_without_cache(endpoint, /*auth_manager*/ None);
+    let outcomes = crate::lookup::observe(async {
+        let catalog = manager
+            .raw_model_catalog(
+                RefreshStrategy::OnlineIfUncached,
+                DEFAULT_HTTP_CLIENT_FACTORY,
+            )
+            .await;
+        assert_eq!(catalog.models, load_remote_models_from_file().unwrap());
+    })
+    .await;
+    assert_eq!(outcomes, vec![("error", "fallback", "foreground")]);
+}
+
+/// Interleave a second publication between loading a cache entry and selecting
+/// the snapshot for a caller. The first caller used the newer in-memory value.
+#[tokio::test]
+async fn catalog_lookup_attributes_a_replaced_snapshot_to_core_memory() {
+    let home = tempdir().unwrap();
+    let endpoint = TestModelsEndpoint::new(vec![Vec::new(), Vec::new()]);
+    let cache = FileModelsCache::new(home.path().join(MODEL_CACHE_FILE), DEFAULT_MODEL_CACHE_TTL);
+    let manager =
+        OpenAiModelsManager::new_with_cache(Arc::new(cache), endpoint, /*auth_manager*/ None);
+    let http = DEFAULT_HTTP_CLIENT_FACTORY;
+    let mode = CatalogLoadMode::Refresh(RefreshStrategy::OnlineIfUncached);
+    let fetched = manager.load_catalog(mode, &http).await.unwrap();
+    let cached = manager.load_catalog(mode, &http).await.unwrap();
+    let rows = crate::lookup::observe(async {
+        manager
+            .list_models(RefreshStrategy::Offline, http.clone())
+            .await;
+        let state = manager.remote_models.read().await;
+        let selected = manager.models_for_entry(&state.entry);
+        cached.selected(&state, selected.selection).record();
+        fetched.selected(&state, selected.selection).record();
+    })
+    .await;
+    assert_eq!(
+        rows,
+        vec![
+            ("hit", "disk", "foreground"),
+            ("hit", "core_memory", "foreground"),
+            ("miss", "core_memory", "foreground")
+        ]
     );
 }

@@ -4,7 +4,6 @@ use crate::config::PermissionProfileSnapshot;
 use crate::context::ContextualUserFragment;
 use crate::environment_selection::EnvironmentConfigOrigin;
 use crate::environment_selection::TurnEnvironmentSnapshot;
-use crate::environment_selection::TurnEnvironmentState;
 use crate::session::turn_context::TurnEnvironment;
 use codex_config::ConfigLayerEntry;
 use codex_config::ConfigLayerStack;
@@ -46,6 +45,8 @@ use std::ops::DerefMut;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::Ordering;
 use tempfile::TempDir;
 use tokio::sync::Notify;
 use tokio::sync::Semaphore;
@@ -67,6 +68,7 @@ struct FailingFileSystem {
 }
 
 struct MetadataCallCounts {
+    batch_calls: Option<Arc<AtomicUsize>>,
     paths: Mutex<Vec<PathUri>>,
     started: Notify,
     release: Semaphore,
@@ -75,6 +77,7 @@ struct MetadataCallCounts {
 impl Default for MetadataCallCounts {
     fn default() -> Self {
         Self {
+            batch_calls: None,
             paths: Mutex::new(Vec::new()),
             started: Notify::new(),
             release: Semaphore::new(0),
@@ -272,6 +275,21 @@ impl ExecutorFileSystem for FailingFileSystem {
         ))
     }
 
+    fn get_metadata_batch<'a>(
+        &'a self,
+        paths: &'a [PathUri],
+        options: GetMetadataOptions,
+        sandbox: Option<&'a FileSystemSandboxContext>,
+    ) -> ExecutorFileSystemFuture<'a, Vec<io::Result<FileMetadata>>> {
+        Box::pin(async move {
+            let Some(calls) = &self.metadata_calls.batch_calls else {
+                return Err(io::ErrorKind::Unsupported.into());
+            };
+            calls.fetch_add(1, Ordering::Relaxed);
+            codex_file_system::resolve_metadata_batch(self, paths, options, sandbox).await
+        })
+    }
+
     fn read_directory<'a>(
         &'a self,
         path: &'a PathUri,
@@ -360,46 +378,58 @@ async fn agents_md_paths(config: &TestConfig) -> std::io::Result<Vec<PathUri>> {
     .await
 }
 
+async fn read_agents_md(
+    config: &TestConfig,
+    fs: &dyn ExecutorFileSystem,
+) -> io::Result<LoadedAgentsMd> {
+    let environments = resolved_local_environments([("local", config.cwd.clone())]);
+    super::read_agents_md(
+        config,
+        fs,
+        environments.local_selection().expect("local environment"),
+        config.project_doc_max_bytes,
+        /*sandbox*/ None,
+        &mut Vec::new(),
+        &mut None,
+    )
+    .await
+}
+
 fn resolved_local_environments<const N: usize>(
     environments: [(&str, AbsolutePathBuf); N],
 ) -> TurnEnvironmentSnapshot {
-    TurnEnvironmentSnapshot {
-        environments: environments
-            .into_iter()
-            .map(|(environment_id, cwd)| {
-                TurnEnvironmentState::Ready(TurnEnvironment::new(
-                    TurnEnvironmentSelection {
-                        selected_capability_roots: Default::default(),
-                        environment_id: environment_id.to_string(),
-                        cwd: PathUri::from_abs_path(&cwd),
-                        workspace_roots: Vec::new(),
-                        config: EnvironmentConfigState::Ready(EnvironmentConfig {
-                            environment_hooks: Default::default(),
-                            allow_login_shell: true,
-                            workspace_roots: Vec::new(),
-                            windows_sandbox_level: WindowsSandboxLevel::Disabled,
-                            windows_sandbox_type: codex_protocol::sandbox::SandboxType::None,
-                            use_legacy_landlock: false,
-                            permission_profile: PermissionProfileSnapshot::legacy(
-                                PermissionProfile::read_only(),
-                            ),
-                            shell_environment_policy: Default::default(),
-                            exec_policy: None,
-                            mcp_policy: None,
-                            network_policy: None,
-                            selected_capability_roots: Vec::new(),
-                        }),
-                    },
-                    EnvironmentConfigOrigin::Thread,
-                    Arc::new(
-                        Environment::create_for_tests(/*exec_server_url*/ None)
-                            .expect("local environment"),
+    TurnEnvironmentSnapshot::from_ready(environments.into_iter().map(|(environment_id, cwd)| {
+        TurnEnvironment::new(
+            TurnEnvironmentSelection {
+                selected_capability_roots: Default::default(),
+                environment_id: environment_id.to_string(),
+                cwd: PathUri::from_abs_path(&cwd),
+                workspace_roots: Vec::new(),
+                config: EnvironmentConfigState::Ready(EnvironmentConfig {
+                    environment_hooks: Default::default(),
+                    allow_login_shell: true,
+                    workspace_roots: Vec::new(),
+                    windows_sandbox_level: WindowsSandboxLevel::Disabled,
+                    windows_sandbox_type: codex_protocol::sandbox::SandboxType::None,
+                    use_legacy_landlock: false,
+                    permission_profile: PermissionProfileSnapshot::legacy(
+                        PermissionProfile::read_only(),
                     ),
-                    /*shell*/ None,
-                ))
-            })
-            .collect(),
-    }
+                    shell_environment_policy: Default::default(),
+                    exec_policy: None,
+                    plugins: Default::default(),
+                    mcp_policy: None,
+                    network_policy: None,
+                    selected_capability_roots: Vec::new(),
+                }),
+            },
+            EnvironmentConfigOrigin::Thread,
+            Arc::new(
+                Environment::create_for_tests(/*exec_server_url*/ None).expect("local environment"),
+            ),
+            /*shell*/ None,
+        )
+    }))
 }
 
 fn project_provenance(path: AbsolutePathBuf, cwd: AbsolutePathBuf) -> InstructionProvenance {
@@ -737,19 +767,9 @@ async fn read_agents_md_loads_cwd_instructions_when_parent_markers_are_unreadabl
         metadata_calls: Arc::default(),
     };
 
-    let cwd = config.cwd.clone();
-    let loaded = read_agents_md(
-        &config.config,
-        &fs,
-        "local",
-        &PathUri::from_abs_path(&cwd),
-        config.project_doc_max_bytes,
-        /*sandbox*/ None,
-        &mut Vec::new(),
-    )
-    .await
-    .expect("unreadable parent markers should not hide cwd instructions")
-    .expect("cwd instructions");
+    let loaded = read_agents_md(&config, &fs)
+        .await
+        .expect("unreadable parent markers should not hide cwd instructions");
 
     assert_eq!(loaded.text(), "project doc");
 }
@@ -765,18 +785,7 @@ async fn read_agents_md_propagates_read_errors() {
         metadata_calls: Arc::default(),
     };
 
-    let cwd = config.cwd.clone();
-    let err = read_agents_md(
-        &config.config,
-        &fs,
-        "local",
-        &PathUri::from_abs_path(&cwd),
-        config.project_doc_max_bytes,
-        /*sandbox*/ None,
-        &mut Vec::new(),
-    )
-    .await
-    .expect_err("read error");
+    let err = read_agents_md(&config, &fs).await.expect_err("read error");
 
     assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
 }
@@ -792,20 +801,11 @@ async fn read_agents_md_ignores_files_removed_after_discovery() {
         metadata_calls: Arc::default(),
     };
 
-    let cwd = config.cwd.clone();
-    let loaded = read_agents_md(
-        &config.config,
-        &fs,
-        "local",
-        &PathUri::from_abs_path(&cwd),
-        config.project_doc_max_bytes,
-        /*sandbox*/ None,
-        &mut Vec::new(),
-    )
-    .await
-    .expect("removed file is recoverable");
+    let loaded = read_agents_md(&config, &fs)
+        .await
+        .expect("removed file is recoverable");
 
-    assert_eq!(loaded, None);
+    assert_eq!(loaded, LoadedAgentsMd::default());
 }
 
 #[tokio::test]
@@ -1103,6 +1103,30 @@ async fn finds_doc_in_repo_root() {
 
     let res = get_user_instructions(&cfg).await.expect("doc expected");
     assert_eq!(res, "root level doc");
+    let batch_calls = Arc::new(AtomicUsize::new(0));
+    let metadata_calls = Arc::new(MetadataCallCounts {
+        batch_calls: Some(Arc::clone(&batch_calls)),
+        ..MetadataCallCounts::default()
+    });
+    let filesystem = FailingFileSystem {
+        path: cfg.cwd.join("unused"),
+        failure: InjectedFailure::Read(io::ErrorKind::PermissionDenied),
+        metadata_calls: Arc::clone(&metadata_calls),
+    };
+    let cwd = PathUri::from_abs_path(&cfg.cwd);
+    assert_eq!(
+        super::agents_md_paths(&cfg.config, &cwd, &filesystem, /*sandbox*/ None)
+            .await
+            .expect("batched nested discovery"),
+        vec![PathUri::from_abs_path(&repo.path().join("AGENTS.md").abs())]
+    );
+    assert_eq!(batch_calls.load(Ordering::Relaxed), 3);
+    batch_calls.store(0, Ordering::Relaxed);
+    let cwd = PathUri::from_abs_path(&repo.abs());
+    super::agents_md_paths(&cfg.config, &cwd, &filesystem, /*sandbox*/ None)
+        .await
+        .expect("batched shallow discovery");
+    assert_eq!(batch_calls.load(Ordering::Relaxed), 2);
 }
 
 /// Explicitly setting the byte-limit to zero disables project docs.
@@ -1299,7 +1323,7 @@ async fn project_doc_byte_limit_is_shared_across_environments() {
 }
 
 #[tokio::test]
-async fn full_primary_environment_budget_skips_later_files_and_environments() {
+async fn exhausted_instruction_budget_skips_later_files_and_environments() {
     const LIMIT: usize = 8;
     let primary = tempfile::tempdir().expect("primary tempdir");
     let secondary = tempfile::tempdir().expect("secondary tempdir");

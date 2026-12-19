@@ -22,11 +22,18 @@ use codex_protocol::permissions::FileSystemAccessMode;
 use codex_protocol::permissions::FileSystemPath;
 use codex_protocol::permissions::FileSystemSandboxPolicy;
 use codex_protocol::permissions::FileSystemSandboxPolicyContext;
+<<<<<<< HEAD
 use codex_protocol::permissions::ReadDenyMatcher;
 use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use codex_utils_paths::absolute_path::AbsolutePathBufGuard;
 use codex_utils_paths::path_uri::PathConvention;
 use codex_utils_paths::path_uri::PathUri;
+=======
+use codex_utils_absolute_path::AbsolutePathBuf;
+use codex_utils_absolute_path::AbsolutePathBufGuard;
+use codex_utils_path_uri::PathConvention;
+use codex_utils_path_uri::PathUri;
+>>>>>>> upstream/main
 use tokio::process::Command;
 
 use super::CheckStatus;
@@ -179,24 +186,15 @@ fn literal_paths(
     context: &FileSystemSandboxPolicyContext<'_>,
 ) -> Vec<(PathUri, BTreeSet<FileSystemAccessMode>)> {
     let mut paths = HashMap::<_, BTreeSet<_>>::new();
-    let denials = ReadDenyMatcher::from_context(policy, context);
+    let can_read = policy.read_path_matcher(context);
     for entry in &policy.entries {
         // Deny rules can contain private managed-policy paths. Doctor only
         // reports their counts in the existing sandbox check.
-        if entry.access == FileSystemAccessMode::Deny {
-            continue;
-        }
-        match &entry.path {
-            FileSystemPath::Path { path } => {
-                if policy.can_read_path(path, context)
-                    && !denials
-                        .as_ref()
-                        .is_some_and(|matcher| matcher.is_read_denied_uri(path, context))
-                {
-                    paths.entry(path.clone()).or_default().insert(entry.access);
-                }
-            }
-            FileSystemPath::GlobPattern { .. } | FileSystemPath::Special { .. } => {}
+        if entry.access.can_read()
+            && let FileSystemPath::Path { path } = &entry.path
+            && can_read(path)
+        {
+            paths.entry(path.clone()).or_default().insert(entry.access);
         }
     }
     let mut paths = paths.into_iter().collect::<Vec<_>>();

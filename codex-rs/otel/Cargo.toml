@@ -17,6 +17,7 @@ default = []
 external-reporting = ["dep:opentelemetry-otlp", "dep:opentelemetry-http", "reqwest/blocking", "reqwest/rustls"]
 
 [dependencies]
+arc-swap = { workspace = true }
 bytes = { workspace = true }
 codex-transport = { workspace = true }
 opentelemetry-http = { version = "0.31.0", optional = true }
@@ -26,6 +27,8 @@ codex-utils-text = { workspace = true }
 codex-utils-string = { workspace = true }
 codex-http-headers-helper = { workspace = true }
 codex-utils-process = { workspace = true }
+codex-transport = { workspace = true }
+codex-model-provider-info = { workspace = true }
 codex-protocol = { workspace = true }
 eventsource-stream = { workspace = true }
 gethostname = { workspace = true }
@@ -40,6 +43,7 @@ opentelemetry-otlp = { workspace = true, optional = true, features = [
     "trace",
     "tls",
     "tls-roots",
+    "zstd-http",
 ]}
 opentelemetry-semantic-conventions = { workspace = true }
 opentelemetry_sdk = { workspace = true, features = [
@@ -48,6 +52,7 @@ opentelemetry_sdk = { workspace = true, features = [
     "logs",
     "metrics",
     "rt-tokio",
+    "spec_unstable_metrics_views",
     "testing",
     "trace",
 ] }
@@ -70,10 +75,16 @@ opentelemetry_sdk = { workspace = true, features = [
 ] }
 pretty_assertions = { workspace = true }
 rcgen = { workspace = true }
+rustls = { workspace = true }
 tempfile = { workspace = true }
 
 [target.'cfg(unix)'.dev-dependencies]
+codex-utils-cargo-bin = { workspace = true }
 libc = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 seccompiler = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+tokio-rustls = { workspace = true }

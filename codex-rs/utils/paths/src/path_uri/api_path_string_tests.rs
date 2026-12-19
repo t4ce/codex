@@ -450,6 +450,11 @@ fn converts_absolute_api_paths_using_the_inferred_convention() {
             PathConvention::Posix,
             "file:///workspace/file.rs",
         ),
+        (
+            "/workspace/.\t./logo\r\n%09.png",
+            PathConvention::Posix,
+            "file:///workspace/.%09./logo%0D%0A%2509.png",
+        ),
     ] {
         let path = serde_json::from_value::<LegacyAppPathString>(serde_json::json!(raw_path))
             .expect("absolute API path should deserialize");
@@ -712,6 +717,26 @@ fn double_slash_posix_paths_require_an_explicit_convention() {
             LegacyAppPathString::from_string(raw)
                 .to_inferred_path_uri()
                 .is_none(),
+            "{raw}"
+        );
+    }
+}
+
+#[test]
+fn exact_native_text_preserves_file_identity() {
+    for (raw, expected) in [
+        ("file:///work/%28report%29", Some("/work/(report)")),
+        ("file:///work/%EF%BF%BD", Some("/work/�")),
+        ("file:///work/%FE", None),
+        ("file:///work/a%2Fb", None),
+        ("file://server/share/a%20b", Some(r"\\server\share\a b")),
+    ] {
+        let path = PathUri::parse(raw).unwrap();
+        let native =
+            LegacyAppPathString::from_path_uri_exact(&path, path.infer_path_convention().unwrap());
+        assert_eq!(
+            native.as_ref().map(LegacyAppPathString::as_str),
+            expected,
             "{raw}"
         );
     }

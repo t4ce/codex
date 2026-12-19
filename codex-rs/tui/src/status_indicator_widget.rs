@@ -24,6 +24,7 @@ use crate::app_event_sender::AppEventSender;
 use crate::key_hint;
 use crate::key_hint::ShortcutHint;
 use crate::line_truncation::line_width;
+use crate::line_truncation::span_width;
 use crate::line_truncation::truncate_line_with_ellipsis;
 use crate::line_truncation::truncate_line_with_ellipsis_if_overflow;
 use crate::motion::MotionMode;
@@ -31,11 +32,14 @@ use crate::motion::ReducedMotionIndicator;
 use crate::motion::activity_indicator;
 use crate::render::renderable::Renderable;
 use crate::text_formatting::capitalize_first;
+use crate::text_formatting::contains_rtl_or_arabic_number;
 use crate::tui::FrameRequester;
 use crate::width::display_width;
 use crate::wrapping::RtOptions;
 use crate::wrapping::word_wrap_lines;
 
+mod header;
+pub(crate) use header::StatusHeader;
 mod timer;
 pub(crate) use timer::StatusTimer;
 
@@ -45,6 +49,14 @@ use summary_shimmer::summary_shimmer;
 
 pub(crate) const STATUS_DETAILS_DEFAULT_MAX_LINES: usize = 3;
 const DETAILS_PREFIX: &str = "  └ ";
+const HEADING_INTERVAL: Duration = Duration::from_millis(/*millis*/ 3500);
+
+#[derive(Clone, Debug)]
+struct HeaderSample {
+    header: StatusHeader,
+    outgoing: Option<String>,
+    next_sample: Option<Instant>,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum StatusDetailsCapitalization {
@@ -56,8 +68,10 @@ pub(crate) enum StatusDetailsCapitalization {
 #[derive(Clone, Debug)]
 pub(crate) struct StatusIndicatorWidget {
     /// Animated header text (defaults to "Working").
-    header: String,
+    header: StatusHeader,
     header_started_at: Instant,
+    prepared_at: Option<Instant>,
+    sample: Option<HeaderSample>,
     details: Option<String>,
     details_max_lines: usize,
     /// Optional suffix rendered after the elapsed/interrupt segment.
@@ -98,8 +112,10 @@ impl StatusIndicatorWidget {
         effects: codex_config::types::TuiEffects,
     ) -> Self {
         Self {
-            header: String::from("Working"),
+            header: String::from("Working").into(),
             header_started_at: Instant::now(),
+            prepared_at: None,
+            sample: None,
             details: None,
             details_max_lines: STATUS_DETAILS_DEFAULT_MAX_LINES,
             inline_message: None,
@@ -122,11 +138,65 @@ impl StatusIndicatorWidget {
         self.effects = tui.effects;
     }
 
+    fn shimmer_motion(&self) -> MotionMode {
+        MotionMode::from_animations_enabled(self.animations_enabled && self.effects.shimmer)
+    }
+
+    /// Use the same heading and transition time for layout and painting.
+    pub(crate) fn prepare_frame(&mut self, now: Instant) {
+        self.prepared_at = Some(now);
+        if self.shimmer_motion() == MotionMode::Reduced
+            || summary_shimmer::palette(self.header()).is_none()
+        {
+            self.sample = None;
+            return;
+        }
+        let sample = self.sample.get_or_insert_with(|| HeaderSample {
+            header: self.header.clone(),
+            outgoing: None,
+            next_sample: None,
+        });
+        let due = sample.next_sample.unwrap_or(now);
+        if !self.header.is_reasoning() || now < due {
+            return;
+        }
+        // Keep the first heading's clock even when a frame is drawn late.
+        let late = (now.duration_since(due).as_nanos() % HEADING_INTERVAL.as_nanos()) as u64;
+        sample.next_sample = Some(now + HEADING_INTERVAL - Duration::from_nanos(late));
+        if sample.header != self.header {
+            let previous = std::mem::replace(&mut sample.header, self.header.clone());
+            if previous.text != self.header.text {
+                sample.outgoing = Some(previous.text);
+                self.header_started_at = now;
+            }
+        }
+    }
+
+    fn header_spans(&self, now: Instant, columns: usize) -> Vec<Span<'static>> {
+        summary_shimmer(
+            self.header(),
+            now.saturating_duration_since(self.header_started_at),
+            self.shimmer_motion(),
+            columns,
+            self.sample.as_ref(),
+        )
+    }
+
     /// Update the animated header label (left of the brackets).
-    pub(crate) fn update_header(&mut self, header: String) {
-        if self.header != header {
-            self.header = header;
+    pub(crate) fn update_header(&mut self, header: impl Into<StatusHeader>) {
+        let header = header.into();
+        if !header.is_reasoning() && self.header != header {
+            self.sample = None;
+        }
+        if self.sample.is_none() && self.header.text != header.text {
             self.header_started_at = Instant::now();
+        }
+        self.header = header;
+    }
+
+    pub(crate) fn extend_reasoning(&mut self, item_id: Option<&str>, part: usize, summary: &str) {
+        if let Some(sample) = &mut self.sample {
+            sample.header.extend(item_id, part, summary);
         }
     }
 
@@ -165,7 +235,7 @@ impl StatusIndicatorWidget {
     }
 
     pub(crate) fn header(&self) -> &str {
-        &self.header
+        &self.header.text
     }
 
     #[cfg(test)]
@@ -181,8 +251,13 @@ impl StatusIndicatorWidget {
         self.interrupt_binding = binding;
     }
 
-    pub(crate) fn with_timer<'a>(&'a self, timer: &'a StatusTimer) -> impl Renderable + 'a {
-        StatusIndicator { row: self, timer }
+    pub(crate) fn with_timer<'a>(&'a self, timer: &'a StatusTimer) -> StatusIndicator<'a> {
+        StatusIndicator {
+            row: self,
+            timer,
+            interrupt_binding: self.interrupt_binding.filter(|_| self.show_interrupt_hint),
+            escape_leaves_insert_mode: false,
+        }
     }
 
     /// Wrap the details text into a fixed width and return the lines, truncating if necessary.
@@ -213,56 +288,92 @@ impl StatusIndicatorWidget {
     }
 }
 
-struct StatusIndicator<'a> {
+#[derive(Clone, Copy)]
+pub(crate) struct StatusIndicator<'a> {
+    pub(crate) interrupt_binding: Option<ShortcutHint>,
+    escape_leaves_insert_mode: bool,
     row: &'a StatusIndicatorWidget,
     timer: &'a StatusTimer,
 }
 
 impl StatusIndicator<'_> {
+    pub(crate) fn with_insert_escape(mut self, escape_leaves_insert_mode: bool) -> Self {
+        self.escape_leaves_insert_mode = escape_leaves_insert_mode;
+        self
+    }
+
+    pub(crate) fn without_interrupt_hint(mut self) -> Self {
+        self.interrupt_binding = None;
+        self
+    }
+
     // Share width decisions between height measurement and rendering, including
     // wide Unicode characters, remapped interrupt hints, and elapsed-time text.
     fn lines(&self, width: u16) -> Vec<Line<'static>> {
         let row = self.row;
-        let now = Instant::now();
-        let elapsed_duration = self.timer.display_started_at.map_or_else(
-            || self.timer.elapsed_at(now),
-            |started_at| now.saturating_duration_since(started_at),
-        );
+        let now = row.prepared_at.unwrap_or_else(Instant::now);
+        let elapsed_duration = self.timer.display_elapsed_at(now);
         let pretty_elapsed = fmt_elapsed_compact(elapsed_duration.as_secs());
         let progress =
             MotionMode::from_animations_enabled(row.animations_enabled && row.effects.progress);
-        let shimmer =
-            MotionMode::from_animations_enabled(row.animations_enabled && row.effects.shimmer);
-
         let mut spans = Vec::with_capacity(5);
+        let mut label_columns = usize::from(width);
         if let Some(indicator) = activity_indicator(
             Some(self.timer.last_resume_at),
             progress,
             ReducedMotionIndicator::Hidden,
         ) {
+            label_columns = label_columns.saturating_sub(indicator.width() + 1);
             spans.push(indicator);
             spans.push(" ".into());
         }
-        spans.extend(summary_shimmer(
-            &row.header,
-            now.saturating_duration_since(row.header_started_at),
-            shimmer,
-        ));
-        if !spans.is_empty() {
-            spans.push(" ".into());
-        }
-        if row.show_interrupt_hint
-            && let Some(interrupt_binding) = row.interrupt_binding
-        {
-            spans.push(format!("({pretty_elapsed} • ").dim());
-            spans.extend(interrupt_binding.spans());
-            spans.push(" to interrupt)".dim());
+        spans.extend(row.header_spans(now, label_columns));
+        if let Some(interrupt_binding) = self.interrupt_binding {
+            let mut shortcut = interrupt_binding.spans();
+            if self.escape_leaves_insert_mode && interrupt_binding.is_press(KeyCode::Esc.into()) {
+                shortcut.push(" twice".dim());
+            }
+            // Drop the timer first. When the compact shortcut fits, reserve it before
+            // trimming the heading, including when Vim insert mode adds "twice".
+            let width = usize::from(width);
+            let prefix = format!("({pretty_elapsed} • ");
+            let key_width = shortcut.iter().map(span_width).sum::<usize>();
+            let full_width = display_width(&prefix) + key_width + display_width(" to interrupt)");
+            let label_width = spans.iter().map(span_width).sum::<usize>() + 1;
+            let short_width = key_width + display_width("(: stop)");
+            // Keep the heading first if even the shortest instruction cannot fit by itself.
+            let (start, end) = if label_width + full_width <= width || width < short_width {
+                (prefix.dim(), " to interrupt)")
+            } else {
+                let compact_width = key_width + display_width("( to stop)");
+                // Save two more columns when that keeps the entire heading or shortcut.
+                let (suffix, hint_width) = if compact_width > width
+                    || (label_width + compact_width > width && label_width + short_width <= width)
+                {
+                    (": stop)", short_width)
+                } else {
+                    (" to stop)", compact_width)
+                };
+                spans = truncate_line_with_ellipsis_if_overflow(
+                    Line::from(spans),
+                    width.saturating_sub(hint_width + 1),
+                )
+                .spans;
+                ("(".dim(), suffix)
+            };
+            if !spans.is_empty() {
+                spans.push(" ".into());
+            }
+            spans.push(start);
+            spans.extend(shortcut);
+            spans.push(end.dim());
         } else {
-            spans.push(format!("({pretty_elapsed})").dim());
+            spans.push(format!(" ({pretty_elapsed})").dim());
         }
-        if let Some(message) = &row.inline_message {
-            // Keep optional context after elapsed/interrupt text so that core
-            // interrupt affordances stay in a fixed visual location.
+        // Don't let the overflow ellipsis of optional context replace part of the shortcut.
+        if let Some(message) = &row.inline_message
+            && spans.iter().map(span_width).sum::<usize>() < usize::from(width)
+        {
             spans.push(" · ".dim());
             spans.push(message.clone().dim());
         }
@@ -301,17 +412,19 @@ impl Renderable for StatusIndicator<'_> {
         if area.is_empty() {
             return;
         }
-        if self.row.animations_enabled || self.timer.display_started_at.is_some() {
-            let interval_ms = if self.row.animations_enabled
-                && (self.row.effects.progress || self.row.effects.shimmer)
-            {
-                32
-            } else {
-                1_000
-            };
-            self.row
-                .frame_requester
-                .schedule_frame_in(Duration::from_millis(interval_ms));
+        // Timer-only redraws can make screen readers repeat the entire status line.
+        // With animations off, elapsed time catches up on the next content or input redraw.
+        let delay = if !self.row.animations_enabled {
+            None
+        } else if self.row.effects.progress
+            || (self.row.effects.shimmer && !contains_rtl_or_arabic_number(self.row.header()))
+        {
+            Some(Duration::from_millis(32))
+        } else {
+            self.timer.next_tick_delay(Instant::now())
+        };
+        if let Some(delay) = delay {
+            self.row.frame_requester.schedule_frame_in(delay);
         }
         Paragraph::new(Text::from(self.lines(area.width))).render(area, buf);
     }
@@ -343,6 +456,44 @@ mod tests {
         assert_eq!(row.header_started_at, previous);
         row.update_header("Mapping the app structure".to_owned());
         assert!(row.header_started_at > previous);
+    }
+
+    #[test]
+    fn status_redraws_follow_animation_settings() {
+        for (header, animations, progress, expected_ms) in [
+            ("Working", false, true, None),
+            ("שלום עולם", true, false, Some(1_000)),
+            ("Checking lines ١٢-٣٤", true, false, Some(1_000)),
+            ("Working", true, false, Some(32)),
+            ("שלום עולם", true, true, Some(32)),
+        ] {
+            let (tx, _rx) = unbounded_channel();
+            let (requester, mut requests) = FrameRequester::test_channel();
+            let mut row = StatusIndicatorWidget::new(
+                AppEventSender::new(tx),
+                requester,
+                animations,
+                codex_config::types::TuiEffects {
+                    progress,
+                    shimmer: true,
+                    ..Default::default()
+                },
+            );
+            row.update_header(header.to_owned());
+            let timer = StatusTimer::default();
+            let area = Rect::new(0, 0, 80, 1);
+            let before = timer.last_resume_at;
+            row.with_timer(&timer)
+                .render(area, &mut Buffer::empty(area));
+            let after = Instant::now();
+            let Some(expected_ms) = expected_ms else {
+                assert!(requests.is_empty());
+                continue;
+            };
+            let requested = requests.try_recv().expect("scheduled frame");
+            let interval = Duration::from_millis(expected_ms);
+            assert!((before + interval..=after + interval).contains(&requested));
+        }
     }
 
     #[test]
@@ -400,6 +551,25 @@ mod tests {
     }
 
     #[test]
+    fn compact_hint_keeps_the_entire_heading_when_it_just_fits() {
+        let (tx, _rx) = unbounded_channel();
+        let row = StatusIndicatorWidget::new(
+            AppEventSender::new(tx),
+            FrameRequester::test_dummy(),
+            /*animations_enabled*/ false,
+            Default::default(),
+        );
+        let timer = StatusTimer::default();
+        let status = row.with_timer(&timer);
+        let rendered = |width| status.lines(width)[0].to_string();
+
+        assert_eq!(rendered(/*width*/ 21), "Working (esc to stop)");
+        assert_eq!(rendered(/*width*/ 19), "Working (esc: stop)");
+        assert_eq!(rendered(/*width*/ 11), "(esc: stop)");
+        assert_eq!(rendered(/*width*/ 6), "Worki…");
+    }
+
+    #[test]
     fn renders_wrapped_details_panama_two_lines() {
         let (tx_raw, _rx) = unbounded_channel::<AppEvent>();
         let tx = AppEventSender::new(tx_raw);
@@ -440,7 +610,7 @@ mod tests {
             Default::default(),
         );
         let mut timer = StatusTimer::default();
-        timer.pause_at(timer.last_resume_at);
+        timer.pause_at(timer.last_resume_at + Duration::from_secs(1));
 
         let mut terminal = Terminal::new(TestBackend::new(80, 1)).expect("terminal");
         terminal
@@ -451,7 +621,7 @@ mod tests {
             .map(ratatui::buffer::Cell::symbol)
             .collect::<String>();
 
-        assert!(line.starts_with("Working (0s • esc to interrupt)"));
+        insta::assert_snapshot!(line.trim_end(), @"Working (1s • esc to interrupt)");
     }
 
     #[test]

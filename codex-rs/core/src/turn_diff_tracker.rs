@@ -1,13 +1,20 @@
 use std::collections::HashMap;
 use std::collections::HashSet;
+use std::collections::hash_map::Entry;
 use std::time::Duration;
 
 use sha1::digest::Output;
 
+use codex_app_server_protocol::ThreadTurnMetadataFileEdit;
 use codex_apply_patch::AppliedPatchChange;
 use codex_apply_patch::AppliedPatchDelta;
 use codex_apply_patch::AppliedPatchFileChange;
+<<<<<<< HEAD
 use codex_utils_paths::path_uri::PathUri;
+=======
+use codex_utils_path_uri::PathUri;
+use codex_utils_path_uri::RegisteredPath;
+>>>>>>> upstream/main
 
 const ZERO_OID: &str = "0000000000000000000000000000000000000000";
 const DEV_NULL: &str = "/dev/null";
@@ -21,27 +28,17 @@ struct TrackedContent {
     revision: u64,
 }
 
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
-struct TrackedPath {
-    environment_id: String,
-    path: PathUri,
-}
-
-impl TrackedPath {
-    fn new(environment_id: &str, path: &PathUri) -> Self {
-        Self {
-            environment_id: environment_id.to_string(),
-            path: path.clone(),
-        }
-    }
-}
-
 #[derive(Eq, Hash, PartialEq)]
 struct DiffCacheKey {
-    left_path: TrackedPath,
+    left_path: RegisteredPath,
     left_revision: Option<u64>,
-    right_path: TrackedPath,
+    right_path: RegisteredPath,
     right_revision: Option<u64>,
+}
+
+struct RenderedDiff {
+    text: String,
+    counts: Option<(u32, u32)>,
 }
 
 /// Tracks the net text diff for the current turn from committed apply_patch
@@ -49,11 +46,13 @@ struct DiffCacheKey {
 pub struct TurnDiffTracker {
     valid: bool,
     display_roots_by_environment: HashMap<String, PathUri>,
-    baseline_by_path: HashMap<TrackedPath, TrackedContent>,
-    current_by_path: HashMap<TrackedPath, TrackedContent>,
-    origin_by_current_path: HashMap<TrackedPath, TrackedPath>,
+    baseline_by_path: HashMap<RegisteredPath, TrackedContent>,
+    current_by_path: HashMap<RegisteredPath, TrackedContent>,
+    origin_by_current_path: HashMap<RegisteredPath, RegisteredPath>,
     next_revision: u64,
-    rendered_diffs: HashMap<DiffCacheKey, Option<String>>,
+    rendered_diffs: HashMap<DiffCacheKey, Option<RenderedDiff>>,
+    count_edits: bool,
+    edit_environment: Option<String>,
     unified_diff: Option<String>,
     #[cfg(test)]
     rendered_diff_count: std::cell::Cell<usize>,
@@ -69,6 +68,8 @@ impl Default for TurnDiffTracker {
             origin_by_current_path: HashMap::new(),
             next_revision: 0,
             rendered_diffs: HashMap::new(),
+            count_edits: false,
+            edit_environment: None,
             unified_diff: None,
             #[cfg(test)]
             rendered_diff_count: std::cell::Cell::new(0),
@@ -81,12 +82,23 @@ impl TurnDiffTracker {
         Self::default()
     }
 
-    pub fn with_environment_display_roots(
+    /// Use each environment's first display root for the whole turn so a steer cannot
+    /// change what an already published relative path refers to.
+    pub(crate) fn update_environment_display_roots(
+        &mut self,
         display_roots: impl IntoIterator<Item = (String, PathUri)>,
-    ) -> Self {
-        let mut tracker = Self::new();
-        tracker.display_roots_by_environment = display_roots.into_iter().collect();
-        tracker
+    ) {
+        let previous_environment_count = self.display_roots_by_environment.len();
+        for (id, root) in display_roots {
+            self.display_roots_by_environment.entry(id).or_insert(root);
+        }
+        if self.display_roots_by_environment.len() != previous_environment_count
+            && !self.rendered_diffs.is_empty()
+        {
+            // Adding an environment can add an environment ID prefix to existing headers.
+            self.rendered_diffs.clear();
+            self.refresh_unified_diff();
+        }
     }
 
     pub fn track_delta(&mut self, environment_id: &str, delta: &AppliedPatchDelta) {
@@ -99,6 +111,14 @@ impl TurnDiffTracker {
             return;
         }
 
+        // A canceled edit can disappear from the diff but still share a patch path.
+        if self.count_edits {
+            self.count_edits = self
+                .edit_environment
+                .get_or_insert_with(|| environment_id.to_owned())
+                .as_str()
+                == environment_id;
+        }
         for change in delta.changes() {
             self.apply_change(environment_id, change);
         }
@@ -119,38 +139,61 @@ impl TurnDiffTracker {
         self.unified_diff.is_some()
     }
 
+    pub(crate) fn with_file_edits() -> Self {
+        Self {
+            count_edits: true,
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn file_edits(&self) -> Option<Vec<ThreadTurnMetadataFileEdit>> {
+        if !self.count_edits || self.rendered_diffs.is_empty() {
+            return None;
+        }
+        let mut edits = Vec::with_capacity(self.rendered_diffs.len());
+        for (key, rendered) in &self.rendered_diffs {
+            let (left, right) = (&key.left_path, &key.right_path);
+            let renamed_to = (left != right).then(|| right.path.clone().into());
+            let counts = match rendered {
+                Some(diff) => Some(diff.counts?),
+                None => renamed_to.as_ref().map(|_| (0, 0)),
+            };
+            edits.push(ThreadTurnMetadataFileEdit {
+                path: left.path.clone().into(),
+                renamed_to,
+                added: counts.map(|c| c.0),
+                removed: counts.map(|c| c.1),
+            });
+        }
+        Some(edits)
+    }
+
     fn refresh_unified_diff(&mut self) {
         let rename_pairs = self.rename_pairs();
-        let paired_destinations = rename_pairs.values().cloned().collect::<HashSet<_>>();
-        let mut handled = HashSet::new();
+        let paired_destinations = rename_pairs.values().collect::<HashSet<_>>();
+        // A rename renders at its source. Keep distinct Windows spellings until the
+        // display sort so the first spelling still wins when we fill the cache.
+        let additional_paths = self.current_by_path.keys().filter(|path| {
+            !paired_destinations.contains(path)
+                && self
+                    .baseline_by_path
+                    .get_key_value(*path)
+                    .is_none_or(|(baseline, _)| {
+                        baseline.path.encoded_path() != path.path.encoded_path()
+                    })
+        });
         let mut paths = self
             .baseline_by_path
             .keys()
-            .chain(self.current_by_path.keys())
-            .cloned()
+            .chain(additional_paths)
             .collect::<Vec<_>>();
-        paths.sort_by_key(|path| self.display_path(path));
-        paths.dedup();
+        paths.sort_by_cached_key(|path| self.display_path(path));
 
         let mut previous_diffs = std::mem::take(&mut self.rendered_diffs);
-        let mut rendered_diffs = HashMap::new();
+        let mut rendered_diffs = HashMap::with_capacity(paths.len());
         let mut aggregated = String::new();
-        for path in paths {
-            if !handled.insert(path.clone()) {
-                continue;
-            }
-
-            if paired_destinations.contains(&path) {
-                continue;
-            }
-
-            let (left_path, right_path) = if let Some(dest) = rename_pairs.get(&path) {
-                handled.insert(dest.clone());
-                (&path, dest)
-            } else {
-                (&path, &path)
-            };
-
+        for left_path in paths {
+            let right_path = rename_pairs.get(left_path).unwrap_or(left_path);
             let left_content = self.baseline_by_path.get(left_path);
             let right_content = self.current_by_path.get(right_path);
             let key = DiffCacheKey {
@@ -159,7 +202,10 @@ impl TurnDiffTracker {
                 right_path: right_path.clone(),
                 right_revision: right_content.map(|content| content.revision),
             };
-            let rendered = previous_diffs.remove(&key).unwrap_or_else(|| {
+            let Entry::Vacant(entry) = rendered_diffs.entry(key) else {
+                continue;
+            };
+            let rendered = previous_diffs.remove(entry.key()).unwrap_or_else(|| {
                 self.render_diff(
                     left_path,
                     left_content.map(|content| content.content.as_str()),
@@ -168,13 +214,13 @@ impl TurnDiffTracker {
                 )
             });
 
-            if let Some(diff) = rendered.as_deref() {
-                aggregated.push_str(diff);
+            if let Some(diff) = &rendered {
+                aggregated.push_str(&diff.text);
                 if !aggregated.ends_with('\n') {
                     aggregated.push('\n');
                 }
             }
-            rendered_diffs.insert(key, rendered);
+            entry.insert(rendered);
         }
 
         self.rendered_diffs = rendered_diffs;
@@ -182,7 +228,7 @@ impl TurnDiffTracker {
     }
 
     fn apply_change(&mut self, environment_id: &str, change: &AppliedPatchChange) {
-        let source_path = TrackedPath::new(environment_id, &change.path);
+        let source_path = RegisteredPath::new(environment_id.to_owned(), change.path.clone());
         match &change.change {
             AppliedPatchFileChange::Add {
                 content,
@@ -197,7 +243,7 @@ impl TurnDiffTracker {
             } => {
                 let move_path = move_path
                     .as_ref()
-                    .map(|path| TrackedPath::new(environment_id, path));
+                    .map(|path| RegisteredPath::new(environment_id.to_owned(), path.clone()));
                 self.apply_update(
                     source_path,
                     move_path,
@@ -209,7 +255,12 @@ impl TurnDiffTracker {
         }
     }
 
-    fn apply_add(&mut self, path: TrackedPath, content: &str, overwritten_content: Option<&str>) {
+    fn apply_add(
+        &mut self,
+        path: RegisteredPath,
+        content: &str,
+        overwritten_content: Option<&str>,
+    ) {
         self.origin_by_current_path.remove(&path);
         if !self.current_by_path.contains_key(&path)
             && !self.baseline_by_path.contains_key(&path)
@@ -223,7 +274,7 @@ impl TurnDiffTracker {
         self.current_by_path.insert(path, content);
     }
 
-    fn apply_delete(&mut self, path: TrackedPath, content: &str) {
+    fn apply_delete(&mut self, path: RegisteredPath, content: &str) {
         if self.current_by_path.remove(&path).is_none()
             && !self.baseline_by_path.contains_key(&path)
         {
@@ -235,8 +286,8 @@ impl TurnDiffTracker {
 
     fn apply_update(
         &mut self,
-        source_path: TrackedPath,
-        move_path: Option<TrackedPath>,
+        source_path: RegisteredPath,
+        move_path: Option<RegisteredPath>,
         old_content: &str,
         overwritten_move_content: Option<&str>,
         new_content: &str,
@@ -287,7 +338,7 @@ impl TurnDiffTracker {
         }
     }
 
-    fn rename_pairs(&self) -> HashMap<TrackedPath, TrackedPath> {
+    fn rename_pairs(&self) -> HashMap<RegisteredPath, RegisteredPath> {
         self.origin_by_current_path
             .iter()
             .filter_map(|(dest_path, origin_path)| {
@@ -307,11 +358,11 @@ impl TurnDiffTracker {
 
     fn render_diff(
         &self,
-        left_path: &TrackedPath,
+        left_path: &RegisteredPath,
         left_content: Option<&str>,
-        right_path: &TrackedPath,
+        right_path: &RegisteredPath,
         right_content: Option<&str>,
-    ) -> Option<String> {
+    ) -> Option<RenderedDiff> {
         if left_content == right_content {
             return None;
         }
@@ -355,14 +406,27 @@ impl TurnDiffTracker {
 
         let mut config = similar::TextDiff::configure();
         config.timeout(DIFF_TIMEOUT);
-        let unified = config
-            .diff_lines(left_content.unwrap_or(""), right_content.unwrap_or(""))
+        let changes = config.diff_lines(left_content.unwrap_or(""), right_content.unwrap_or(""));
+        let counts = if self.count_edits {
+            let mut added = 0;
+            let mut removed = 0;
+            for op in changes.ops() {
+                if op.tag() != similar::DiffTag::Equal {
+                    added += op.new_range().len();
+                    removed += op.old_range().len();
+                }
+            }
+            u32::try_from(added).ok().zip(u32::try_from(removed).ok())
+        } else {
+            None
+        };
+        let unified = changes
             .unified_diff()
             .context_radius(3)
             .header(&old_header, &new_header)
             .to_string();
         diff.push_str(&unified);
-        Some(diff)
+        Some(RenderedDiff { text: diff, counts })
     }
 
     #[cfg(test)]
@@ -370,13 +434,13 @@ impl TurnDiffTracker {
         self.rendered_diff_count.get()
     }
 
-    fn display_path(&self, path: &TrackedPath) -> String {
+    fn display_path(&self, path: &RegisteredPath) -> String {
         let display = self
             .display_roots_by_environment
-            .get(&path.environment_id)
+            .get(path.environment_id.as_str())
             .and_then(|root| path.path.relative_path_from(root))
             .unwrap_or_else(|| path.path.inferred_native_path_string());
-        if self.display_roots_by_environment.len() > 1 && !path.environment_id.is_empty() {
+        if self.display_roots_by_environment.len() > 1 && !path.environment_id.as_str().is_empty() {
             format!("{}/{display}", path.environment_id)
         } else {
             display

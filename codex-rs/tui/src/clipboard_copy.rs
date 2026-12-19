@@ -2,53 +2,41 @@
 //!
 //! Local copying uses the native clipboard, or the Windows clipboard directly on WSL.
 //! WSL sessions over SSH with a forwarded X11 display use the native clipboard instead.
-//! In tmux and Herdr, also forward to the attached terminal so clients attached after Codex
-//! started receive the copy. Over SSH, wrap OSC 52 for GNU screen when detected.
+//! In tmux, Herdr, hc, and Rex, also forward to the terminal so clients that attach after Codex
+//! starts can receive copies. Over SSH, wrap OSC 52 for GNU screen when detected.
 //!
-//! Terminal writes have no delivery acknowledgement: a successful send must not
-//! suppress native copying. Both the host and attached client's clipboards may
-//! change. Outside tmux, Herdr, and SSH, use OSC 52 only if native copying fails.
+//! VS Code dev containers prefer the terminal. Oversized copies can use a shared
+//! Wayland clipboard, but host delivery remains unconfirmed. Other sessions also copy natively
+//! because terminal writes have no delivery acknowledgement.
 //!
-//! On Linux, X11 and some Wayland compositors require the process that wrote the
-//! clipboard to keep its handle open. `ClipboardLease` wraps the `arboard::Clipboard`
-//! so the copy worker can retain it for the lifetime of the TUI. On other platforms the lease
-//! is always `None`.
+//! On Linux and OpenBSD, the copy worker retains the native clipboard handle
+//! so it can serve paste requests after the copy finishes.
 //!
 //! Empty selections fail without modifying a clipboard.
 //! Markdown copies also offer HTML on the native clipboard. Terminal and WSL
 //! fallbacks retain the original text. Terminal writes are unacknowledged requests,
 //! so callers must distinguish them from confirmed native clipboard writes.
 //! Image paste lives in `clipboard_paste`.
-//! Without `system-clipboard`, the same handlers and worker use the disabled backend.
-//! Replace that backend to connect a platform API without changing UI dispatch.
 
-#[cfg(not(feature = "system-clipboard"))]
-mod disabled;
 pub(crate) mod primary;
-#[cfg(feature = "system-clipboard")]
-mod tmux;
-#[cfg(not(feature = "system-clipboard"))]
-use disabled::copy_to_clipboard;
-#[cfg(not(feature = "system-clipboard"))]
-use disabled::osc52_sequence;
-#[cfg(not(feature = "system-clipboard"))]
-use disabled::write_osc52;
 pub(crate) mod worker;
-#[cfg(feature = "system-clipboard")]
 mod wsl;
 
-#[cfg(feature = "system-clipboard")]
+use crate::terminal_capabilities::ClipboardCapabilities;
+use crate::terminal_capabilities::ClipboardCopyMode;
+use crate::terminal_capabilities::Osc52Target;
+use crate::terminal_capabilities::copy_to_client_buffer;
+use crate::terminal_capabilities::is_wsl_session;
 use base64::Engine;
-#[cfg(feature = "system-clipboard")]
 use std::io::Write;
 use std::sync::Arc;
-#[cfg(feature = "system-clipboard")]
-use tmux::copy as tmux_clipboard_copy;
 
 /// Maximum raw bytes sent through tmux or directly encoded into OSC 52.
 /// Large payloads are rejected before encoding to avoid overwhelming the terminal.
-#[cfg(feature = "system-clipboard")]
 const OSC52_MAX_RAW_BYTES: usize = 100_000;
+pub(crate) const UNCONFIRMED_COPY_MESSAGE: &str =
+    "Try pasting. If the text isn’t there, use /export to save the chat.";
+
 /// Whether copied text should also have a rendered HTML representation and its source.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum CopyFormat {
@@ -58,26 +46,23 @@ pub(crate) enum CopyFormat {
     MarkdownSelection(Arc<str>),
 }
 
-/// A native clipboard write or an unacknowledged request to the user's terminal.
-// Preserve backend completion types for future platform integration.
-#[cfg_attr(not(feature = "system-clipboard"), allow(dead_code))]
+/// Host delivery status and any native clipboard ownership to retain.
 pub(crate) enum CopyOutcome {
     Copied(Option<ClipboardLease>),
-    Requested,
+    Unconfirmed(Option<ClipboardLease>),
 }
 
 impl CopyOutcome {
     /// Replace native ownership only when a backend supplies a new lease.
     pub(crate) fn store(self, lease: &mut Option<ClipboardLease>) -> CopyStatus {
-        match self {
-            Self::Copied(next_lease) => {
-                if let Some(next_lease) = next_lease {
-                    *lease = Some(next_lease);
-                }
-                CopyStatus::Confirmed
-            }
-            Self::Requested => CopyStatus::Unconfirmed,
+        let (status, next_lease) = match self {
+            Self::Copied(next) => (CopyStatus::Confirmed, next),
+            Self::Unconfirmed(next) => (CopyStatus::Unconfirmed, next),
+        };
+        if let Some(next) = next_lease {
+            *lease = Some(next);
         }
+        status
     }
 }
 
@@ -94,7 +79,7 @@ impl CopyStatus {
     pub(crate) fn message(self, label: &str) -> String {
         match self {
             Self::Confirmed => format!("Copied {label} to clipboard"),
-            Self::Unconfirmed => "Copy unconfirmed; /export saves chat".to_string(),
+            Self::Unconfirmed => UNCONFIRMED_COPY_MESSAGE.to_string(),
             Self::Pending(_) => format!("Copying {label}…"),
             Self::Busy => "Copy already in progress".to_string(),
         }
@@ -103,16 +88,14 @@ impl CopyStatus {
 
 /// Copy text to the system clipboard.
 ///
-/// Try native copying, then independently attempt terminal forwarding in tmux,
-/// Herdr, or SSH. A terminal send is best effort and does not confirm clipboard delivery.
+/// Outside VS Code dev containers, try native copying, then independently forward in tmux,
+/// Herdr, hc, Rex, or SSH. A terminal send is best effort and does not confirm clipboard
+/// delivery.
 /// Terminal forwarding may replace native HTML with plain text.
 ///
-/// Native or WSL success returns `Copied`, even if terminal forwarding fails.
-/// A terminal-only send returns `Requested`. Store the outcome to retain any
-/// existing native lease unless the backend supplies a replacement.
+/// Store the outcome to retain native ownership even when host delivery is unconfirmed.
 ///
 /// OSC 52 is supported by kitty, WezTerm, iTerm2, Ghostty, and others.
-#[cfg(feature = "system-clipboard")]
 fn copy_to_clipboard(
     text: &str,
     format: CopyFormat,
@@ -120,19 +103,17 @@ fn copy_to_clipboard(
     osc52: impl Fn(&str) -> Result<(), String>,
 ) -> Result<CopyOutcome, String> {
     let wsl_deadline = std::time::Instant::now() + std::time::Duration::from_secs(/*secs*/ 5);
-    let ssh_session = is_ssh_session();
+    let capabilities = ClipboardCapabilities::detect();
     let environment = CopyEnvironment {
-        herdr_session: std::env::var("HERDR_ENV").is_ok_and(|value| value == "1"),
-        ssh_session,
-        forwarded_x11: ssh_session
-            && std::env::var("DISPLAY").is_ok_and(|display| !display.is_empty()),
+        terminal_copy: capabilities.copy_mode,
+        forwarded_x11: capabilities.forwarded_x11,
         wsl_session: is_wsl_session(),
-        tmux_session: is_tmux_session(),
     };
     #[cfg(not(target_os = "android"))]
     let native_copy = {
         // Bound WSL native setup: even initialization can block forever.
-        let clipboard = (!environment.wsl_session).then(arboard::Clipboard::new);
+        let clipboard = (environment.uses_native(text) && !environment.wsl_session)
+            .then(arboard::Clipboard::new);
         move |text: &str, html: Option<&str>| {
             let clipboard = match clipboard {
                 Some(clipboard) => clipboard.map_err(|e| format!("clipboard unavailable: {e}"))?,
@@ -152,7 +133,7 @@ fn copy_to_clipboard(
         text,
         format,
         environment,
-        tmux_clipboard_copy,
+        copy_to_client_buffer,
         osc52,
         native_copy,
         |text| wsl::copy(text, wsl_deadline),
@@ -161,20 +142,16 @@ fn copy_to_clipboard(
 
 /// Keeps a platform clipboard owner alive when the backend requires one.
 ///
-/// On Linux/X11 and some Wayland compositors, clipboard contents are served by the
-/// owning process. Dropping the `arboard::Clipboard` before the user pastes causes
-/// the content to vanish. Store this lease on a session-lived owner so closing a
-/// transient overlay does not release the clipboard contents. On non-Linux native paths and OSC 52
-/// paths the lease is `None` — those backends do not require process-lifetime
-/// ownership.
+/// X11 and some Wayland compositors rely on the owning process to serve the
+/// clipboard contents. Keep the lease on the worker so it outlives the copy UI.
 pub(crate) struct ClipboardLease {
-    #[cfg(all(feature = "system-clipboard", target_os = "linux"))]
+    #[cfg(any(target_os = "linux", target_os = "openbsd"))]
     _clipboard: Option<arboard::Clipboard>,
 }
 
 impl ClipboardLease {
-    #[cfg(all(feature = "system-clipboard", target_os = "linux"))]
-    fn native_linux(clipboard: arboard::Clipboard) -> Self {
+    #[cfg(any(target_os = "linux", target_os = "openbsd"))]
+    fn native(clipboard: arboard::Clipboard) -> Self {
         Self {
             _clipboard: Some(clipboard),
         }
@@ -183,30 +160,39 @@ impl ClipboardLease {
     #[cfg(test)]
     pub(crate) fn test() -> Self {
         Self {
-            #[cfg(all(feature = "system-clipboard", target_os = "linux"))]
+            #[cfg(any(target_os = "linux", target_os = "openbsd"))]
             _clipboard: None,
         }
     }
 }
 
-/// Core copy logic with injected backends, enabling deterministic unit tests
-/// without touching real clipboards or terminal I/O.
+/// Inputs to clipboard routing, independent of terminal identity.
 #[derive(Clone, Copy)]
-#[cfg(feature = "system-clipboard")]
 struct CopyEnvironment {
-    herdr_session: bool,
-    ssh_session: bool,
+    terminal_copy: ClipboardCopyMode,
     forwarded_x11: bool,
     wsl_session: bool,
-    tmux_session: bool,
 }
 
-#[cfg(feature = "system-clipboard")]
+impl CopyEnvironment {
+    fn uses_native(self, text: &str) -> bool {
+        match self.terminal_copy {
+            ClipboardCopyMode::PreferTerminal {
+                native_for_large_copies,
+                ..
+            } => native_for_large_copies && text.len() > OSC52_MAX_RAW_BYTES,
+            ClipboardCopyMode::FallbackOsc52
+            | ClipboardCopyMode::Osc52
+            | ClipboardCopyMode::ClientBuffer => true,
+        }
+    }
+}
+
 fn copy_to_clipboard_with(
     text: &str,
     format: CopyFormat,
     environment: CopyEnvironment,
-    tmux_copy_fn: impl Fn(&str) -> Result<(), String>,
+    client_buffer_copy_fn: impl Fn(&str) -> Result<(), String>,
     osc52_copy_fn: impl Fn(&str) -> Result<(), String>,
     arboard_copy_fn: impl FnOnce(&str, Option<&str>) -> Result<Option<ClipboardLease>, String>,
     wsl_copy_fn: impl Fn(&str) -> Result<(), String>,
@@ -216,18 +202,25 @@ fn copy_to_clipboard_with(
     }
 
     let terminal_copy = || {
-        if environment.tmux_session {
+        if matches!(
+            environment.terminal_copy,
+            ClipboardCopyMode::ClientBuffer
+                | ClipboardCopyMode::PreferTerminal {
+                    client_buffer: true,
+                    ..
+                }
+        ) {
             let raw_bytes = text.len();
             let result = if raw_bytes > OSC52_MAX_RAW_BYTES {
                 Err(format!(
                     "tmux clipboard payload too large ({raw_bytes} bytes; max {OSC52_MAX_RAW_BYTES})"
                 ))
             } else {
-                tmux_copy_fn(text)
+                client_buffer_copy_fn(text)
             };
-            result.or_else(|tmux_error| {
+            result.or_else(|client_error| {
                 osc52_copy_fn(text).map_err(|osc_error| {
-                    format!("tmux clipboard: {tmux_error}; OSC 52 fallback: {osc_error}")
+                    format!("tmux clipboard: {client_error}; OSC 52 fallback: {osc_error}")
                 })
             })
         } else {
@@ -244,6 +237,17 @@ fn copy_to_clipboard_with(
         };
         arboard_copy_fn(text, html.as_deref()).map_err(|error| format!("native clipboard: {error}"))
     };
+    if matches!(
+        environment.terminal_copy,
+        ClipboardCopyMode::PreferTerminal { .. }
+    ) {
+        // Wayland may be shared with the host, but arboard can fall back to private X11.
+        return if environment.uses_native(text) {
+            native_copy().map(CopyOutcome::Unconfirmed)
+        } else {
+            terminal_copy().map(|()| CopyOutcome::Unconfirmed(None))
+        };
+    }
     let native_result = if environment.wsl_session && !environment.forwarded_x11 {
         wsl_copy_fn(text).map(|()| None).or_else(|windows_error| {
             native_copy().map_err(|native_error| {
@@ -258,42 +262,20 @@ fn copy_to_clipboard_with(
     // Persistent multiplexer sessions may gain remote clients after Codex starts, so still
     // forward even when no SSH variables were inherited or native copying succeeded.
     let terminal_result =
-        (environment.tmux_session || environment.herdr_session || environment.ssh_session)
-            .then(terminal_copy);
+        (environment.terminal_copy != ClipboardCopyMode::FallbackOsc52).then(terminal_copy);
     match native_result {
         Ok(lease) => Ok(CopyOutcome::Copied(lease)),
         Err(native_error) => terminal_result
             .unwrap_or_else(terminal_copy)
-            .map(|()| CopyOutcome::Requested)
+            .map(|()| CopyOutcome::Unconfirmed(None))
             .map_err(|terminal_error| {
                 format!("{native_error}; terminal clipboard: {terminal_error}")
             }),
     }
 }
 
-/// Detect whether the current process is running inside an SSH session.
-pub(crate) fn is_ssh_session() -> bool {
-    std::env::var_os("SSH_TTY").is_some() || std::env::var_os("SSH_CONNECTION").is_some()
-}
-
-/// Detect whether the current process is running inside tmux.
-fn is_tmux_session() -> bool {
-    std::env::var_os("TMUX").is_some() || std::env::var_os("TMUX_PANE").is_some()
-}
-
-#[cfg(target_os = "linux")]
-pub(crate) fn is_wsl_session() -> bool {
-    crate::clipboard_paste::is_probably_wsl()
-}
-
-#[cfg(not(target_os = "linux"))]
-pub(crate) fn is_wsl_session() -> bool {
-    false
-}
-
 /// Write to the native clipboard. The TUI owns any process-wide stderr redirection.
 #[cfg(not(target_os = "android"))]
-#[cfg(feature = "system-clipboard")]
 fn arboard_copy(
     mut clipboard: arboard::Clipboard,
     text: &str,
@@ -306,19 +288,17 @@ fn arboard_copy(
         None => clipboard.set_text(text),
     }
     .map_err(|e| format!("failed to set clipboard text: {e}"))?;
-    // Linux clipboard owners must stay alive until the user pastes.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "openbsd"))]
     {
-        Ok(Some(ClipboardLease::native_linux(clipboard)))
+        Ok(Some(ClipboardLease::native(clipboard)))
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "openbsd")))]
     {
         Ok(None)
     }
 }
 
 /// Write text to the clipboard via the OSC 52 terminal escape sequence.
-#[cfg(feature = "system-clipboard")]
 fn write_osc52(sequence: &str) -> Result<(), String> {
     #[cfg(unix)]
     {
@@ -338,7 +318,6 @@ fn write_osc52(sequence: &str) -> Result<(), String> {
     write_osc52_to_writer(std::io::stdout().lock(), sequence)
 }
 
-#[cfg(feature = "system-clipboard")]
 fn write_osc52_to_writer(mut writer: impl Write, sequence: &str) -> Result<(), String> {
     writer
         .write_all(sequence.as_bytes())
@@ -348,13 +327,6 @@ fn write_osc52_to_writer(mut writer: impl Write, sequence: &str) -> Result<(), S
         .map_err(|e| format!("failed to flush OSC 52: {e}"))
 }
 
-enum Osc52Target {
-    Direct,
-    Tmux,
-    Screen,
-}
-
-#[cfg(feature = "system-clipboard")]
 fn osc52_sequence(text: &str, target: Osc52Target) -> Result<String, String> {
     let raw_bytes = text.len();
     if raw_bytes > OSC52_MAX_RAW_BYTES {
@@ -367,8 +339,8 @@ fn osc52_sequence(text: &str, target: Osc52Target) -> Result<String, String> {
     let osc = format!("\x1b]52;c;{encoded}\x07");
     Ok(match target {
         Osc52Target::Direct => osc,
-        Osc52Target::Tmux => format!("\x1bPtmux;\x1b{osc}\x1b\\"),
-        Osc52Target::Screen => {
+        Osc52Target::EscapedDcs => crate::terminal_capabilities::escaped_dcs(&osc),
+        Osc52Target::ChunkedDcs => {
             // Screen buffers each DCS separately. Stay below even its older 256-byte
             // string limit while forwarding one continuous OSC 52 to the outer terminal.
             const CHUNK_SIZE: usize = 252;
@@ -385,11 +357,12 @@ fn osc52_sequence(text: &str, target: Osc52Target) -> Result<String, String> {
     })
 }
 
-#[cfg(all(test, feature = "system-clipboard"))]
+#[cfg(test)]
 mod tests {
     use pretty_assertions::assert_eq;
     use std::cell::Cell;
 
+    use super::ClipboardCopyMode;
     use super::CopyEnvironment;
     use super::CopyFormat;
     use super::CopyOutcome;
@@ -401,28 +374,24 @@ mod tests {
 
     fn remote_environment() -> CopyEnvironment {
         CopyEnvironment {
-            herdr_session: false,
-            ssh_session: true,
+            terminal_copy: ClipboardCopyMode::Osc52,
             forwarded_x11: false,
             wsl_session: true,
-            tmux_session: false,
         }
     }
 
     fn remote_tmux_environment() -> CopyEnvironment {
         CopyEnvironment {
-            tmux_session: true,
+            terminal_copy: ClipboardCopyMode::ClientBuffer,
             ..remote_environment()
         }
     }
 
     fn local_environment() -> CopyEnvironment {
         CopyEnvironment {
-            herdr_session: false,
-            ssh_session: false,
+            terminal_copy: ClipboardCopyMode::FallbackOsc52,
             forwarded_x11: false,
             wsl_session: false,
-            tmux_session: false,
         }
     }
 
@@ -462,7 +431,7 @@ mod tests {
     #[test]
     fn osc52_wraps_tmux_passthrough() {
         assert_eq!(
-            osc52_sequence("hello", Osc52Target::Tmux),
+            osc52_sequence("hello", Osc52Target::EscapedDcs),
             Ok("\u{1b}Ptmux;\u{1b}\u{1b}]52;c;aGVsbG8=\u{7}\u{1b}\\".to_string())
         );
     }
@@ -746,7 +715,7 @@ mod tests {
             },
         );
 
-        assert!(matches!(result, Ok(CopyOutcome::Requested)));
+        assert!(matches!(result, Ok(CopyOutcome::Unconfirmed(None))));
         assert_eq!(osc_calls.get(), 1);
         assert_eq!(native_calls.get(), 1);
         assert_eq!(wsl_calls.get(), 0);
@@ -762,7 +731,7 @@ mod tests {
             "hello",
             CopyFormat::PlainText,
             CopyEnvironment {
-                tmux_session: true,
+                terminal_copy: ClipboardCopyMode::ClientBuffer,
                 ..local_environment()
             },
             |_| {
@@ -783,7 +752,7 @@ mod tests {
             },
         );
 
-        assert!(matches!(result, Ok(CopyOutcome::Requested)));
+        assert!(matches!(result, Ok(CopyOutcome::Unconfirmed(None))));
         assert_eq!(tmux_calls.get(), 1);
         assert_eq!(osc_calls.get(), 0);
         assert_eq!(native_calls.get(), 1);
@@ -844,7 +813,7 @@ mod tests {
             },
         );
 
-        assert!(matches!(result, Ok(CopyOutcome::Requested)));
+        assert!(matches!(result, Ok(CopyOutcome::Unconfirmed(None))));
         assert_eq!(osc_calls.get(), 1);
         assert_eq!(native_calls.get(), 1);
         assert_eq!(wsl_calls.get(), 1);
@@ -923,6 +892,6 @@ mod tests {
     }
 }
 
-#[cfg(all(test, feature = "system-clipboard"))]
+#[cfg(test)]
 #[path = "clipboard_copy/routing_tests.rs"]
 mod routing_tests;

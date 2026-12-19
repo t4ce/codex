@@ -11,7 +11,6 @@
 //! variants a compile-time prompt to decide whether the trace should capture
 //! them.
 
-use codex_protocol::models::ResponseItem;
 use codex_protocol::protocol::EventMsg;
 use codex_protocol::protocol::ExecCommandBeginEvent;
 use codex_protocol::protocol::ExecCommandEndEvent;
@@ -42,7 +41,6 @@ pub(crate) fn codex_turn_trace_event(
     thread_id: AgentThreadId,
     default_turn_id: &str,
     event: &EventMsg,
-    store_agent_message: impl FnOnce(&ResponseItem) -> Option<crate::RawPayloadRef>,
 ) -> Option<CodexTurnTraceEvent> {
     match event {
         EventMsg::TurnStarted(event) => {
@@ -82,16 +80,6 @@ pub(crate) fn codex_turn_trace_event(
                 },
             })
         }
-        EventMsg::RawResponseItem(event) => Some(CodexTurnTraceEvent {
-            context_turn_id: default_turn_id.to_string(),
-            payload: RawTraceEventPayload::HistoryItemAccepted {
-                item_id: event.item.id()?.to_string(),
-                agent_message_payload: match &event.item {
-                    item @ ResponseItem::AgentMessage { .. } => Some(store_agent_message(item)?),
-                    _ => None,
-                },
-            },
-        }),
         _ => None,
     }
 }
@@ -411,6 +399,7 @@ pub(crate) fn tool_runtime_trace_event(event: &EventMsg) -> Option<ToolRuntimeTr
         | EventMsg::ImageGenerationEnd(_)
         | EventMsg::ViewImageToolCall(_)
         | EventMsg::ExecCommandBegin(_)
+        | EventMsg::McpToolCallProgress(_)
         | EventMsg::ExecCommandOutputDelta(_)
         | EventMsg::TerminalInteraction(_)
         | EventMsg::ExecCommandEnd(_)
@@ -422,6 +411,7 @@ pub(crate) fn tool_runtime_trace_event(event: &EventMsg) -> Option<ToolRuntimeTr
         | EventMsg::ElicitationRequest(_)
         | EventMsg::ElicitationAbandoned(_)
         | EventMsg::NetworkApprovalResolved { .. }
+        | EventMsg::PermissionReplyError { .. }
         | EventMsg::ApplyPatchApprovalRequest(_)
         | EventMsg::GuardianAssessment(_)
         | EventMsg::DeprecationNotice(_)
@@ -493,6 +483,7 @@ pub(crate) fn wrapped_protocol_event_type(event: &EventMsg) -> Option<&'static s
         | EventMsg::ImageGenerationEnd(_)
         | EventMsg::ViewImageToolCall(_)
         | EventMsg::ExecCommandBegin(_)
+        | EventMsg::McpToolCallProgress(_)
         | EventMsg::ExecCommandOutputDelta(_)
         | EventMsg::TerminalInteraction(_)
         | EventMsg::ExecCommandEnd(_)
@@ -504,6 +495,7 @@ pub(crate) fn wrapped_protocol_event_type(event: &EventMsg) -> Option<&'static s
         | EventMsg::ElicitationRequest(_)
         | EventMsg::ElicitationAbandoned(_)
         | EventMsg::NetworkApprovalResolved { .. }
+        | EventMsg::PermissionReplyError { .. }
         | EventMsg::ApplyPatchApprovalRequest(_)
         | EventMsg::GuardianAssessment(_)
         | EventMsg::DeprecationNotice(_)

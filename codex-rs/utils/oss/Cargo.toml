@@ -14,8 +14,13 @@ local-models = ["dep:codex-lmstudio", "dep:codex-ollama"]
 [dependencies]
 codex-core = { workspace = true }
 codex-lmstudio = { workspace = true, optional = true }
+codex-transport = { workspace = true }
 codex-model-provider-info = { workspace = true }
 codex-ollama = { workspace = true, optional = true }
+
+[dev-dependencies]
+pretty_assertions = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lib]
 doctest = false

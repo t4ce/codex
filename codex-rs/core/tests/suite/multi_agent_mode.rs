@@ -54,13 +54,13 @@ fn set_multi_agent_mode(
     if let Some(model_messages) = model_info.model_messages.as_mut() {
         model_messages.multi_agent = Some(MultiAgentMessages {
             role: root_role.map(|root| MultiAgentRoleMessages {
-                root: Some(root.to_string()),
+                root: Some(root.into()),
                 subagent: None,
             }),
             mode: Some(MultiAgentModeMessages {
-                explicit: Some(explicit.to_string()),
-                proactive: proactive.map(str::to_string),
-                hint_text: hint_text.map(str::to_string),
+                explicit: Some(explicit.into()),
+                proactive: proactive.map(Into::into),
+                hint_text: hint_text.map(Into::into),
             }),
         });
     }
@@ -230,6 +230,7 @@ async fn mode_hints_override_reasoning_effort(
         assert_eq!(
             (
                 count_containing(texts, expected_hint),
+                count_containing(texts, "read the full multi-agent skill"),
                 count_containing(texts, NO_SPAWN_TEXT),
                 count_containing(texts, PROACTIVE_TEXT),
                 count_containing(texts, "using multi-agent tools"),
@@ -238,6 +239,7 @@ async fn mode_hints_override_reasoning_effort(
             ),
             (
                 1 + proactive,
+                usize::from(disable_native_tools) + proactive,
                 usize::from(hosted_default),
                 proactive,
                 proactive,
@@ -329,6 +331,7 @@ async fn model_switch_refreshes_catalog_role_and_mode(
     let test = test_codex()
         .with_model_info_override("gpt-5.2", |model_info| {
             add_ultra_reasoning(model_info);
+            model_info.multi_agent_tools_in_code_mode = Some(false);
             set_multi_agent_mode(
                 model_info,
                 SECOND_MODEL_EXPLICIT_TEXT,
@@ -339,6 +342,7 @@ async fn model_switch_refreshes_catalog_role_and_mode(
         })
         .with_model_info_override("gpt-5.4", |model_info| {
             add_ultra_reasoning(model_info);
+            model_info.multi_agent_tools_in_code_mode = Some(true);
             set_multi_agent_mode(
                 model_info,
                 CATALOG_EXPLICIT_TEXT,
@@ -391,6 +395,9 @@ async fn model_switch_refreshes_catalog_role_and_mode(
                 })
                 .expect("catalog root role should be a standalone marked developer message")
         });
+    let warning = "only as direct tool calls";
+    assert!(!developer_messages[first_role_position][0].contains(warning));
+    assert!(developer_messages[second_role_position][0].contains(warning));
     let active_mode_position = developer_messages
         .iter()
         .rposition(|group| {
@@ -407,10 +414,14 @@ async fn model_switch_refreshes_catalog_role_and_mode(
     Ok(())
 }
 
-#[test_case(ReasoningEffort::High; "explicit mode")]
-#[test_case(ReasoningEffort::Ultra; "proactive mode")]
+#[test_case(ReasoningEffort::High, false; "explicit mode")]
+#[test_case(ReasoningEffort::Ultra, false; "proactive mode")]
+#[test_case(ReasoningEffort::Ultra, true; "hosted skill guidance only")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn empty_configured_mode_hint_emits_no_mode_message(effort: ReasoningEffort) -> Result<()> {
+async fn empty_configured_mode_hint_suppresses_delegation_policy(
+    effort: ReasoningEffort,
+    hosted: bool,
+) -> Result<()> {
     skip_if_no_network!(Ok(()));
 
     let server = start_mock_server().await;
@@ -430,8 +441,9 @@ async fn empty_configured_mode_hint_emits_no_mode_message(effort: ReasoningEffor
                 /*root_role*/ None,
             );
         })
-        .with_config(|config| {
+        .with_config(move |config| {
             configure_multi_agent_v2(config);
+            config.multi_agent_v2.disable_native_tools = hosted;
             config.multi_agent_v2.multi_agent_mode_hint_text = Some(String::new());
         })
         .build_with_auto_env(&server)
@@ -444,10 +456,11 @@ async fn empty_configured_mode_hint_emits_no_mode_message(effort: ReasoningEffor
     assert_eq!(
         (
             count_containing(&texts, MULTI_AGENT_MODE_OPEN_TAG),
+            count_containing(&texts, "read the full multi-agent skill"),
             count_containing(&texts, NO_SPAWN_TEXT),
             count_containing(&texts, PROACTIVE_TEXT),
         ),
-        (0, 0, 0)
+        (usize::from(hosted), usize::from(hosted), 0, 0)
     );
 
     Ok(())

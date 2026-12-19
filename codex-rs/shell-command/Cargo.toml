@@ -28,6 +28,7 @@ which = { workspace = true }
 
 [target.'cfg(not(target_os = "trueos"))'.dependencies]
 tree-sitter-powershell = { workspace = true }
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_System_Memory"] }
 
 [dev-dependencies]
 anyhow = { workspace = true }

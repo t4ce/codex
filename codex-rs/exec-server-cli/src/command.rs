@@ -8,12 +8,18 @@ use clap::Parser;
 use codex_arg0::Arg0DispatchPaths;
 use codex_core::config::Config;
 use codex_exec_server::ExecServerRuntimeOptions;
+<<<<<<< HEAD
 use codex_login::AuthManager;
 use codex_login::CodexAuth;
 use codex_login::is_workload_identity_selected;
 use codex_login::read_codex_access_token_from_env;
 use codex_transport::http::HttpClientFactory;
 use codex_transport::http::OutboundProxyPolicy;
+=======
+use codex_exec_server::RequestDispatchMode;
+use codex_http_client::HttpClientFactory;
+use codex_http_client::OutboundProxyPolicy;
+>>>>>>> upstream/main
 use codex_utils_cli::CliConfigOverrides;
 use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use codex_websocket_auth::WebsocketAuthArgs;
@@ -46,6 +52,14 @@ pub struct ExecServerCommand {
     #[arg(long, value_name = "MODE", default_value = "isolate", global = true)]
     linux_sandbox_pid_namespace: codex_sandboxing::LinuxSandboxPidNamespace,
 
+    /// Route managed Linux sandbox TCP through the SOCKS proxy.
+    #[arg(long, global = true)]
+    linux_sandbox_transparent_tcp: bool,
+
+    /// Require this HTTP CONNECT proxy for raw TCP from the managed SOCKS listener.
+    #[arg(long, value_name = "HOST:PORT", global = true)]
+    tcp_upstream_proxy: Option<codex_exec_server::TcpUpstreamProxy>,
+
     /// Allow permitted private IP destinations to use the configured upstream proxy.
     /// If no valid upstream proxy applies to the request protocol, connect directly.
     /// Loopback stays local. This flag does not require upstream routing.
@@ -56,20 +70,16 @@ pub struct ExecServerCommand {
     )]
     proxy_private_ips_via_upstream: bool,
 
-    /// Maximum number of requests to process concurrently on each connection.
+    /// Concurrent requests per connection. Use 1 for sequential processing.
     #[arg(
         long = "concurrent-requests",
         value_name = "COUNT",
-        default_value = "1"
+        default_value = RequestDispatchMode::DEFAULT_CONCURRENT_REQUESTS
     )]
-    request_dispatch_mode: codex_exec_server::RequestDispatchMode,
+    request_dispatch_mode: RequestDispatchMode,
 
-    /// Transport endpoint URL. Supported values: `ws://IP:PORT` (default), `stdio`, `stdio://`.
-    #[arg(
-        long = "listen",
-        value_name = "URL",
-        conflicts_with = "exec_server_remote"
-    )]
+    /// Transport endpoint URL. Supported values: `ws://IP:PORT` (default), `stdio`, `stdio://`, `stdio-mux`.
+    #[arg(long = "listen", value_name = "URL")]
     listen: Option<String>,
 
     #[command(flatten)]
@@ -208,7 +218,9 @@ impl ExecServerCommand {
             arg0_paths.codex_linux_sandbox_exe.clone(),
         )?
         .with_linux_sandbox_pid_namespace(self.linux_sandbox_pid_namespace)
+        .with_linux_sandbox_transparent_tcp(self.linux_sandbox_transparent_tcp)
         .with_proxy_private_ips_via_upstream(self.proxy_private_ips_via_upstream);
+        runtime_paths.tcp_upstream_proxy = self.tcp_upstream_proxy.take();
         // Config loading below owns error handling (non-strict stdio can proceed
         // without config). Never retain other startup flags in the executor.
         if let Ok(overrides) = root_config_overrides.parse_overrides() {
@@ -249,7 +261,7 @@ impl ExecServerCommand {
             } else {
                 ParentLifetime::Independent
             };
-            let config = match &mut parent_lifetime {
+            let (config, config_builder) = match &mut parent_lifetime {
                 ParentLifetime::MonitoredStdin(closed) => tokio::select! {
                     biased;
                     _ = closed => return Ok(()),
@@ -263,9 +275,14 @@ impl ExecServerCommand {
             let telemetry_config = (!self.executor_credential_stdin).then_some(&config);
             let (_otel, telemetry) = exec_server_telemetry::init(telemetry_config);
             let mut credential_provider = None;
+<<<<<<< HEAD
             let auth_provider: codex_transport::api::SharedAuthProvider = if self
                 .executor_credential_stdin
             {
+=======
+            let mut plugin_config = None;
+            let auth_provider: codex_api::SharedAuthProvider = if self.executor_credential_stdin {
+>>>>>>> upstream/main
                 let ExecutorCredentialPipe {
                     provider,
                     parent_closed,
@@ -300,17 +317,26 @@ impl ExecServerCommand {
             } else if let Some(provider) = registration_auth {
                 provider
             } else {
-                load_exec_server_remote_auth_provider(
+                let (provider, plugins) = load_exec_server_remote_auth_provider(
                     &config,
                     &base_url,
                     self.use_agent_identity_auth,
+                    self.command.is_none().then_some(config_builder),
                 )
-                .await?
+                .await?;
+                plugin_config = plugins;
+                provider
             };
             let mut remote_config = codex_exec_server::RemoteEnvironmentConfig::new_with_transport(
                 base_url,
                 environment_id,
-                if direct_transport {
+                if let Some(listen) = self.listen.as_deref() {
+                    let address = listen
+                        .strip_prefix("ws://")
+                        .and_then(|s| s.parse().ok())
+                        .ok_or_else(|| anyhow::anyhow!("remote --listen requires ws://IP:PORT"))?;
+                    codex_exec_server::RemoteEnvironmentTransport::NoiseInbound(address)
+                } else if direct_transport {
                     codex_exec_server::RemoteEnvironmentTransport::Direct
                 } else {
                     codex_exec_server::RemoteEnvironmentTransport::Noise
@@ -323,11 +349,24 @@ impl ExecServerCommand {
             } else if self.chatgpt_token_stdin {
                 remote_config = remote_config.with_registry_bearer_redaction();
             }
+            if let Some(plugin_config) = plugin_config {
+                remote_config = remote_config.with_plugin_config(plugin_config);
+            }
             if let Some(name) = self.name {
                 remote_config.name = name;
             }
             remote_config.request_dispatch_mode = self.request_dispatch_mode;
             let remote_config = remote_config.with_telemetry(telemetry);
+            let statsig = if self.command.is_none() {
+                config
+                    .start_statsig(
+                        codex_core::statsig::StatsigSurface::RemoteExecutor,
+                        codex_core::statsig::HostIdentity::Installation,
+                    )
+                    .await
+            } else {
+                None
+            };
             let (shutdown_sender, shutdown_receiver) = tokio::sync::oneshot::channel();
             #[cfg(target_os = "macos")]
             let runtime_paths = runtime_paths.with_allowed_symlinked_codex_home(
@@ -365,6 +404,7 @@ impl ExecServerCommand {
                 exec_server_telemetry::ShutdownBehavior::Graceful(shutdown_sender),
             )
             .await;
+            codex_core::statsig::StatsigRuntime::finish(statsig).await;
             if let Some(provider) = credential_provider {
                 provider.check_pipe_failure()?;
             }
@@ -376,13 +416,30 @@ impl ExecServerCommand {
                 enable_cloud_config,
                 /*stdin_auth*/ None,
             )
-            .await;
+            .await
+            .map(|(config, _)| config);
             let config = if strict_config {
                 Some(config_result?)
             } else {
                 config_result.ok()
             };
             let (_otel, telemetry) = exec_server_telemetry::init(config.as_ref());
+            let statsig = match &config {
+                Some(config)
+                    if config
+                        .config_layer_stack
+                        .ensure_config_server_applied()
+                        .is_ok() =>
+                {
+                    config
+                        .start_statsig(
+                            codex_core::statsig::StatsigSurface::ExecServer,
+                            codex_core::statsig::HostIdentity::LocalAccount,
+                        )
+                        .await
+                }
+                Some(_) | None => None,
+            };
             #[cfg(target_os = "macos")]
             let runtime_paths = runtime_paths.with_allowed_symlinked_codex_home(
                 config.as_ref().and_then(|config| {
@@ -411,7 +468,9 @@ impl ExecServerCommand {
                 ParentLifetime::Independent,
                 exec_server_telemetry::ShutdownBehavior::Immediate,
             );
-            run.await.map_err(anyhow::Error::from_boxed)
+            let result = run.await.map_err(anyhow::Error::from_boxed);
+            codex_core::statsig::StatsigRuntime::finish(statsig).await;
+            result
         }
     }
 
@@ -434,6 +493,16 @@ impl ExecServerCommand {
         anyhow::ensure!(
             !self.chatgpt_token_stdin || self.command.is_none(),
             "--chatgpt-token-stdin cannot be used with forward"
+        );
+        anyhow::ensure!(
+            self.remote.is_none()
+                || self.listen.is_none()
+                || (self.remote_transport == ExecServerRemoteTransport::Noise
+                    && self.command.is_none()
+                    && self.listen.as_deref().is_some_and(|s| s
+                        .strip_prefix("ws://")
+                        .is_some_and(|v| v.parse::<std::net::SocketAddr>().is_ok()))),
+            "remote --listen requires ws://IP:PORT, Noise transport, and no forward"
         );
         match (self.remote_transport, self.aws_sigv4) {
             (ExecServerRemoteTransport::Noise, true) => {

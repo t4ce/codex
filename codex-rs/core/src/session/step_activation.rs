@@ -1,6 +1,7 @@
 //! Restricted updates to a running turn's immutable settings snapshots.
 
 use super::environment::ensure_configs_stay_owner_provided;
+use super::environment::environment_has_full_disk_write;
 use super::environment::validate_environment_configs;
 use super::session::Session;
 use super::session::SessionConfiguration;
@@ -12,24 +13,34 @@ use crate::config::Config;
 use crate::config::ConstraintResult;
 use crate::environment_selection::validate_environment_ids_and_cwds;
 use crate::exec_policy::AllowPrefixRules;
+use crate::state::ActiveTurn;
+use crate::state::RunningTask;
+use crate::state::TurnState;
 use codex_features::Feature;
 use codex_prompts::ResolvedModelMessages;
+use codex_protocol::config_types::CollaborationMode;
 use codex_protocol::openai_models::CatalogModel;
 use codex_protocol::openai_models::GuardianV2ModelConfig;
 use codex_protocol::openai_models::GuardianV2TranscriptModelConfig;
 use codex_protocol::openai_models::MODEL_SPECIALTY_CYBER;
 use codex_protocol::openai_models::ModelInfo;
 use codex_protocol::openai_models::ModelOrigin;
-use codex_protocol::protocol::EnvironmentConfigState;
+use codex_protocol::protocol::MultiAgentVersion;
 use codex_protocol::protocol::TurnEnvironmentSelection;
 use codex_protocol::protocol::TurnSettingsUpdate;
 use codex_protocol::protocol::TurnSettingsUpdateOutcome;
 use std::sync::Arc;
+use std::sync::Weak;
+use tokio::sync::Mutex;
+
+mod confirmed;
+pub(crate) use confirmed::ProposedSettings;
+pub(crate) use confirmed::SettingsOutcome;
 
 /// Temporary restrictions while approvals and Guardian still read the admitted
 /// `TurnContext`. Ordinary live authorization is validated separately. Remove
 /// these restrictions as their consumers migrate to captured step settings.
-fn check_legacy_turn_safety(
+pub(super) fn check_legacy_turn_safety(
     turn_context: &TurnContext,
     current: &ResolvedStepSettings,
     destination: &ResolvedStepSettings,
@@ -145,10 +156,6 @@ fn check_legacy_model_safety(
     if (admitted_config.features.enabled(Feature::GuardianV2) || destination.guardian.is_some())
         && admitted_config.features.enabled(Feature::GuardianApproval)
     {
-        // GuardianV2Extension::on_tool_start reads the parent ModelInfo from
-        // thread_store. Its classifier settings are independent of the reviewer
-        // override. Local overrides may mask differences, but resolving those
-        // overrides remains the extension's responsibility.
         let classification_settings =
             |model: &ModelInfo| -> GuardianV2ModelConfig {
                 let mut settings = model
@@ -158,6 +165,8 @@ fn check_legacy_model_safety(
                     .unwrap_or_default();
                 // The legacy mode is accepted for compatibility but no longer selects behavior.
                 settings.async_classifier_mode = None;
+                // Guardian uses the classifier instructions from the step that issued the call.
+                settings.classifier_instructions = None;
                 // Missing and empty transcript records supply the same defaults.
                 if settings.transcript.as_ref().is_some_and(|transcript| {
                     *transcript == GuardianV2TranscriptModelConfig::default()
@@ -220,17 +229,59 @@ fn check_legacy_model_safety(
     Ok(())
 }
 
+/// The running task and the settings its next model request will use.
+pub(crate) struct LiveTurn {
+    pub(crate) turn: Arc<TurnContext>,
+    // A later task can reuse the context, but each slot installs at most one task.
+    turn_state: Weak<Mutex<TurnState>>,
+    pub(crate) current: Arc<ResolvedStepSettings>,
+    pub(crate) subagent_limit: Option<usize>,
+}
+
+impl LiveTurn {
+    // A single before value must describe both this turn and later turns.
+    pub(crate) fn matches_chat_effort(&self, chat: &CollaborationMode) -> bool {
+        let current = self.current.selected_collaboration_mode();
+        current.model() == chat.model()
+            && current.settings.reasoning_effort == chat.settings.reasoning_effort
+    }
+
+    pub(super) fn task<'a>(&self, active: &'a ActiveTurn) -> Option<&'a RunningTask> {
+        if self.turn_state.as_ptr() != Arc::as_ptr(&active.turn_state) {
+            return None;
+        }
+        active
+            .task()
+            .filter(|task| !task.cancellation_token.is_cancelled())
+    }
+}
+
 impl Session {
-    /// Publishes settings to the named, originally captured live task, regardless
-    /// of task kind. Publication does not propagate to child sessions or require
-    /// the task to sample; consumers using initial settings remain unchanged.
-    ///
-    /// Callers must serialize updates through completion, including model
-    /// resolution, so each sparse patch sees the preceding publication.
-    #[expect(
-        clippy::await_holding_invalid_type,
-        reason = "the final managed-policy check and active settings publication must remain atomic"
-    )]
+    pub(crate) async fn live_turn_settings(&self, turn_id: &str) -> Option<LiveTurn> {
+        let active = self.active_turn.lock().await;
+        let active = active.as_ref()?;
+        let task = active.task()?;
+        let turn = &task.turn_context;
+        if turn.sub_id != turn_id || task.cancellation_token.is_cancelled() {
+            return None;
+        }
+        // Read both values under the same lock used to apply a proposal.
+        Some(LiveTurn {
+            turn: Arc::clone(turn),
+            turn_state: Arc::downgrade(&active.turn_state),
+            current: turn.next_step_settings.load_full(),
+            subagent_limit: match turn.multi_agent_version {
+                MultiAgentVersion::Disabled => None,
+                version => self
+                    .services
+                    .local_agent_runtime
+                    .subagent_limit(&turn.config, version),
+            },
+        })
+    }
+
+    /// Only the captured task receives this update. Later spawns can inherit
+    /// its new settings. Existing children and future root turns are unchanged.
     pub(super) async fn apply_turn_settings(
         &self,
         turn_id: &str,
@@ -241,7 +292,9 @@ impl Session {
             || update.summary.is_some()
             || update.service_tier.is_some();
         let requires_model_switching = updates_model_settings
-            || (update.approvals_reviewer.is_none() && update.environments.is_none());
+            || (update.approvals_reviewer.is_none()
+                && update.environments.is_none()
+                && update.request_country.is_none());
         if requires_model_switching && !self.features.enabled(Feature::StepModelSwitching) {
             return TurnSettingsUpdateOutcome::Rejected {
                 reason: "turn settings updates require the step_model_switching feature"
@@ -249,26 +302,23 @@ impl Session {
             };
         }
 
-        // Capture the running task named by this update and its settings, then release the lock.
-        // A task that starts during preparation is never a new target.
-        let target = {
-            let active = self.active_turn.lock().await;
-            active.as_ref().and_then(|active| {
-                active.task.as_ref().and_then(|task| {
-                    (task.turn_context.sub_id == turn_id && !task.cancellation_token.is_cancelled())
-                        .then(|| {
-                            (
-                                Arc::clone(&task.turn_context),
-                                Arc::clone(&task.done),
-                                task.turn_context.next_step_settings.load_full(),
-                            )
-                        })
-                })
-            })
-        };
-        let Some((turn_context, task_done, current)) = target else {
+        let Some(target) = self.live_turn_settings(turn_id).await else {
             return TurnSettingsUpdateOutcome::TargetUnavailable;
         };
+        let turn_context = &target.turn;
+        let current = &target.current;
+        if updates_model_settings && super::cyber_fallback::is_retrying(turn_context) {
+            return TurnSettingsUpdateOutcome::Rejected {
+                reason: "Wait for the retry to finish before changing models.".into(),
+            };
+        }
+        if update.service_tier.is_some()
+            && let Some(reason) = crate::agent::host::service_tier_override_rejection(self)
+        {
+            return TurnSettingsUpdateOutcome::Rejected {
+                reason: reason.into(),
+            };
+        }
         if update
             .model
             .as_ref()
@@ -284,6 +334,7 @@ impl Session {
             };
         }
         let TurnSettingsUpdate {
+            request_country,
             approvals_reviewer,
             environments: environment_requests,
             model,
@@ -292,15 +343,12 @@ impl Session {
             service_tier,
         } = update;
         let environments = environment_requests.map(|requests| {
-            requests
-                .into_iter()
-                .map(|request| {
-                    TurnEnvironmentSelection::new(request, &self.services.selected_capability_roots)
-                })
-                .collect::<Vec<_>>()
+            TurnEnvironmentSelection::select_all(requests, &self.services.selected_capability_roots)
         });
-        let updates_step_settings = updates_model_settings || approvals_reviewer.is_some();
+        let updates_step_settings =
+            updates_model_settings || approvals_reviewer.is_some() || request_country.is_some();
         let update = StepSettingsUpdate {
+            request_country,
             approvals_reviewer,
             model,
             effort,
@@ -314,7 +362,7 @@ impl Session {
         let prepared = if updates_step_settings {
             let current_environments = self.services.turn_environments.selections();
             let proposed = environments.as_deref().unwrap_or(&current_environments);
-            self.prepare_step_settings_activation(&turn_context, &current, &update, proposed)
+            self.prepare_step_settings_activation(turn_context, current, &update, proposed)
                 .await
                 .map(Some)
         } else {
@@ -322,23 +370,25 @@ impl Session {
         };
 
         // Validate the environment configuration supplied in the update.
-        let environment_config_validation = environments
-            .as_deref()
-            .map(|environments| validate_environment_configs(environments, &self.features));
+        let environment_config_validation = environments.as_deref().map(|environments| {
+            validate_environment_configs(
+                environments,
+                &self.features,
+                turn_context.config.spawn_environment_ids.as_deref(),
+            )
+        });
 
         // Confirm the task we originally targeted is still running.
-        let active = self.active_turn.lock().await;
-        let Some(task) = active.as_ref().and_then(|active| active.task.as_ref()) else {
+        let (active, state) = self.lock_active_with(&self.state).await;
+        let Some(task) = active.as_ref().and_then(|active| target.task(active)) else {
             return TurnSettingsUpdateOutcome::TargetUnavailable;
         };
-        // A later task may reuse the same context and turn ID. `done` is a completion signal
-        // created for each task, so matching only the ID/context is insufficient. A mismatch
-        // abandons the update without retrying or applying it to the replacement.
-        if !Arc::ptr_eq(&task.done, &task_done)
-            || !Arc::ptr_eq(&task.turn_context, &turn_context)
-            || task.cancellation_token.is_cancelled()
-        {
-            return TurnSettingsUpdateOutcome::TargetUnavailable;
+        // Client submissions are serialized, but a confirmed tool call can
+        // publish while another update is resolving its model outside the lock.
+        if !Arc::ptr_eq(current, &task.turn_context.next_step_settings.load()) {
+            return TurnSettingsUpdateOutcome::Rejected {
+                reason: "Turn settings changed concurrently. Retry the update.".into(),
+            };
         }
         let updated_settings = match prepared {
             Ok(settings) => settings,
@@ -350,7 +400,6 @@ impl Session {
         // Managed requirements can change during model lookup. Keep the live authorization and
         // safety checks together with applying the update under state and active_turn; no model
         // lookup or other preparation runs under these locks.
-        let state = self.state.lock().await;
         // Environment configuration can arrive before its executor connects. If this update
         // omits environments, use what the running turn's manager knows now.
         let current_environments = self.services.turn_environments.selections();
@@ -369,7 +418,7 @@ impl Session {
                 configs.map_err(|error| error.to_string())?;
             }
             self.validate_active_step_settings(
-                &turn_context,
+                turn_context,
                 candidate_settings,
                 &state.session_configuration,
                 proposed,
@@ -378,8 +427,8 @@ impl Session {
             // Neither a reviewer nor an environment change changes model-owned authority.
             if requires_model_switching {
                 check_legacy_turn_safety(
-                    &turn_context,
-                    &current,
+                    turn_context,
+                    current,
                     candidate_settings,
                     &state.session_configuration.original_config_do_not_use,
                 )?;
@@ -393,6 +442,13 @@ impl Session {
         // Save changed settings first. The manager then installs any new environment list before
         // waking waiting work. The next step cannot read either until we release this lock.
         if let Some(settings) = updated_settings {
+            if settings.model_info.slug != current.model_info.slug {
+                let store = &self.services.thread_extension_data;
+                store.insert_arc(Arc::clone(&settings.model_info));
+                if let Some(source) = store.get::<super::turn_context::PredictionSource>() {
+                    source.invalidate_for_model_switch(&task.turn_context.sub_id);
+                }
+            }
             task.turn_context
                 .next_step_settings
                 .store(Arc::new(settings));
@@ -429,7 +485,7 @@ impl Session {
                 environments,
             ),
         };
-        current
+        let settings = current
             .apply_update(
                 update,
                 &constraints,
@@ -438,13 +494,29 @@ impl Session {
                 &self.features,
             )
             .await
-            .map_err(|error| error.to_string())
+            .map_err(|error| error.to_string())?;
+        // Changes to the selected model or reviewer must also satisfy the
+        // policy that continues to apply to this turn's MCP actions.
+        if update.approvals_reviewer.is_some() || update.model.is_some() {
+            let requirements = turn_context.config.config_layer_stack.requirements();
+            requirements
+                .approvals_reviewer
+                .can_set(&settings.approvals_reviewer())
+                .and_then(|()| {
+                    settings.selected().validate(&StepSettingsConstraints {
+                        requirements,
+                        ..constraints
+                    })
+                })
+                .map_err(|error| error.to_string())?;
+        }
+        Ok(settings)
     }
 
     /// Rechecks ordinary managed authorization after asynchronous resolution.
     /// Unlike the temporary legacy-turn check, these requirements also apply
     /// once all execution consumers read their captured `StepContext`.
-    fn validate_active_step_settings(
+    pub(super) fn validate_active_step_settings(
         &self,
         turn_context: &TurnContext,
         settings: &ResolvedStepSettings,
@@ -472,23 +544,9 @@ fn any_environment_has_full_disk_write(
     environments: &[TurnEnvironmentSelection],
 ) -> bool {
     let fallback = turn.config.permissions.permission_profile();
-    let mut known = environments.iter().filter_map(|environment| {
-        let (profile, roots) = match &environment.config {
-            EnvironmentConfigState::FromThread => (fallback, &environment.workspace_roots),
-            EnvironmentConfigState::Ready(config) => (
-                config.permission_profile.permission_profile(),
-                &config.workspace_roots,
-            ),
-            EnvironmentConfigState::Pending | EnvironmentConfigState::Failed(_) => return None,
-        };
-        Some(
-            profile
-                .clone()
-                .materialize_project_roots_with_path_uris(roots)
-                .file_system_sandbox_policy()
-                .has_full_disk_write_access_for_convention(environment.cwd.infer_path_convention()),
-        )
-    });
+    let mut known = environments
+        .iter()
+        .filter_map(|environment| environment_has_full_disk_write(environment, fallback));
     match known.next() {
         Some(first) => first || known.any(|full_write| full_write),
         None => fallback

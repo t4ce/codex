@@ -11,12 +11,25 @@ use super::ConversationTranscriptConfig;
 use super::ConversationTranscriptEntry;
 use super::ConversationTranscriptEntryKind;
 use super::ConversationTranscriptOptions;
+use super::HistoryScope;
 use super::SectionContributor;
 use super::SectionError;
 use super::SectionInput;
 use super::SectionRegistry;
 use super::SectionScope;
 use super::TranscriptEntryLimits;
+
+pub(super) struct ActorHistory<'a>(pub &'a [ResponseItem], pub HistoryScope);
+
+impl crate::SectionHistory for ActorHistory<'_> {
+    fn items(&self) -> Box<dyn Iterator<Item = &ResponseItem> + Send + '_> {
+        Box::new(self.0.iter())
+    }
+
+    fn scope(&self) -> HistoryScope {
+        self.1
+    }
+}
 
 struct TestContributor {
     outcome: Result<Option<&'static str>, SectionError>,
@@ -207,7 +220,7 @@ fn reused_registry_preserves_section_identity_and_source_roles() {
     ];
     let answers = ["assistant: Publish?\nuser: No.\n".to_string()];
     let reviews = super::PreviousReviews::try_from_fragments(vec![super::PreviousReview {
-        id: codex_protocol_test_support::uuid_v7_item_id_generator_for_test()("review"),
+        id: codex_thread_context_ids_test_support::thread_context_ids().next_item("review"),
         fragment: "<guardian_sync_review>debug-secret review</guardian_sync_review>".to_string(),
     }])
     .unwrap();
@@ -215,8 +228,10 @@ fn reused_registry_preserves_section_identity_and_source_roles() {
         environment_id: None,
         denied_paths: vec!["/private".into()],
         denied_globs: vec!["**/*.key".into()],
+        reviewing_escalated_exec: false,
     };
     let action = super::PlannedAction {
+        arguments_truncated: false,
         tool_descriptions: None,
         kind: super::PlannedActionKind::Command {
             json: r#"{"tool":"read_file","path":"debug-secret.json"}"#.into(),
@@ -271,6 +286,27 @@ fn reused_registry_preserves_section_identity_and_source_roles() {
             images: None,
             node_repl: Some(&repl),
         };
+        // The same fully populated input supplies no authorization through actor history.
+        assert_eq!(
+            super::default_registry().collect(&SectionInput {
+                history: &ActorHistory(&history, HistoryScope::Actor),
+                ..input
+            }),
+            Ok(vec![
+                ContextSection::ConversationTranscript { items: Vec::new() },
+                permissions.section(target).unwrap().unwrap(),
+                ContextSection::PlannedAction(action.clone()),
+            ]),
+        );
+        assert_eq!(
+            super::default_registry().collect(&SectionInput {
+                history: &ActorHistory(&history, HistoryScope::ShadowMail),
+                ..input
+            }),
+            Ok(vec![ContextSection::ConversationTranscript {
+                items: Vec::new()
+            }]),
+        );
         let context = super::default_registry().collect(&input).unwrap();
         assert!(!format!("{context:?}").contains("debug-secret"));
         let mut expected = vec![ContextSection::RootConversation {
@@ -369,6 +405,7 @@ fn reused_registry_preserves_section_identity_and_source_roles() {
         assert_eq!(context, expected);
         if target == ContextTarget::Sync {
             let oversized = super::PlannedAction {
+                arguments_truncated: false,
                 kind: super::PlannedActionKind::ToolCall(Box::new(
                     serde_json::from_value(serde_json::json!({
                         "type": "function_call", "call_id": "large", "name": "send_message",

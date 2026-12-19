@@ -23,7 +23,6 @@ async fn thread_color_preview_matches_footer() {
                 let line = preview
                     .status_line_for_items(items, use_colors)
                     .unwrap()
-                    .to_hyperlink_line()
                     .line;
                 let footer = crate::bottom_pane::status_line_from_segments(
                     items
@@ -46,7 +45,7 @@ fn status_preview_line_option(chat: &mut ChatWidget, items: &[StatusLineItem]) -
     let preview_data = chat.status_surface_preview_data();
     preview_data
         .status_line_for_items(items.iter().copied(), /*use_theme_colors*/ true)
-        .map(|content| content.to_hyperlink_line().line.to_string())
+        .map(|line| line.line.to_string())
 }
 
 fn status_preview_line(chat: &mut ChatWidget, items: &[StatusLineItem]) -> String {
@@ -155,6 +154,7 @@ async fn status_surface_preview_lines_live_only_snapshot() {
 #[tokio::test]
 async fn status_line_setup_popup_live_only_snapshot() {
     let (mut chat, _rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
+    chat.statusline_feature_enabled = true;
     cache_project_root(&mut chat, "preview-live-root");
     chat.status_line_branch = Some("feature/live-preview-branch".to_string());
     chat.thread_name = Some("Live preview thread".to_string());
@@ -166,6 +166,17 @@ async fn status_line_setup_popup_live_only_snapshot() {
 
     assert_chatwidget_snapshot!(
         "status_line_setup_popup_live_only",
+        status_line_popup_snapshot(&mut chat)
+    );
+}
+
+#[tokio::test]
+async fn status_line_setup_popup_cloud_shows_only_builtin_settings() {
+    let (mut chat, _rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
+    chat.statusline_feature_enabled = true;
+    chat.thread_params_mode = crate::ThreadParamsMode::Cloud;
+    assert_chatwidget_snapshot!(
+        "status_line_setup_popup_native_cloud",
         status_line_popup_snapshot(&mut chat)
     );
 }
@@ -554,6 +565,17 @@ async fn missing_project_root_uses_different_status_and_title_preview_sources() 
 
     assert_eq!(status_preview, "my-project");
     assert_eq!(title_preview, "project");
+
+    chat.remote_connection = crate::status::remote_connection::remote_connection_status_value(
+        &crate::AppServerTarget::Cloud,
+        /*server_version*/ None,
+    );
+    chat.current_cwd = PathUri::try_from(LegacyAppPathString::from_string(r"D:\workspace\remote"))
+        .expect("absolute server path");
+    assert_snapshot!(
+        title_preview_line(&mut chat, &[TerminalTitleItem::Project]),
+        @"remote"
+    );
 }
 
 #[tokio::test]

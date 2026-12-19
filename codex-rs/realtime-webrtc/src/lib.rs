@@ -25,6 +25,7 @@ mod transport;
 #[cfg(all(feature = "native-media", target_os = "trueos"))]
 #[path = "../../voice-host/src/transport_runtime.rs"]
 mod transport_runtime;
+mod voice_call;
 #[cfg(not(feature = "voice"))]
 mod voice_disabled;
 
@@ -52,6 +53,8 @@ pub use session::RealtimeWebrtcSession;
 pub use session::RealtimeWebrtcSessionHandle;
 #[cfg(feature = "voice")]
 pub use session::StartedRealtimeWebrtcSession;
+pub use voice_call::VoiceCall;
+pub use voice_call::open_voice_lock;
 #[cfg(not(feature = "voice"))]
 pub use voice_disabled::ConnectionError;
 #[cfg(not(feature = "voice"))]

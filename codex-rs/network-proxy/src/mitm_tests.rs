@@ -52,6 +52,7 @@ fn policy_ctx(
     MitmPolicyContext {
         target_host: target_host.to_string(),
         target_port,
+        tunnel_authorization: HostAuthorization::RequireAllowlist,
         scheme: Scheme::HTTPS,
         mode,
         app_state,
@@ -61,7 +62,10 @@ fn policy_ctx(
 #[tokio::test]
 async fn mitm_policy_blocks_disallowed_method_and_records_telemetry() {
     let app_state = Arc::new(network_proxy_state_for_policy({
-        let mut network = NetworkProxyConfig::default();
+        let mut network = NetworkProxyConfig {
+            allow_local_binding: Some(true),
+            ..NetworkProxyConfig::default()
+        };
         network.set_allowed_domains(vec!["example.com".to_string()]);
         network
     }));
@@ -166,12 +170,13 @@ async fn mitm_policy_rechecks_dns_for_approved_unallowlisted_host() {
     let app_state = Arc::new(network_proxy_state_for_policy(NetworkProxyConfig::default()));
     let host = "does-not-resolve.invalid";
     // The context represents an approved CONNECT, without a persisted allowlist entry.
-    let ctx = policy_ctx(
+    let mut ctx = policy_ctx(
         Arc::clone(&app_state),
         NetworkMode::Full,
         host,
         /*target_port*/ 443,
     );
+    ctx.tunnel_authorization = HostAuthorization::Approved;
     let req = Request::builder()
         .method(Method::GET)
         .uri("/")
@@ -211,6 +216,7 @@ async fn mitm_policy_allows_matching_hooked_write_in_full_mode() {
         mitm: true,
         mitm_hooks: vec![hook],
         mode: NetworkMode::Full,
+        allow_local_binding: Some(true),
         ..NetworkProxyConfig::default()
     };
     network.set_allowed_domains(vec!["api.github.com".to_string()]);
@@ -236,6 +242,23 @@ async fn mitm_policy_allows_matching_hooked_write_in_full_mode() {
         "matching hook should bypass method clamp"
     );
     assert_eq!(app_state.blocked_snapshot().await.unwrap().len(), 0);
+
+    // The same tunnel must not keep using its old allowlist admission after a reload.
+    let mut network = app_state.current_cfg().await.unwrap();
+    network.review_domains = vec![ctx.target_host.clone()];
+    let updated =
+        crate::state::build_policy_state(network, Default::default(), crate::Platform::native())
+            .unwrap();
+    app_state.replace_config_state(updated).await.unwrap();
+    let response = mitm_blocking_response(&req, &ctx)
+        .await
+        .unwrap()
+        .expect("a newly reviewable host requires fresh admission");
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_eq!(
+        app_state.drain_blocked().await.unwrap()[0].reason,
+        crate::reasons::REASON_NOT_ALLOWED
+    );
 }
 
 #[tokio::test]
@@ -392,6 +415,7 @@ async fn mitm_policy_blocks_encoded_path_traversal_for_repository_allowlist() {
         mitm: true,
         mitm_hooks: vec![hook],
         mode: NetworkMode::Full,
+        allow_local_binding: Some(true),
         ..NetworkProxyConfig::default()
     };
     network.set_allowed_domains(vec!["github.com".to_string()]);
@@ -460,6 +484,7 @@ async fn mitm_policy_blocks_matching_hooked_write_in_limited_mode() {
         mitm: true,
         mitm_hooks: vec![hook],
         mode: NetworkMode::Limited,
+        allow_local_binding: Some(true),
         ..NetworkProxyConfig::default()
     };
     network.set_allowed_domains(vec!["api.github.com".to_string()]);
@@ -509,6 +534,7 @@ async fn mitm_policy_records_hook_denials_in_full_mode() {
         mitm: true,
         mitm_hooks: vec![hook],
         mode: NetworkMode::Full,
+        allow_local_binding: Some(true),
         ..NetworkProxyConfig::default()
     };
     network.set_allowed_domains(vec!["api.github.com".to_string()]);
@@ -573,6 +599,7 @@ fn request_credentials_apply_hook_after_brokerage() {
     let mut secret = HeaderValue::from_static("Bearer secret-token");
     secret.set_sensitive(true);
     let actions = crate::mitm_hook::MitmHookActions {
+        jwt: None,
         body_secret_substitution: None,
         aws_sigv4: None,
         strip_request_headers: vec![HeaderName::from_static("authorization")],

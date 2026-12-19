@@ -1,3 +1,4 @@
+<<<<<<< HEAD:codex-rs/transport/src/api/endpoint/realtime_websocket/methods_common.rs
 use crate::api::endpoint::realtime_websocket::methods_frameless_bidi::delegation_context_append_message as frameless_delegation_context_append_message;
 use crate::api::endpoint::realtime_websocket::methods_frameless_bidi::session_context_append_message as frameless_session_context_append_message;
 use crate::api::endpoint::realtime_websocket::methods_frameless_bidi::session_json as frameless_session_json;
@@ -17,6 +18,26 @@ use crate::api::endpoint::realtime_websocket::protocol::RealtimeSessionConfig;
 use crate::api::endpoint::realtime_websocket::protocol::RealtimeSessionMode;
 use crate::api::endpoint::realtime_websocket::protocol::RealtimeVoice;
 use crate::api::endpoint::realtime_websocket::protocol::RealtimeWireAdapter;
+=======
+use crate::endpoint::realtime_websocket::methods_frameless_bidi::delegation_context_append_message as frameless_delegation_context_append_message;
+use crate::endpoint::realtime_websocket::methods_frameless_bidi::session_context_append_message as frameless_session_context_append_message;
+use crate::endpoint::realtime_websocket::methods_frameless_bidi::session_json as frameless_session_json;
+use crate::endpoint::realtime_websocket::methods_frameless_bidi::session_update_message as frameless_session_update_message;
+use crate::endpoint::realtime_websocket::methods_v1::conversation_handoff_append_message as v1_conversation_handoff_append_message;
+use crate::endpoint::realtime_websocket::methods_v1::conversation_item_create_message as v1_conversation_item_create_message;
+use crate::endpoint::realtime_websocket::methods_v1::session_update_session as v1_session_update_session;
+use crate::endpoint::realtime_websocket::methods_v1::websocket_intent as v1_websocket_intent;
+use crate::endpoint::realtime_websocket::methods_v2::conversation_function_call_output_message as v2_conversation_function_call_output_message;
+use crate::endpoint::realtime_websocket::methods_v2::conversation_item_create_message as v2_conversation_item_create_message;
+use crate::endpoint::realtime_websocket::methods_v2::session_update_session as v2_session_update_session;
+use crate::endpoint::realtime_websocket::methods_v2::websocket_intent as v2_websocket_intent;
+use crate::endpoint::realtime_websocket::protocol::RealtimeContextAppendChannel;
+use crate::endpoint::realtime_websocket::protocol::RealtimeOutboundMessage;
+use crate::endpoint::realtime_websocket::protocol::RealtimeOutputModality;
+use crate::endpoint::realtime_websocket::protocol::RealtimeSessionConfig;
+use crate::endpoint::realtime_websocket::protocol::RealtimeSessionMode;
+use crate::endpoint::realtime_websocket::protocol::RealtimeWireAdapter;
+>>>>>>> upstream/main:codex-rs/codex-api/src/endpoint/realtime_websocket/methods_common.rs
 use codex_protocol::protocol::ConversationTextParams;
 use codex_protocol::protocol::ConversationTextRole;
 use serde_json::Result as JsonResult;
@@ -117,22 +138,18 @@ pub(super) fn session_update_message(
     initial_items: Vec<ConversationTextParams>,
     session_mode: RealtimeSessionMode,
     output_modality: RealtimeOutputModality,
-    voice: RealtimeVoice,
     delegation_ack_filler: Option<bool>,
 ) -> RealtimeOutboundMessage {
     let session_mode = normalized_session_mode(wire_adapter, session_mode);
     match wire_adapter {
         RealtimeWireAdapter::V1 => RealtimeOutboundMessage::SessionUpdate {
-            session: v1_session_update_session(instructions, voice),
+            session: v1_session_update_session(instructions),
         },
-        RealtimeWireAdapter::FramelessBidi => frameless_session_update_message(
-            instructions,
-            initial_items,
-            voice,
-            delegation_ack_filler,
-        ),
+        RealtimeWireAdapter::FramelessBidi => {
+            frameless_session_update_message(instructions, initial_items, delegation_ack_filler)
+        }
         RealtimeWireAdapter::RealtimeV2 => RealtimeOutboundMessage::SessionUpdate {
-            session: v2_session_update_session(instructions, session_mode, output_modality, voice),
+            session: v2_session_update_session(instructions, session_mode, output_modality),
         },
     }
 }
@@ -141,14 +158,11 @@ pub fn session_update_session_json(config: RealtimeSessionConfig) -> JsonResult<
     match config.event_parser {
         RealtimeWireAdapter::V1 | RealtimeWireAdapter::RealtimeV2 => {
             let mut session = match config.event_parser {
-                RealtimeWireAdapter::V1 => {
-                    v1_session_update_session(config.instructions, config.voice)
-                }
+                RealtimeWireAdapter::V1 => v1_session_update_session(config.instructions),
                 RealtimeWireAdapter::RealtimeV2 => v2_session_update_session(
                     config.instructions,
                     config.session_mode,
                     config.output_modality,
-                    config.voice,
                 ),
                 RealtimeWireAdapter::FramelessBidi => unreachable!(),
             };
@@ -160,7 +174,6 @@ pub fn session_update_session_json(config: RealtimeSessionConfig) -> JsonResult<
             config.model,
             config.instructions,
             config.initial_items,
-            config.voice,
             config.delegation_ack_filler,
         )),
     }
