@@ -10,6 +10,7 @@ pub const DEEPSEEK_PROVIDER_ID: &str = "deepseek";
 pub const DEEPSEEK_PROVIDER_NAME: &str = "DeepSeek";
 pub const DEEPSEEK_DEFAULT_BASE_URL: &str = "https://api.deepseek.com";
 pub const DEEPSEEK_API_KEY_ENV: &str = "DEEPSEEK_API_KEY";
+pub const DEEPSEEK_API_KEY_URL: &str = "https://platform.deepseek.com/api_keys";
 pub const DEEPSEEK_FLASH_MODEL: &str = "deepseek-flash";
 pub const DEEPSEEK_PRO_MODEL: &str = "deepseek-v4-pro";
 

@@ -26,6 +26,8 @@ install-update = ["dep:codex-app-server-daemon"]
 local-models = ["codex-utils-oss/local-models"]
 voice = ["codex-realtime-webrtc/voice"]
 googleauth = ["dep:codex-google-auth", "codex-model-provider-info/googleauth"]
+# TRUEOS: built-in DeepSeek provider setup.
+deepseek = ["codex-model-provider-info/deepseek"]
 
 [lints]
 workspace = true

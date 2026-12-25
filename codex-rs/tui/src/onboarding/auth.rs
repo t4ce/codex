@@ -110,6 +110,15 @@ pub(crate) enum SignInState {
         message: String,
     },
     GatewayConfigured,
+    #[cfg(feature = "deepseek")]
+    ApiKeyProviderEntry {
+        provider: ApiKeyProvider,
+        state: ApiKeyInputState,
+    },
+    #[cfg(feature = "deepseek")]
+    ApiKeyProviderSaving(ApiKeyProvider),
+    #[cfg(feature = "deepseek")]
+    ApiKeyProviderConfigured(ApiKeyProvider),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -123,6 +132,8 @@ pub(crate) enum SignInOption {
     Bedrock,
     Gcp,
     Gateway,
+    #[cfg(feature = "deepseek")]
+    ApiKeyProvider(ApiKeyProvider),
 }
 
 impl SignInOption {
@@ -132,7 +143,116 @@ impl SignInOption {
             #[cfg(feature = "googleauth")]
             Self::Google => false,
             Self::ApiKey | Self::Bedrock | Self::Gcp | Self::Gateway => true,
+            #[cfg(feature = "deepseek")]
+            Self::ApiKeyProvider(_) => true,
         }
+    }
+}
+
+#[cfg(feature = "deepseek")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ApiKeyProvider {
+    DeepSeek,
+}
+
+#[cfg(feature = "deepseek")]
+impl ApiKeyProvider {
+    fn provider_id(self) -> &'static str {
+        match self {
+            Self::DeepSeek => codex_model_provider_info::DEEPSEEK_PROVIDER_ID,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::DeepSeek => codex_model_provider_info::DEEPSEEK_PROVIDER_NAME,
+        }
+    }
+
+    fn default_model(self) -> &'static str {
+        match self {
+            Self::DeepSeek => codex_model_provider_info::DEEPSEEK_FLASH_MODEL,
+        }
+    }
+
+    fn base_url(self) -> &'static str {
+        match self {
+            Self::DeepSeek => codex_model_provider_info::DEEPSEEK_DEFAULT_BASE_URL,
+        }
+    }
+
+    fn api_key_env(self) -> &'static str {
+        match self {
+            Self::DeepSeek => codex_model_provider_info::DEEPSEEK_API_KEY_ENV,
+        }
+    }
+
+    fn api_key_url(self) -> &'static str {
+        match self {
+            Self::DeepSeek => codex_model_provider_info::DEEPSEEK_API_KEY_URL,
+        }
+    }
+
+    fn menu_title(self) -> &'static str {
+        match self {
+            Self::DeepSeek => "Use DeepSeek",
+        }
+    }
+
+    fn menu_description(self) -> &'static str {
+        match self {
+            Self::DeepSeek => "Connect using your DeepSeek API key",
+        }
+    }
+
+    fn input_title(self) -> &'static str {
+        match self {
+            Self::DeepSeek => "Use your DeepSeek API key",
+        }
+    }
+
+    fn api_key_label(self) -> &'static str {
+        match self {
+            Self::DeepSeek => "DeepSeek API key",
+        }
+    }
+
+    fn config_edits(self, api_key: &str) -> Vec<codex_app_server_protocol::ConfigEdit> {
+        let provider_prefix = format!("model_providers.{}", self.provider_id());
+        let edit =
+            |key_path: String, value: serde_json::Value| codex_app_server_protocol::ConfigEdit {
+                key_path,
+                value,
+                merge_strategy: codex_app_server_protocol::MergeStrategy::Replace,
+            };
+
+        vec![
+            edit(
+                "model_provider".to_string(),
+                serde_json::json!(self.provider_id()),
+            ),
+            edit("model".to_string(), serde_json::json!(self.default_model())),
+            edit(
+                format!("{provider_prefix}.name"),
+                serde_json::json!(self.name()),
+            ),
+            edit(
+                format!("{provider_prefix}.base_url"),
+                serde_json::json!(self.base_url()),
+            ),
+            edit(
+                format!("{provider_prefix}.wire_api"),
+                serde_json::json!("responses"),
+            ),
+            edit(
+                format!("{provider_prefix}.experimental_bearer_token"),
+                serde_json::json!(api_key),
+            ),
+            edit(
+                format!("{provider_prefix}.supports_standalone_web_search"),
+                serde_json::json!(true),
+            ),
+        ]
     }
 }
 
@@ -231,6 +351,10 @@ impl KeyboardHandler for AuthModeWidget {
         {
             return;
         }
+        #[cfg(feature = "deepseek")]
+        if self.handle_api_key_provider_entry_key_event(&key_event) {
+            return;
+        }
         if self.handle_api_key_entry_key_event(&key_event) {
             return;
         }
@@ -309,6 +433,12 @@ impl KeyboardHandler for AuthModeWidget {
             SignInState::ApiKeyEntry(_) => {
                 drop(state);
                 let _ = self.handle_api_key_entry_paste(pasted);
+                return;
+            }
+            #[cfg(feature = "deepseek")]
+            SignInState::ApiKeyProviderEntry { .. } => {
+                drop(state);
+                let _ = self.handle_api_key_provider_entry_paste(pasted);
                 return;
             }
             #[cfg(feature = "googleauth")]
@@ -400,6 +530,8 @@ impl AuthModeWidget {
         }
         self.sign_in_state.read().is_ok_and(|guard| match &*guard {
             SignInState::ApiKeyEntry(_) => true,
+            #[cfg(feature = "deepseek")]
+            SignInState::ApiKeyProviderEntry { .. } => true,
             #[cfg(feature = "googleauth")]
             SignInState::GoogleApiKeyEntry(_) => true,
             SignInState::Bedrock(state) => state.is_text_entry_active(),
@@ -418,6 +550,8 @@ impl AuthModeWidget {
         }
         self.sign_in_state.read().is_ok_and(|guard| match &*guard {
             SignInState::ApiKeyEntry(state) => !state.value.is_empty(),
+            #[cfg(feature = "deepseek")]
+            SignInState::ApiKeyProviderEntry { state, .. } => !state.value.is_empty(),
             #[cfg(feature = "googleauth")]
             SignInState::GoogleApiKeyEntry(state) => !state.value.is_empty(),
             SignInState::Bedrock(state) => state.is_text_entry_active(),
@@ -447,6 +581,8 @@ impl AuthModeWidget {
     fn displayed_sign_in_options(&self) -> Vec<SignInOption> {
         if self.highlighted_mode.is_alternative() {
             let mut options = vec![SignInOption::ApiKey];
+            #[cfg(feature = "deepseek")]
+            options.push(SignInOption::ApiKeyProvider(ApiKeyProvider::DeepSeek));
             if self.bedrock_setup_enabled {
                 options.push(SignInOption::Bedrock);
             }
@@ -544,6 +680,14 @@ impl AuthModeWidget {
                     self.disallow_api_login();
                 }
             }
+            #[cfg(feature = "deepseek")]
+            SignInOption::ApiKeyProvider(provider) => {
+                if self.is_api_login_allowed() {
+                    self.start_api_key_provider_entry(provider);
+                } else {
+                    self.disallow_api_login();
+                }
+            }
             #[cfg(feature = "googleauth")]
             SignInOption::Google => {
                 if self.is_api_login_allowed() {
@@ -588,7 +732,10 @@ impl AuthModeWidget {
     fn render_pick_mode(&self, area: Rect, buf: &mut Buffer) {
         let mut lines: Vec<Line> = if self.highlighted_mode.is_alternative() {
             vec!["  Sign in another way".into(), "".into()]
-        } else if self.bedrock_setup_enabled || self.gcp_setup_enabled || self.gateway_setup_enabled
+        } else if self.bedrock_setup_enabled
+            || self.gcp_setup_enabled
+            || self.gateway_setup_enabled
+            || cfg!(feature = "deepseek")
         {
             vec!["  Choose how you want to use Codex.".into(), "".into()]
         } else {
@@ -654,6 +801,7 @@ impl AuthModeWidget {
                         if self.bedrock_setup_enabled
                             || self.gcp_setup_enabled
                             || self.gateway_setup_enabled
+                            || cfg!(feature = "deepseek")
                         {
                             "Use an API key or another provider"
                         } else {
@@ -692,6 +840,15 @@ impl AuthModeWidget {
                         option,
                         "Use an OpenAI API key",
                         "Pay for what you use",
+                    ));
+                }
+                #[cfg(feature = "deepseek")]
+                SignInOption::ApiKeyProvider(provider) => {
+                    lines.extend(create_mode_item(
+                        idx,
+                        option,
+                        provider.menu_title(),
+                        provider.menu_description(),
                     ));
                 }
                 SignInOption::Bedrock => {
@@ -1128,6 +1285,270 @@ impl AuthModeWidget {
         self.request_frame.schedule_frame();
     }
 
+    #[cfg(feature = "deepseek")]
+    fn render_api_key_provider_entry(
+        &self,
+        area: Rect,
+        buf: &mut Buffer,
+        provider: ApiKeyProvider,
+        state: &ApiKeyInputState,
+    ) {
+        let [intro_area, input_area, footer_area] = Layout::vertical([
+            Constraint::Min(4),
+            Constraint::Length(3),
+            Constraint::Min(2),
+        ])
+        .areas(area);
+
+        let mut intro_lines: Vec<Line> = vec![
+            Line::from(vec!["> ".into(), provider.input_title().bold().into()]),
+            "".into(),
+            Line::from(vec![
+                "  Get an API key at ".into(),
+                provider.api_key_url().cyan().underlined(),
+            ]),
+            "".into(),
+            "  Paste or type your API key below.".into(),
+            "".into(),
+        ];
+        if state.prepopulated_from_env {
+            intro_lines.push(
+                format!(
+                    "  Detected {} environment variable.",
+                    provider.api_key_env()
+                )
+                .into(),
+            );
+            intro_lines.push(
+                "  Paste a different key if you prefer to use another account."
+                    .dim()
+                    .into(),
+            );
+            intro_lines.push("".into());
+        }
+        Paragraph::new(intro_lines)
+            .wrap(Wrap { trim: false })
+            .render(intro_area, buf);
+        mark_url_hyperlink(buf, intro_area, provider.api_key_url());
+
+        let content_line: Line = if state.value.is_empty() {
+            vec![format!("Paste or type your {}", provider.api_key_label()).dim()].into()
+        } else {
+            Line::from(state.value.clone())
+        };
+        Paragraph::new(content_line)
+            .wrap(Wrap { trim: false })
+            .block(
+                Block::default()
+                    .title(provider.api_key_label())
+                    .borders(Borders::ALL)
+                    .border_type(BorderType::Rounded)
+                    .border_style(Style::default().fg(Color::Cyan)),
+            )
+            .render(input_area, buf);
+
+        let mut footer_lines: Vec<Line> = vec![
+            Line::from(vec![
+                "  Press ".dim(),
+                self.confirm_binding().into(),
+                " to save".dim(),
+            ]),
+            Line::from(vec![
+                "  Press ".dim(),
+                self.cancel_binding().into(),
+                " to go back".dim(),
+            ]),
+        ];
+        if let Some(error) = self.error_message() {
+            footer_lines.push("".into());
+            footer_lines.push(error.red().into());
+        }
+        Paragraph::new(footer_lines)
+            .wrap(Wrap { trim: false })
+            .render(footer_area, buf);
+    }
+
+    #[cfg(feature = "deepseek")]
+    fn handle_api_key_provider_entry_key_event(&mut self, key_event: &KeyEvent) -> bool {
+        let mut should_save: Option<(ApiKeyProvider, String)> = None;
+        let mut should_request_frame = false;
+
+        {
+            let mut guard = self.sign_in_state.write().unwrap();
+            if let SignInState::ApiKeyProviderEntry { provider, state } = &mut *guard {
+                if keys::CANCEL.is_pressed(*key_event) {
+                    *guard = SignInState::PickMode;
+                    self.set_error(/*message*/ None);
+                    should_request_frame = true;
+                } else if key_event.kind == KeyEventKind::Press
+                    && keys::CONFIRM.is_pressed(*key_event)
+                {
+                    let trimmed = state.value.trim().to_string();
+                    if trimmed.is_empty() {
+                        self.set_error(Some("API key cannot be empty".to_string()));
+                        should_request_frame = true;
+                    } else {
+                        should_save = Some((*provider, trimmed));
+                    }
+                } else {
+                    match key_event.code {
+                        KeyCode::Backspace => {
+                            if state.prepopulated_from_env {
+                                state.value.clear();
+                                state.prepopulated_from_env = false;
+                            } else {
+                                state.value.pop();
+                            }
+                            self.set_error(/*message*/ None);
+                            should_request_frame = true;
+                        }
+                        KeyCode::Char(c)
+                            if key_event.kind == KeyEventKind::Press
+                                && !key_event.modifiers.contains(KeyModifiers::SUPER)
+                                && !key_event.modifiers.contains(KeyModifiers::CONTROL)
+                                && !key_event.modifiers.contains(KeyModifiers::ALT) =>
+                        {
+                            if state.prepopulated_from_env {
+                                state.value.clear();
+                                state.prepopulated_from_env = false;
+                            }
+                            state.value.push(c);
+                            self.set_error(/*message*/ None);
+                            should_request_frame = true;
+                        }
+                        _ => {}
+                    }
+                }
+            } else {
+                return false;
+            }
+        }
+
+        if let Some((provider, api_key)) = should_save {
+            self.save_api_key_provider(provider, api_key);
+        } else if should_request_frame {
+            self.request_frame.schedule_frame();
+        }
+        true
+    }
+
+    #[cfg(feature = "deepseek")]
+    fn handle_api_key_provider_entry_paste(&mut self, pasted: String) -> bool {
+        let trimmed = pasted.trim();
+        if trimmed.is_empty() {
+            return false;
+        }
+
+        let mut guard = self.sign_in_state.write().unwrap();
+        if let SignInState::ApiKeyProviderEntry { state, .. } = &mut *guard {
+            if state.prepopulated_from_env {
+                state.value = trimmed.to_string();
+                state.prepopulated_from_env = false;
+            } else {
+                state.value.push_str(trimmed);
+            }
+            self.set_error(/*message*/ None);
+        } else {
+            return false;
+        }
+
+        drop(guard);
+        self.request_frame.schedule_frame();
+        true
+    }
+
+    #[cfg(feature = "deepseek")]
+    fn start_api_key_provider_entry(&mut self, provider: ApiKeyProvider) {
+        if !self.is_api_login_allowed() {
+            self.disallow_api_login();
+            return;
+        }
+        self.set_error(/*message*/ None);
+        let prefill = std::env::var(provider.api_key_env())
+            .ok()
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty());
+        let mut guard = self.sign_in_state.write().unwrap();
+        match &mut *guard {
+            SignInState::ApiKeyProviderEntry {
+                provider: current,
+                state,
+            } if *current == provider => {
+                if state.value.is_empty() {
+                    if let Some(prefill) = prefill {
+                        state.value = prefill;
+                        state.prepopulated_from_env = true;
+                    } else {
+                        state.prepopulated_from_env = false;
+                    }
+                }
+            }
+            _ => {
+                *guard = SignInState::ApiKeyProviderEntry {
+                    provider,
+                    state: ApiKeyInputState {
+                        value: prefill.clone().unwrap_or_default(),
+                        prepopulated_from_env: prefill.is_some(),
+                    },
+                };
+            }
+        }
+        drop(guard);
+        self.request_frame.schedule_frame();
+    }
+
+    #[cfg(feature = "deepseek")]
+    fn save_api_key_provider(&mut self, provider: ApiKeyProvider, api_key: String) {
+        if !self.is_api_login_allowed() {
+            self.disallow_api_login();
+            return;
+        }
+        self.set_error(/*message*/ None);
+        *self.sign_in_state.write().unwrap() = SignInState::ApiKeyProviderSaving(provider);
+        let request_handle = self.app_server_request_handle.clone();
+        let sign_in_state = self.sign_in_state.clone();
+        let error = self.error.clone();
+        let request_frame = self.request_frame.clone();
+        tokio::spawn(async move {
+            let edits = provider.config_edits(&api_key);
+            match request_handle
+                .request_typed::<codex_app_server_protocol::ConfigWriteResponse>(
+                    ClientRequest::ConfigBatchWrite {
+                        request_id: onboarding_request_id(),
+                        params: codex_app_server_protocol::ConfigBatchWriteParams {
+                            edits,
+                            file_path: None,
+                            expected_version: None,
+                            reload_user_config: true,
+                        },
+                    },
+                )
+                .await
+            {
+                Ok(_) => {
+                    *error.write().unwrap() = None;
+                    *sign_in_state.write().unwrap() =
+                        SignInState::ApiKeyProviderConfigured(provider);
+                }
+                Err(err) => {
+                    *error.write().unwrap() = Some(format!(
+                        "Failed to save {} configuration: {err}",
+                        provider.name()
+                    ));
+                    *sign_in_state.write().unwrap() = SignInState::ApiKeyProviderEntry {
+                        provider,
+                        state: ApiKeyInputState {
+                            value: api_key,
+                            prepopulated_from_env: false,
+                        },
+                    };
+                }
+            }
+            request_frame.schedule_frame();
+        });
+        self.request_frame.schedule_frame();
+    }
+
     #[cfg(feature = "googleauth")]
     fn render_google_api_key_entry(&self, area: Rect, buf: &mut Buffer, state: &ApiKeyInputState) {
         let [intro_area, input_area, footer_area] = Layout::vertical([
@@ -1550,6 +1971,10 @@ impl StepStateProvider for AuthModeWidget {
             | SignInState::Gcp(_)
             | SignInState::GatewayOAuth { .. }
             | SignInState::GatewayOAuthFailed { .. } => StepState::InProgress,
+            #[cfg(feature = "deepseek")]
+            SignInState::ApiKeyProviderEntry { .. } | SignInState::ApiKeyProviderSaving(_) => {
+                StepState::InProgress
+            }
             #[cfg(feature = "googleauth")]
             SignInState::GoogleApiKeyEntry(_) | SignInState::GoogleSaving => StepState::InProgress,
             SignInState::ChatGptSuccess
@@ -1558,6 +1983,8 @@ impl StepStateProvider for AuthModeWidget {
             | SignInState::GcpConfigured
             | SignInState::GatewaySelected(_)
             | SignInState::GatewayConfigured => StepState::Complete,
+            #[cfg(feature = "deepseek")]
+            SignInState::ApiKeyProviderConfigured(_) => StepState::Complete,
             #[cfg(feature = "googleauth")]
             SignInState::GoogleConfigured => StepState::Complete,
         }
@@ -1592,6 +2019,22 @@ impl WidgetRef for AuthModeWidget {
             }
             SignInState::ApiKeyConfigured => {
                 self.render_api_key_configured(area, buf);
+            }
+            #[cfg(feature = "deepseek")]
+            SignInState::ApiKeyProviderEntry { provider, state } => {
+                self.render_api_key_provider_entry(area, buf, *provider, state);
+            }
+            #[cfg(feature = "deepseek")]
+            SignInState::ApiKeyProviderSaving(provider) => {
+                Paragraph::new(format!("  Saving {} configuration…", provider.name()))
+                    .wrap(Wrap { trim: false })
+                    .render(area, buf);
+            }
+            #[cfg(feature = "deepseek")]
+            SignInState::ApiKeyProviderConfigured(provider) => {
+                Paragraph::new(format!("✓ {} configured", provider.name()).green())
+                    .wrap(Wrap { trim: false })
+                    .render(area, buf);
             }
             #[cfg(feature = "googleauth")]
             SignInState::GoogleApiKeyEntry(state) => {
@@ -2342,6 +2785,65 @@ mod tests {
         assert!(
             !sym.contains("\x1B]8;;\x07injected"),
             "symbol must not contain raw control chars from URL"
+        );
+    }
+
+    #[cfg(feature = "deepseek")]
+    #[tokio::test]
+    async fn deepseek_api_key_provider_is_offered_and_writes_generic_provider_config() {
+        let (mut widget, _tmp) = widget_forced_chatgpt().await;
+        widget.auth_config.forced_login_method = None;
+        widget.highlighted_mode = SignInOption::OtherMethods;
+
+        let options = widget.displayed_sign_in_options();
+        assert_eq!(options[0], SignInOption::ApiKey);
+        assert_eq!(
+            options[1],
+            SignInOption::ApiKeyProvider(ApiKeyProvider::DeepSeek)
+        );
+
+        widget.handle_key_event(KeyEvent::new(KeyCode::Char('2'), KeyModifiers::NONE));
+        assert!(matches!(
+            &*widget.sign_in_state.read().unwrap(),
+            SignInState::ApiKeyProviderEntry {
+                provider: ApiKeyProvider::DeepSeek,
+                ..
+            }
+        ));
+        widget.handle_paste("sk-test-deepseek".to_string());
+        assert!(matches!(
+            &*widget.sign_in_state.read().unwrap(),
+            SignInState::ApiKeyProviderEntry { state, .. }
+                if state.value == "sk-test-deepseek"
+        ));
+        widget.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        assert!(matches!(
+            &*widget.sign_in_state.read().unwrap(),
+            SignInState::PickMode
+        ));
+
+        let edits = ApiKeyProvider::DeepSeek.config_edits("sk-test-deepseek");
+        let values = edits
+            .into_iter()
+            .map(|edit| (edit.key_path, edit.value))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        assert_eq!(values["model_provider"], serde_json::json!("deepseek"));
+        assert_eq!(values["model"], serde_json::json!("deepseek-flash"));
+        assert_eq!(
+            values["model_providers.deepseek.name"],
+            serde_json::json!("DeepSeek")
+        );
+        assert_eq!(
+            values["model_providers.deepseek.base_url"],
+            serde_json::json!("https://api.deepseek.com")
+        );
+        assert_eq!(
+            values["model_providers.deepseek.wire_api"],
+            serde_json::json!("responses")
+        );
+        assert_eq!(
+            values["model_providers.deepseek.experimental_bearer_token"],
+            serde_json::json!("sk-test-deepseek")
         );
     }
 }

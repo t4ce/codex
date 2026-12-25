@@ -82,7 +82,7 @@ voice = ["codex-core/voice", "codex-tui/voice"]
 # TRUEOS: Google Gemini provider and TUI sign-in.
 googleauth = ["codex-core/googleauth", "codex-tui/googleauth"]
 # TRUEOS: built-in DeepSeek Responses provider.
-deepseek = ["codex-model-provider/deepseek"]
+deepseek = ["codex-model-provider/deepseek", "codex-tui/deepseek"]
 external-agent-imports = ["codex-app-server/external-agent-imports"]
 external-reporting = ["codex-core/external-reporting", "codex-app-server/external-reporting"]
 

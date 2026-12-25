@@ -33,7 +33,7 @@ fn open_regular_file_with_validation(
             options.write(true).create(true).truncate(false);
         }
     }
-    #[cfg(unix)]
+    #[cfg(all(unix, not(target_os = "trueos")))]
     {
         use std::os::unix::fs::OpenOptionsExt;
         let flags = match mode {

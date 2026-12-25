@@ -49,6 +49,8 @@ pub use capabilities::RemoteCompactionSupport;
 #[cfg(feature = "deepseek")]
 pub use deepseek::DEEPSEEK_API_KEY_ENV;
 #[cfg(feature = "deepseek")]
+pub use deepseek::DEEPSEEK_API_KEY_URL;
+#[cfg(feature = "deepseek")]
 pub use deepseek::DEEPSEEK_DEFAULT_BASE_URL;
 #[cfg(feature = "deepseek")]
 pub use deepseek::DEEPSEEK_FLASH_MODEL;
