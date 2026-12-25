@@ -16,15 +16,10 @@ use codex_feedback::GUARDIAN_MESSAGE_BOARD_ATTACHMENT_FILENAME;
 #[cfg(target_os = "windows")]
 use codex_feedback::WINDOWS_SANDBOX_LOG_ATTACHMENT_FILENAME;
 use codex_feedback::guardian_review_failures;
-<<<<<<< HEAD
+use codex_otel::auth_storage::AuthStorageOriginator;
 use codex_rollout::RolloutRecorder;
 use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use codex_utils_paths::path_uri::LegacyAppPathString;
-=======
-use codex_otel::auth_storage::AuthStorageOriginator;
-use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_path_uri::LegacyAppPathString;
->>>>>>> upstream/main
 use sha2::Digest;
 use sha2::Sha256;
 use std::path::Path;

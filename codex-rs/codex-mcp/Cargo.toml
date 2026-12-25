@@ -32,7 +32,6 @@ codex-rmcp-client = { workspace = true }
 codex-utils-paths = { workspace = true }
 codex-runtime-agent-instance = { workspace = true }
 codex-uds = { workspace = true }
-codex-utils-paths = { workspace = true }
 codex-utils-plugins = { workspace = true }
 codex-utils-process = { workspace = true }
 codex-utils-redacted-string = { workspace = true }

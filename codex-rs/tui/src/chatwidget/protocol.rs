@@ -268,7 +268,6 @@ impl ChatWidget {
                             &notification.item_id,
                         ))
                 {
-<<<<<<< HEAD
                     #[cfg(any(target_os = "trueos", test))]
                     if !from_replay
                         && self.should_speak_locally(&notification.turn_id)
@@ -282,15 +281,10 @@ impl ChatWidget {
                             &notification.delta,
                         );
                     }
-                    self.transcript.active_streamed_agent_message =
-                        Some((notification.turn_id, notification.item_id));
-                    self.on_agent_message_delta(notification.delta);
-=======
                     self.on_keyed_agent_message_delta(
                         (notification.turn_id, notification.item_id),
                         notification.delta,
                     );
->>>>>>> upstream/main
                 }
             }
             ServerNotification::PlanDelta(notification) => {
@@ -668,7 +662,6 @@ impl ChatWidget {
         let mut recourse = self.safety_recourse.take_if(|_| live_turn);
         let was_replaying_turn_completion = self.thread_usage.replaying_turn_completion;
         self.thread_usage.replaying_turn_completion = replay_kind.is_some();
-<<<<<<< HEAD
         #[cfg(any(target_os = "trueos", test))]
         if replay_kind.is_none()
             && matches!(
@@ -678,7 +671,7 @@ impl ChatWidget {
         {
             self.local_speech
                 .finish_turn(&notification.thread_id, &notification.turn.id, false);
-=======
+        }
         let previous_completion = self
             .turn_lifecycle
             .completing_turn_id
@@ -697,7 +690,6 @@ impl ChatWidget {
                     self.on_mcp_tool_call_completed(item.clone());
                 }
             }
->>>>>>> upstream/main
         }
         match notification.turn.status {
             TurnStatus::Completed => {
@@ -726,7 +718,6 @@ impl ChatWidget {
                     self.speak_local_answer(&notification.turn.id, item);
                     self.speak_completed_realtime_delegation(&notification.turn.id, item);
                 }
-<<<<<<< HEAD
                 #[cfg(any(target_os = "trueos", test))]
                 if replay_kind.is_none() {
                     let completed = self.should_speak_locally(&notification.turn.id);
@@ -736,12 +727,8 @@ impl ChatWidget {
                         completed,
                     );
                 }
-                if replay_kind.is_none() {
-                    question_drafts = self.take_question_drafts();
-=======
                 if finish_questions {
                     self.finish_async_questions(&notification.turn.id);
->>>>>>> upstream/main
                 }
                 self.last_non_retry_error = None;
                 self.flush_generated_images(&notification.turn.id);

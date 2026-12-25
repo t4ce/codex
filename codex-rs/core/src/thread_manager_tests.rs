@@ -65,7 +65,7 @@ use codex_protocol::protocol::TurnStartedEvent;
 use codex_protocol::protocol::UserMessageEvent;
 use codex_thread_store::InMemoryThreadStore;
 use codex_user_input::ResolvedUserInput;
-use codex_utils_path_uri::PathUri;
+use codex_utils_paths::path_uri::PathUri;
 use core_test_support::PathBufExt;
 use core_test_support::PathExt;
 use core_test_support::responses::mount_models_once;
@@ -579,7 +579,7 @@ async fn resumed_analytics_validates_openai_destination(
             .disable(Feature::RuntimeAgentInstances)
             .unwrap();
     }
-    codex_http_client::cache_system_proxy_route_for_test(
+    codex_transport::http::cache_system_proxy_route_for_test(
         &format!("{}/codex/analytics-events/events", config.chatgpt_base_url),
         proxy.uri(),
     );

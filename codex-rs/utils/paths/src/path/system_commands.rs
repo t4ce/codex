@@ -105,11 +105,7 @@ fn system_directories(scope: ExecutableScope) -> Vec<PathBuf> {
     .map(PathBuf::from);
     #[cfg(target_os = "linux")]
     let directories = directories.chain(
-<<<<<<< HEAD:codex-rs/utils/paths/src/path/system_commands.rs
-        crate::path::is_wsl()
-=======
-        (matches!(scope, ExecutableScope::All) && crate::is_wsl())
->>>>>>> upstream/main:codex-rs/utils/path-utils/src/system_commands.rs
+        (matches!(scope, ExecutableScope::All) && crate::path::is_wsl())
             .then_some([
                 PathBuf::from("/mnt/c/Windows/System32"),
                 PathBuf::from("/mnt/c/Windows/System32/WindowsPowerShell/v1.0"),

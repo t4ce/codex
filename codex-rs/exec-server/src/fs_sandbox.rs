@@ -76,32 +76,26 @@ impl FileSystemSandboxRunner {
         sandbox: &FileSystemSandboxContext,
         request: FsHelperRequest,
     ) -> Result<FsHelperPayload, JSONRPCErrorError> {
-<<<<<<< HEAD
         #[cfg(target_os = "trueos")]
         {
-            crate::native_file_system::run(sandbox, request).await
+            return crate::native_file_system::run(sandbox, request).await;
         }
         #[cfg(not(target_os = "trueos"))]
         {
             let command = self.prepare_command(sandbox).await?;
             let request_json = serde_json::to_vec(&request).map_err(json_error)?;
-            run_command(command, request_json).await
+            if let Some(response) = self
+                .helpers
+                .try_read(&command, &request, &request_json)
+                .await
+            {
+                return match response {
+                    FsHelperResponse::Ok(payload) => Ok(payload),
+                    FsHelperResponse::Error(error) => Err(error),
+                };
+            }
+            return run_command(command, request_json).await;
         }
-=======
-        let command = self.prepare_command(sandbox).await?;
-        let request_json = serde_json::to_vec(&request).map_err(json_error)?;
-        if let Some(response) = self
-            .helpers
-            .try_read(&command, &request, &request_json)
-            .await
-        {
-            return match response {
-                FsHelperResponse::Ok(payload) => Ok(payload),
-                FsHelperResponse::Error(error) => Err(error),
-            };
-        }
-        run_command(command, request_json).await
->>>>>>> upstream/main
     }
 
     pub(crate) async fn prepare_command(
@@ -122,7 +116,6 @@ impl FileSystemSandboxRunner {
         &self,
         sandbox: &FileSystemSandboxContext,
     ) -> Result<SandboxExecRequest, JSONRPCErrorError> {
-<<<<<<< HEAD
         let helper = self.runtime_paths.helper_executable().ok_or_else(|| {
             invalid_request("executor does not support re-executable filesystem helpers".to_owned())
         })?;
@@ -142,9 +135,6 @@ impl FileSystemSandboxRunner {
         let sandbox_manager = sandbox_manager.with_allowed_symlinked_codex_home(
             self.runtime_paths.allowed_symlinked_codex_home.clone(),
         );
-=======
-        let helper = &self.runtime_paths.codex_self_exe;
->>>>>>> upstream/main
         let (selection, windows_sandbox_level) =
             crate::sandbox_selection::sandbox_selection(sandbox);
         // Requests use absolute paths. Start at the filesystem root even if the policy cwd was

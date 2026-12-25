@@ -102,12 +102,9 @@ pub(crate) struct UnifiedExecProcess {
     state_rx: watch::Receiver<ProcessState>,
     output_task: Option<JoinHandle<()>>,
     sandbox_type: Option<SandboxType>,
-<<<<<<< HEAD
     // Input capability is independent of terminal formatting (for example Shell3).
     stdin_open: bool,
-=======
     pub(crate) executor_environment_id: Option<String>,
->>>>>>> upstream/main
     timed_out: AtomicBool,
     /// Explicit termination overrides retention of remote output after exit.
     pub(super) termination_requested: AtomicBool,
@@ -155,11 +152,8 @@ impl UnifiedExecProcess {
             state_rx,
             output_task: None,
             sandbox_type,
-<<<<<<< HEAD
             stdin_open,
-=======
             executor_environment_id: None,
->>>>>>> upstream/main
             timed_out: AtomicBool::new(false),
             termination_requested: AtomicBool::new(false),
             _shell_snapshot: None,
@@ -446,15 +440,11 @@ impl UnifiedExecProcess {
         Ok(())
     }
 
-<<<<<<< HEAD
     pub(super) async fn from_spawned(
         spawned: SpawnedPty,
         sandbox_type: SandboxType,
         stdin_open: bool,
     ) -> Result<Self, UnifiedExecError> {
-=======
-    pub(super) fn from_spawned(spawned: SpawnedPty, sandbox_type: SandboxType) -> Self {
->>>>>>> upstream/main
         let SpawnedPty {
             session: process_handle,
             stdout_rx,
@@ -484,18 +474,14 @@ impl UnifiedExecProcess {
             }
         });
 
-        managed
+        Ok(managed)
     }
 
-    pub(super) fn from_exec_server_started(
+    pub(super) async fn from_exec_server_started(
         started: StartedExecProcess,
         output_drain_policy: OutputDrainPolicy,
-<<<<<<< HEAD
         stdin_open: bool,
     ) -> Result<Self, UnifiedExecError> {
-=======
-    ) -> Self {
->>>>>>> upstream/main
         let process_handle = ProcessHandle::ExecServer(Arc::clone(&started.process));
         // Older peers do not report this field. In that case, skip local
         // classification rather than attributing a violation to a guessed backend.
@@ -516,7 +502,7 @@ impl UnifiedExecProcess {
             managed.interaction_lock(),
         ));
 
-        managed
+        Ok(managed)
     }
 
     fn spawn_exec_server_output_task(

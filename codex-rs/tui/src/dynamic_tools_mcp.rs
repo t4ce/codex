@@ -1,7 +1,8 @@
-//! MCP transport for tools owned by the local interactive TUI.
+//! Approval-gated MCP transport for task tools owned by a local TUI.
 
 use crate::app_event_sender::AppEventSender;
 use crate::dynamic_tools;
+use crate::legacy_core::config::Config;
 use crate::open_in_codex;
 use axum::Router;
 use axum::body::Body;
@@ -19,6 +20,9 @@ use codex_app_server_protocol::DynamicToolNamespaceTool;
 use codex_app_server_protocol::DynamicToolSpec;
 use codex_app_server_protocol::ThreadStartParams;
 use codex_app_server_protocol::ThreadStatusChangedNotification;
+use codex_config::McpServerConfig;
+use codex_config::McpServerRequirement;
+use codex_config::RawMcpServerConfig;
 use codex_features::Features;
 use rmcp::ErrorData as McpError;
 use rmcp::handler::server::ServerHandler;
@@ -52,6 +56,7 @@ use uuid::Uuid;
 
 #[derive(Clone)]
 pub(crate) enum ThreadToolTransport {
+    Disabled,
     Dynamic,
     Mcp(Arc<DynamicToolMcpServer>),
 }
@@ -61,13 +66,14 @@ impl ThreadToolTransport {
     pub(crate) async fn check_namespace(
         &self,
         handle: &AppServerRequestHandle,
-        cwd: &std::path::Path,
+        config: &Config,
     ) -> std::io::Result<()> {
-        if matches!(self, Self::Mcp(_))
-            && crate::config_update::read_mcp_servers(handle, cwd.display().to_string())
-                .await
-                .map_err(std::io::Error::other)?
-                .contains_key(dynamic_tools::NAMESPACE)
+        if let Self::Mcp(server) = self
+            && (config.mcp_servers.get().contains_key(server.namespace)
+                || crate::config_update::read_mcp_servers(handle, config.cwd.display().to_string())
+                    .await
+                    .map_err(std::io::Error::other)?
+                    .contains_key(server.namespace))
         {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::AlreadyExists,
@@ -79,6 +85,7 @@ impl ThreadToolTransport {
 
     pub(crate) fn configure(&self, params: &mut ThreadStartParams) {
         match self {
+            Self::Disabled => params.dynamic_tools = None,
             Self::Dynamic => {
                 params.dynamic_tools = Some(dynamic_tools::non_delegation_tool_specs());
             }
@@ -92,9 +99,25 @@ impl ThreadToolTransport {
     pub(crate) fn configure_mcp(&self, config: &mut Option<HashMap<String, Value>>) {
         if let Self::Mcp(server) = self {
             config.get_or_insert_default().insert(
-                format!("mcp_servers.{}", dynamic_tools::NAMESPACE),
+                format!("mcp_servers.{}", server.namespace),
                 server.config.clone(),
             );
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct ToolServices {
+    pub(crate) task_tools: bool,
+    pub(crate) worktrees: Option<crate::managed_worktree_tools::ManagedWorktreeTools>,
+}
+
+impl ToolServices {
+    pub(crate) fn namespace(&self) -> &'static str {
+        if self.task_tools {
+            dynamic_tools::NAMESPACE
+        } else {
+            "codex_worktrees"
         }
     }
 }
@@ -104,6 +127,7 @@ type ToolConnection = Arc<RwLock<Option<(AppServerRequestHandle, AppEventSender)
 pub(crate) struct DynamicToolMcpServer {
     connection: ToolConnection,
     config: Value,
+    namespace: &'static str,
     task: JoinHandle<()>,
 }
 
@@ -128,7 +152,8 @@ impl DynamicToolMcpServer {
         features: Features,
         app_event_tx: AppEventSender,
         status_updates: broadcast::Sender<ThreadStatusChangedNotification>,
-        worktrees: Option<crate::managed_worktree_tools::ManagedWorktreeTools>,
+        managed_requirement: Option<&McpServerRequirement>,
+        services: ToolServices,
         sidebar_backend: Option<crate::backend_id::BackendId>,
     ) -> std::io::Result<Self> {
         let listener = TcpListener::bind("127.0.0.1:0").await?;
@@ -145,17 +170,32 @@ impl DynamicToolMcpServer {
                 "create_worktree": {"approval_mode": "approve"}
             }
         });
+        if let Some(requirement) = managed_requirement {
+            let raw_config = serde_json::from_value::<RawMcpServerConfig>(server_config.clone())
+                .map_err(|error| {
+                    std::io::Error::new(std::io::ErrorKind::InvalidData, error.to_string())
+                })?;
+            let configured_server = McpServerConfig::try_from(raw_config)
+                .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+            if !configured_server.matches_requirement(requirement) {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "managed MCP requirements do not permit the TUI task-tools server",
+                ));
+            }
+        }
         if let Some(overrides) = thread_start_params.config.as_mut() {
             overrides.remove("web_search");
         }
         let connection = Arc::new(RwLock::new(Some((request_handle, app_event_tx))));
+        let namespace = services.namespace();
         let handler = DynamicToolMcpHandler {
             connection: Arc::clone(&connection),
             thread_start_params,
             features,
             status_updates,
             server_config: server_config.clone(),
-            worktrees,
+            services,
             sidebar_backend,
             sidebar_pending_slots: Arc::new(Semaphore::new(open_in_codex::MAX_PENDING_DOCUMENTS)),
         };
@@ -179,6 +219,7 @@ impl DynamicToolMcpServer {
         Ok(Self {
             connection,
             config: server_config,
+            namespace,
             task,
         })
     }
@@ -213,7 +254,7 @@ struct DynamicToolMcpHandler {
     features: Features,
     status_updates: broadcast::Sender<ThreadStatusChangedNotification>,
     server_config: Value,
-    worktrees: Option<crate::managed_worktree_tools::ManagedWorktreeTools>,
+    services: ToolServices,
     sidebar_backend: Option<crate::backend_id::BackendId>,
     sidebar_pending_slots: Arc<Semaphore>,
 }
@@ -232,8 +273,12 @@ impl ServerHandler for DynamicToolMcpHandler {
         if self.sidebar_backend.is_some() {
             tools.push(open_in_codex::tool());
         }
-        let mut specs = dynamic_tools::tool_specs();
-        if self.worktrees.is_some() {
+        let mut specs = if self.services.task_tools {
+            dynamic_tools::tool_specs()
+        } else {
+            Vec::new()
+        };
+        if self.services.worktrees.is_some() {
             specs.extend(crate::managed_worktree_tool_specs::specs());
         }
         for spec in specs {
@@ -307,6 +352,11 @@ impl ServerHandler for DynamicToolMcpHandler {
             tool: request.name.into_owned(),
             arguments: Value::Object(request.arguments.unwrap_or_default()),
         };
+        let mut thread_start_params = self.thread_start_params.clone();
+        thread_start_params.config.get_or_insert_default().insert(
+            format!("mcp_servers.{}", self.services.namespace()),
+            self.server_config.clone(),
+        );
         // Snapshot once: an in-flight call must never switch connections or replay a mutation.
         let (request_handle, app_event_tx) = self
             .connection
@@ -335,7 +385,7 @@ impl ServerHandler for DynamicToolMcpHandler {
             params.tool.as_str(),
             "create_worktree" | "get_worktree_creation_status" | "list_worktrees"
         ) {
-            let service = self.worktrees.as_ref().ok_or_else(|| {
+            let service = self.services.worktrees.as_ref().ok_or_else(|| {
                 McpError::invalid_params("Worktree tools are unavailable on this connection", None)
             })?;
             service
@@ -347,11 +397,12 @@ impl ServerHandler for DynamicToolMcpHandler {
                 )
                 .await
         } else {
-            let mut thread_start_params = self.thread_start_params.clone();
-            thread_start_params.config.get_or_insert_default().insert(
-                format!("mcp_servers.{}", dynamic_tools::NAMESPACE),
-                self.server_config.clone(),
-            );
+            if !self.services.task_tools {
+                return Err(McpError::invalid_params(
+                    "Task tools are unavailable on this connection",
+                    None,
+                ));
+            }
             dynamic_tools::execute(
                 request_handle,
                 params,

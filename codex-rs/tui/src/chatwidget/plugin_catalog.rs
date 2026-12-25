@@ -931,7 +931,6 @@ impl ChatWidget {
             tab_footer_hints,
             tabs,
             max_visible_rows: total.clamp(MAX_POPUP_ROWS, 24),
-            windowed_results: true,
             reserve_result_rows: true,
             initial_tab_id,
             is_searchable: true,

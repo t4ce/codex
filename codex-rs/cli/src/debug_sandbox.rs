@@ -39,13 +39,9 @@ use codex_sandboxing::SandboxSelection;
 use codex_sandboxing::SandboxTransformRequest;
 use codex_sandboxing::SandboxType as SandboxBackend;
 use codex_sandboxing::SandboxType::WindowsMxc;
-<<<<<<< HEAD
-=======
 #[cfg(target_os = "linux")]
 use codex_sandboxing::linux::credential_files;
 use codex_sandboxing::managed_proxy_routing_for_windows_sandbox;
-use codex_utils_absolute_path::AbsolutePathBuf;
->>>>>>> upstream/main
 use codex_utils_cli::CliConfigOverrides;
 use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use codex_utils_paths::path_uri::PathUri;
@@ -689,13 +685,8 @@ async fn run_command_under_windows_session(
     command: Vec<String>,
     cwd: AbsolutePathBuf,
     workspace_roots: Vec<AbsolutePathBuf>,
-<<<<<<< HEAD
     env: StdHashMap<String, String>,
-) -> ! {
-=======
-    env: std::collections::HashMap<String, String>,
 ) -> i32 {
->>>>>>> upstream/main
     use codex_core::windows_sandbox::WindowsSandboxLevelExt;
     use codex_protocol::config_types::WindowsSandboxLevel;
     use codex_windows_sandbox::WindowsSandboxProxySettingsMode;

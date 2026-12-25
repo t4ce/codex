@@ -20,9 +20,9 @@ use codex_app_server_protocol::SkillInterface;
 #[cfg(test)]
 use codex_features::RuntimeAuthMode;
 #[cfg(test)]
-use codex_http_client::HttpClientFactory;
+use codex_transport::http::HttpClientFactory;
 #[cfg(test)]
-use codex_http_client::RouteAwareRequestError;
+use codex_transport::http::RouteAwareRequestError;
 use codex_login::CodexAuth;
 use codex_plugin::AppConnectorId;
 use codex_plugin::AppDeclaration;
@@ -33,7 +33,7 @@ use codex_plugin::prompt_safe_plugin_description;
 use codex_plugin_archive_verification::RemotePluginArchiveDownload;
 #[cfg(test)]
 use codex_runtime_agent_instance::RuntimeAuthSlot;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use http::Method;
 use http::StatusCode;
 use serde::Deserialize;
@@ -80,8 +80,8 @@ pub(crate) fn new_with_runtime_auth(
     product_sku: Option<String>,
     runtime_auth: (RuntimeAuthSlot, RuntimeAuthMode),
 ) -> RemotePluginServiceConfig {
-    if codex_http_client::classify_openai_api_url(&chatgpt_base_url)
-        == codex_http_client::OpenAiDestination::Other
+    if codex_transport::http::classify_openai_api_url(&chatgpt_base_url)
+        == codex_transport::http::OpenAiDestination::Other
     {
         return RemotePluginServiceConfig::new(chatgpt_base_url, http_client_factory, product_sku);
     }

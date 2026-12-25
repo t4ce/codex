@@ -4,7 +4,7 @@
 use crate::ArchiveVerificationFailure;
 use aws_lc_rs::digest::Context;
 use aws_lc_rs::digest::SHA256;
-use codex_http_client::RequestBuilder;
+use codex_transport::http::RequestBuilder;
 use http::HeaderMap;
 use http::header::AUTHORIZATION;
 use serde::Deserialize;

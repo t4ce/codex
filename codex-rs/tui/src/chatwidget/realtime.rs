@@ -363,12 +363,8 @@ impl ChatWidget {
         self.start_realtime_conversation(thread_id, self.pending_cloud_turn_settings.is_some());
     }
 
-<<<<<<< HEAD
-    fn start_realtime_conversation(&mut self, thread_id: ThreadId) {
-        #[cfg(not(target_os = "trueos"))]
-=======
     fn start_realtime_conversation(&mut self, thread_id: ThreadId, is_cloud_call: bool) {
->>>>>>> upstream/main
+        #[cfg(not(target_os = "trueos"))]
         let Some(audio) = self.realtime_audio_settings() else {
             return;
         };

@@ -20,7 +20,7 @@ async fn managed_migration_requires_consent_for_a_restrictive_acl() -> anyhow::R
     use super::NfsDbMigrationOutcome;
     use super::SqliteConfig;
     use super::prepare_database;
-    use codex_utils_absolute_path::test_support::PathExt;
+    use codex_utils_paths::absolute_path::test_support::PathExt;
     use std::fs;
     use std::process::Command;
 

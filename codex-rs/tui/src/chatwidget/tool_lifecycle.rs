@@ -6,8 +6,8 @@
 use super::*;
 use crate::thread_transcript::tools::McpHistory;
 use codex_app_server_protocol::McpToolCallProgressNotification;
-use codex_utils_path_uri::EnvironmentPathUri;
-use codex_utils_path_uri::LegacyAppPathString;
+use codex_utils_paths::path_uri::EnvironmentPathUri;
+use codex_utils_paths::path_uri::LegacyAppPathString;
 
 impl ChatWidget {
     pub(super) fn on_patch_apply_begin(&mut self, changes: Vec<FileUpdateChange>) {

@@ -668,15 +668,10 @@ mod tests {
     use codex_plugin::manifest::PluginManifestInterface;
     use codex_plugin::manifest::PluginManifestMcpServers;
     use codex_plugin::manifest::PluginManifestPaths;
-<<<<<<< HEAD:codex-rs/core-plugins/src/manifest.rs
     use codex_protocol::capabilities::CapabilityRootLocation;
     use codex_protocol::capabilities::SelectedCapabilityRoot;
     use codex_utils_paths::absolute_path::AbsolutePathBuf;
     use codex_utils_paths::path_uri::PathUri;
-=======
-    use codex_utils_absolute_path::AbsolutePathBuf;
-    use codex_utils_path_uri::PathUri;
->>>>>>> upstream/main:codex-rs/plugin-materialization/src/manifest.rs
     use pretty_assertions::assert_eq;
     use std::fs;
     use std::path::Path;

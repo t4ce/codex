@@ -22,19 +22,15 @@ use std::time::Duration;
 
 use tokio::process::Child;
 
-<<<<<<< HEAD
 #[cfg(all(target_os = "linux", not(target_os = "trueos")))]
-=======
-#[cfg(target_os = "linux")]
 #[path = "linux_process_group.rs"]
 mod linux;
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(target_os = "trueos")))]
 pub use linux::try_terminate_process_group_via_pidfd;
 
 pub const CANCELLATION_TERMINATION_GRACE_PERIOD: Duration = Duration::from_millis(50);
 
 #[cfg(target_os = "linux")]
->>>>>>> upstream/main
 /// Ensure the child receives SIGTERM when the original parent dies.
 ///
 /// This should run in `pre_exec` and uses `parent_pid` captured before spawn to
@@ -304,16 +300,9 @@ pub fn kill_process_group(_process_group_id: u32) -> io::Result<()> {
 /// Wait up to `grace` for a signaled group's members to release their resources.
 /// After that, allow the caller to proceed. An unreaped zombie or a recycled group ID
 /// can remain visible after the original processes have released their resources.
-<<<<<<< HEAD
 #[cfg(all(unix, not(target_os = "trueos")))]
-pub fn wait_for_process_group_exit(process_group_id: u32, grace: std::time::Duration) {
-    let deadline = std::time::Instant::now() + grace;
-    loop {
-=======
-#[cfg(unix)]
 pub fn wait_for_process_group_exit(process_group_id: u32, grace: Duration) {
     wait_for_exit(grace, || {
->>>>>>> upstream/main
         #[cfg(target_os = "macos")]
         let exists = signal_process_group_with_member_fallback(
             process_group_id,

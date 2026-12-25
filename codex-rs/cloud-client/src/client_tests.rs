@@ -1,8 +1,8 @@
 //! Exercises native HTTP/2 framing, metadata, trailers and cancellation with synthetic data.
 use super::*;
 use bytes::Bytes;
-use codex_http_client::HttpClientBuilder;
-use codex_http_client::OutboundProxyPolicy;
+use codex_transport::http::HttpClientBuilder;
+use codex_transport::http::OutboundProxyPolicy;
 use http_body_util::BodyExt;
 use http_body_util::StreamBody;
 use hyper::body::Frame;
@@ -1166,8 +1166,8 @@ fn rejects_unsafe_origins_and_redacts_credentials() {
 #[test]
 fn loopback_http_rejects_managed_and_endpoint_restricted_policies() {
     for policy in [
-        codex_http_client::NetworkPolicyController::default().policy(),
-        codex_http_client::NetworkPolicy::unmanaged().restrict_to_endpoints(Default::default()),
+        codex_transport::http::NetworkPolicyController::default().policy(),
+        codex_transport::http::NetworkPolicy::unmanaged().restrict_to_endpoints(Default::default()),
     ] {
         let factory = HttpClientFactory::new(OutboundProxyPolicy::RespectSystemProxy)
             .with_network_policy(policy);
@@ -1217,7 +1217,7 @@ async fn https_advertises_h2_in_tls_client_hello() {
 async fn https_enforces_unmanaged_endpoint_restrictions_before_connecting() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let factory = HttpClientFactory::new(OutboundProxyPolicy::ReqwestDefault).with_network_policy(
-        codex_http_client::NetworkPolicy::unmanaged().restrict_to_endpoints(Default::default()),
+        codex_transport::http::NetworkPolicy::unmanaged().restrict_to_endpoints(Default::default()),
     );
     let client = Client::new(
         &factory,
@@ -1292,11 +1292,11 @@ mod discovery;
 
 #[test]
 fn model_catalog_delivery_rejects_a_revoked_account() {
-    let controller = codex_http_client::NetworkPolicyController::default();
+    let controller = codex_transport::http::NetworkPolicyController::default();
     let policy = controller.policy();
     assert!(controller.publish(
         policy.revision(),
-        codex_http_client::DestinationPolicy::Unrestricted,
+        codex_transport::http::DestinationPolicy::Unrestricted,
     ));
     let factory = HttpClientFactory::new(OutboundProxyPolicy::ReqwestDefault)
         .with_network_policy(policy.clone().for_current_account());
@@ -1313,7 +1313,7 @@ fn model_catalog_delivery_rejects_a_revoked_account() {
     policy.invalidate();
     assert!(controller.publish(
         policy.revision(),
-        codex_http_client::DestinationPolicy::Unrestricted,
+        codex_transport::http::DestinationPolicy::Unrestricted,
     ));
     assert!(!client.model_catalog_is_current());
 }

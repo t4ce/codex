@@ -23,9 +23,8 @@ use codex_exec_server::HttpHeader;
 use codex_exec_server::HttpRedirectPolicy;
 use codex_exec_server::HttpRequestParams;
 use codex_exec_server::HttpResponseBodyStream;
-use codex_http_client::RetryAfter;
 use codex_protocol::protocol::W3cTraceContext;
-use codex_transport::api::SharedAuthProvider;
+use codex_transport::http::RetryAfter;
 use futures::StreamExt;
 use futures::stream;
 use futures::stream::BoxStream;
@@ -335,13 +334,11 @@ impl StreamableHttpClientAdapter {
         }
 
         let (mcp_method, mcp_request_id) = client_jsonrpc_message_fields(&message);
-<<<<<<< HEAD
         let phase_capture =
             crate::mcp_phase_timing::Capture::new("http", mcp_method.as_deref(), None);
         let mut prepare_phase = phase_capture
             .as_ref()
             .map(|capture| capture.synchronous_phase("prepare"));
-=======
         let is_discovery_request = mcp_method.as_deref() == Some(DiscoverRequestMethod::VALUE);
         let is_handshake_request = matches!(
             mcp_method.as_deref(),
@@ -395,7 +392,6 @@ impl StreamableHttpClientAdapter {
         } else {
             None
         };
->>>>>>> upstream/main
         let has_session_id = session_id.is_some();
         let mut headers = self.default_headers.clone();
         headers.extend(custom_headers);
@@ -448,34 +444,6 @@ impl StreamableHttpClientAdapter {
         } else {
             self.redirect_policy(&headers)
         };
-<<<<<<< HEAD
-        let timeout_ms = if matches!(
-            mcp_method.as_deref(),
-            Some("initialize" | "notifications/initialized")
-        ) || mcp_method.as_deref() == Some(DiscoverRequestMethod::VALUE)
-        {
-            self.initialize_deadline
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .map(|deadline| {
-                    u64::try_from(
-                        deadline
-                            .saturating_duration_since(Instant::now())
-                            .as_millis(),
-                    )
-                    .unwrap_or(u64::MAX)
-                    .max(1)
-                })
-        } else {
-            None
-        };
-
-        if let Some(capture) = phase_capture.as_ref() {
-            capture.set_deadline(timeout_ms);
-        }
-        let body = serde_json::to_value(&message).map_err(StreamableHttpError::Deserialize)?;
-=======
->>>>>>> upstream/main
         let handshake_trace = if is_discovery_request || mcp_method.as_deref() == Some("initialize")
         {
             self.handshake_trace.as_ref()
@@ -503,6 +471,9 @@ impl StreamableHttpClientAdapter {
         } else {
             None
         };
+        if let Some(capture) = phase_capture.as_ref() {
+            capture.set_deadline(timeout_ms);
+        }
 
         if let Some(phase) = prepare_phase.as_mut() {
             phase.finish(false);
@@ -620,63 +591,12 @@ impl StreamableHttpClientAdapter {
             return Ok(StreamableHttpPostResponse::Accepted);
         }
 
-<<<<<<< HEAD
-        let content_type = response_header(&response.headers, CONTENT_TYPE);
-        let session_id = response_header(&response.headers, HEADER_SESSION_ID);
-        if !status_is_success(response.status) {
-            let body = collect_body_observed(
-                &mut body_stream,
-                maximum_response_bytes,
-                phase_capture.as_ref(),
-            )
-            .await?;
-            if !retryable_post_response_status(mcp_method.as_deref(), response.status)
-                && (content_type
-                    .as_deref()
-                    .is_some_and(|content_type| content_type.starts_with(JSON_MIME_TYPE))
-                    || (mcp_method.as_deref() == Some(DiscoverRequestMethod::VALUE)
-                        && response.status == StatusCode::BAD_REQUEST.as_u16()
-                        && !has_session_id))
-                && let Some(response_message) = parse_json_rpc_error(&body)
-            {
-                return Ok(StreamableHttpPostResponse::Json(
-                    legacy_discovery_fallback_response(
-                        &message,
-                        response_message,
-                        response.status == StatusCode::BAD_REQUEST.as_u16() && !has_session_id,
-                    ),
-                    session_id,
-                ));
-            }
-            if mcp_method.as_deref() == Some(DiscoverRequestMethod::VALUE)
-                && !has_session_id
-                && matches!(
-                    StatusCode::from_u16(response.status).ok(),
-                    Some(StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED)
-                )
-                && content_type
-                    .as_deref()
-                    .is_none_or(|content_type| !content_type.starts_with(JSON_MIME_TYPE))
-                && let JsonRpcMessage::Request(request) = &message
-            {
-                let legacy_error = ServerJsonRpcMessage::error(
-                    ErrorData::new(
-                        ErrorCode::METHOD_NOT_FOUND,
-                        "legacy MCP endpoint does not support server/discover",
-                        None,
-                    ),
-                    Some(request.id.clone()),
-                );
-                return Ok(StreamableHttpPostResponse::Json(legacy_error, session_id));
-            }
-=======
         // A reply answers the peer's request. A body returned to that POST
         // must never resolve one of our own pending requests with the same ID.
         if matches!(
             message,
             JsonRpcMessage::Response(_) | JsonRpcMessage::Error(_)
         ) {
->>>>>>> upstream/main
             return Err(StreamableHttpError::UnexpectedServerResponse(
                 format!(
                     "expected acknowledgement for MCP reply, got HTTP {}",
@@ -733,7 +653,13 @@ impl StreamableHttpClientAdapter {
             let retry_after = response_header(&response.headers, RETRY_AFTER)
                 .as_deref()
                 .and_then(RetryAfter::from_header);
-            let body = match collect_body(&mut body_stream, maximum_response_bytes).await {
+            let body = match collect_body_observed(
+                &mut body_stream,
+                maximum_response_bytes,
+                phase_capture.as_ref(),
+            )
+            .await
+            {
                 Ok(body) => body,
                 Err(StreamableHttpError::Client(
                     StreamableHttpClientAdapterError::HttpRequest(_),

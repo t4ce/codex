@@ -2,7 +2,7 @@ use super::super::LaunchOverrides;
 use super::super::ThreadParamsMode;
 use crate::legacy_core::config::ConfigBuilder;
 use codex_protocol::config_types::WebSearchMode;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use color_eyre::Result;
 use pretty_assertions::assert_eq;
 

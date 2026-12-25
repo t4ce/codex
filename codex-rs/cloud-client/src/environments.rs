@@ -3,7 +3,7 @@
 use crate::Client;
 use crate::Error;
 use crate::prewarm::DEFAULT_ENVIRONMENT_CONFIG_ID;
-use codex_http_client::bounded_response_bytes;
+use codex_transport::http::bounded_response_bytes;
 use serde::Deserialize;
 use std::collections::HashSet;
 use std::time::Duration;
@@ -77,7 +77,7 @@ impl Client {
                 .header("x-openai-product-sku", "codex")
                 .send()
                 .await
-                .and_then(codex_http_client::HttpResponse::error_for_status)
+                .and_then(codex_transport::http::HttpResponse::error_for_status)
                 .map_err(|_| Error::EnvironmentCatalogUnavailable)?;
             let body = bounded_response_bytes(response, MAX_PAGE_BYTES)
                 .await

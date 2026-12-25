@@ -22,7 +22,7 @@ impl AccountRequestProcessor {
         &'a self,
         config: &'a Config,
         auth: &'a CodexAuth,
-        http_client_factory: codex_http_client::HttpClientFactory,
+        http_client_factory: codex_transport::http::HttpClientFactory,
     ) -> BoxFuture<'a, Result<BackendClient, JSONRPCErrorError>> {
         Box::pin(async move {
             let runtime = self

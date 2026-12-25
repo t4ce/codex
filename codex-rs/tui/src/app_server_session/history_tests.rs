@@ -147,7 +147,7 @@ fn advancing_cursor_rejects_repeated_cursors() {
 
 #[test]
 fn owned_initial_history_stops_after_viewport_or_scan_budget() {
-    let home = codex_utils_absolute_path::AbsolutePathBuf::current_dir().unwrap();
+    let home = codex_utils_paths::absolute_path::AbsolutePathBuf::current_dir().unwrap();
     let mut local_settings = LocalSettings::from_layers(&home, &Default::default()).unwrap();
     local_settings.transcript_mode = TranscriptMode::Owned;
     local_settings.tui.terminal_resize_reflow_max_rows = Some(0);

@@ -3,12 +3,8 @@ use anyhow::Context as _;
 use anyhow::Result;
 use anyhow::anyhow;
 use base64::Engine as _;
-<<<<<<< HEAD
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use codex_utils_paths::home_dir::find_codex_home;
-=======
-use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_home_dir::find_codex_home;
->>>>>>> upstream/main
 use rama_net::tls::ApplicationProtocol;
 use rama_tls_rustls::dep::pki_types::CertificateDer;
 use rama_tls_rustls::dep::pki_types::PrivateKeyDer;

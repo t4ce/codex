@@ -30,6 +30,7 @@ use crate::tools::events::ToolEmitter;
 use crate::tools::events::ToolEventCtx;
 use crate::tools::handlers::apply_granted_turn_permissions;
 use crate::tools::handlers::apply_patch_spec::create_apply_patch_freeform_tool;
+use crate::tools::handlers::file_system_sandbox_policy_context_for_cwd;
 use crate::tools::handlers::selected_executor;
 use crate::tools::handlers::updated_hook_command;
 use crate::tools::hook_names::HookToolName;
@@ -624,15 +625,11 @@ fn prepare_verified_patch(
     step_context: &StepContext,
 ) -> Result<ApplyPatchRequest, FunctionCallError> {
     let sandbox_context = turn_environment.sandbox_context(/*additional_permissions*/ None);
-<<<<<<< HEAD
-    let policy_context = file_system_sandbox_policy_context_for_cwd(&sandbox_context, &cwd);
+    let policy_context =
+        file_system_sandbox_policy_context_for_cwd(&sandbox_context, turn_environment.cwd());
     let sandbox_route = if turn_environment.environment().is_remote()
         || codex_exec_server::uses_native_file_system_sandbox()
     {
-=======
-    let policy_context = sandbox_context.policy_context();
-    let sandbox_route = if turn_environment.environment().is_remote() {
->>>>>>> upstream/main
         PatchSandboxRoute::ExecutorManaged
     } else {
         PatchSandboxRoute::Platform(windows_sandbox_level_for_legacy_checks(

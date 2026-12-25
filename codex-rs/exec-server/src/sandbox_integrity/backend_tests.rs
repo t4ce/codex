@@ -17,8 +17,8 @@ use codex_sandboxing::FileContentsChecker;
 use codex_sandboxing::SandboxExecRequest;
 #[cfg(target_os = "linux")]
 use codex_sandboxing::SandboxIntegrityRequest;
-use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_path_uri::PathUri;
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
+use codex_utils_paths::path_uri::PathUri;
 use pretty_assertions::assert_eq;
 use std::fs;
 use std::io;

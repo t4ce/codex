@@ -179,17 +179,12 @@ use codex_protocol::openai_models::ReasoningEffortPreset;
 use codex_protocol::permissions::FileSystemSandboxPolicy;
 use codex_protocol::permissions::NetworkSandboxPolicy;
 use codex_protocol::protocol::SubAgentSource;
-<<<<<<< HEAD
 use codex_utils_paths::absolute_path::AbsolutePathBuf;
+use codex_utils_paths::path_uri::LegacyAppPathString;
+use codex_utils_paths::path_uri::LegacyAppPathStringError;
+use codex_utils_paths::path_uri::PathConvention;
 use codex_utils_paths::path_uri::PathUri;
-=======
-use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_path_uri::LegacyAppPathString;
-use codex_utils_path_uri::LegacyAppPathStringError;
-use codex_utils_path_uri::PathConvention;
-use codex_utils_path_uri::PathUri;
-use codex_utils_path_uri::Platform;
->>>>>>> upstream/main
+use codex_utils_paths::path_uri::Platform;
 use color_eyre::eyre::Result;
 use color_eyre::eyre::WrapErr;
 use futures::FutureExt;
@@ -969,13 +964,9 @@ impl AppServerSession {
                 config.features.get().clone(),
                 app_event_tx,
                 status_updates,
-<<<<<<< HEAD
                 managed_requirement,
                 services,
-=======
-                worktrees,
                 sidebar_backend,
->>>>>>> upstream/main
             )
             .await?,
         );
@@ -1183,13 +1174,8 @@ impl AppServerSession {
             None => Either::Right(self.request_model_list(&config.model_provider_id)),
         };
         let requirements_request_id = self.next_request_id();
-<<<<<<< HEAD
-        let (mut available_models, requirements, collaboration_modes) = tokio::try_join!(
-            codex_arg0::startup_timing::measure("tui.model_list", models),
-=======
         let (startup_models, requirements, collaboration_modes) = tokio::try_join!(
-            models,
->>>>>>> upstream/main
+            codex_arg0::startup_timing::measure("tui.model_list", models),
             async {
                 match codex_arg0::startup_timing::measure(
                     "tui.config_requirements",
@@ -3002,10 +2988,8 @@ pub(crate) async fn start_thread_with_request_handle(
 ) -> Result<AppServerStartedThread> {
     let environment = launch_choices.cloud_environment.take();
     let request_id = RequestId::String(format!("startup-thread-start-{}", Uuid::new_v4()));
-<<<<<<< HEAD
     #[cfg(target_os = "trueos")]
     tracing::info!(target: "codex_startup", ?request_id, phase = "thread_start_prepare", "fresh thread startup");
-=======
     let mut launch = LaunchOverrides::for_launch(
         &config.config_layer_stack,
         config.features.get(),
@@ -3021,7 +3005,6 @@ pub(crate) async fn start_thread_with_request_handle(
         local_settings.notices.fast_default_opt_out,
         config.features.get(),
     );
->>>>>>> upstream/main
     let mut params = thread_start_params_with_reviewer(
         launch,
         &config,
@@ -3048,15 +3031,8 @@ pub(crate) async fn start_thread_with_request_handle(
             .map_err(|err| {
                 bootstrap_request_error("thread/start failed during TUI bootstrap", err)
             })?;
-<<<<<<< HEAD
     #[cfg(target_os = "trueos")]
     tracing::info!(target: "codex_startup", phase = "thread_start_rpc_done", "fresh thread startup");
-    let mut started =
-        started_thread_from_start_response(response, local_settings, &config, thread_params_mode)
-            .await?;
-    #[cfg(target_os = "trueos")]
-    tracing::info!(target: "codex_startup", phase = "thread_start_hydrate_done", "fresh thread startup");
-=======
     let convention = Platform::from_platform_os(request_handle.platform_os()).path_convention();
     let cwd = decode_thread_cwd(&response.cwd, convention)?;
     let (mut started, _) = started_thread_from_start_response(
@@ -3070,7 +3046,8 @@ pub(crate) async fn start_thread_with_request_handle(
     if thread_params_mode == ThreadParamsMode::Embedded {
         confirm_added_directories(&started.session, &additional_dirs)?;
     }
->>>>>>> upstream/main
+    #[cfg(target_os = "trueos")]
+    tracing::info!(target: "codex_startup", phase = "thread_start_hydrate_done", "fresh thread startup");
     started.task_tools_available = task_tools_available;
     Ok(started)
 }

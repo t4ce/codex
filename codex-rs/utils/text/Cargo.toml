@@ -7,6 +7,9 @@ license.workspace = true
 [lints]
 workspace = true
 
+[dependencies]
+nucleo = { workspace = true }
+
 [dev-dependencies]
 pretty_assertions = { workspace = true }
 

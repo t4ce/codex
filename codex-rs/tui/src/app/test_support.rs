@@ -84,7 +84,7 @@ impl App {
         let source = self
             .current_displayed_thread_id()
             .expect("displayed thread");
-        let path = codex_utils_path_uri::PathUri::from_abs_path(&self.config.cwd.join(name));
+        let path = codex_utils_paths::path_uri::PathUri::from_abs_path(&self.config.cwd.join(name));
         boxed_future!(self.open_resolved_document(
             tui,
             server,

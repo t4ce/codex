@@ -25,6 +25,7 @@ http = { workspace = true }
 http-body = "1.0.1"
 opentelemetry = { workspace = true }
 rand = { workspace = true }
+ref-cast = { workspace = true }
 regex-lite = { workspace = true }
 reqwest = { workspace = true, features = ["json", "rustls", "stream"] }
 rustls = { workspace = true }

@@ -9,15 +9,14 @@ mod catalog_factory;
 mod chatgpt_base_url;
 mod client_auth;
 mod combined_auth;
+#[cfg(feature = "deepseek")]
+mod deepseek;
 mod gateway_auth;
 mod gateway_export;
 mod gcp;
-<<<<<<< HEAD
 #[cfg(feature = "googleauth")]
 mod gemini;
-=======
 mod local_auth;
->>>>>>> upstream/main
 mod models_endpoint;
 mod models_identity;
 mod provider;

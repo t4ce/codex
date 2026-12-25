@@ -441,21 +441,6 @@ impl LocalProcess {
             .collect::<Vec<_>>();
         #[cfg(any(not(unix), target_os = "trueos"))]
         let inherited_fds = Vec::new();
-<<<<<<< HEAD
-        let spawned_result = codex_sandboxing::spawn_process(codex_sandboxing::SpawnRequest {
-            command: &prepared.command,
-            cwd: prepared.cwd.as_path(),
-            env: &prepared.env,
-            arg0: &prepared.arg0,
-            sandbox: prepared.sandbox,
-            windows_sandbox: prepared.windows_sandbox_spawn_request(),
-            tty: params.tty,
-            stdin_open: params.tty || params.pipe_stdin,
-            inherited_fds: codex_utils_pty::ChildFds::Attached(&inherited_fds),
-        })
-        .await;
-        #[cfg(all(unix, not(target_os = "trueos")))]
-=======
         let spawned_result = prepared
             .spawn(SpawnOptions {
                 tty: params.tty,
@@ -463,8 +448,7 @@ impl LocalProcess {
                 inherited_fds: codex_utils_pty::ChildFds::Attached(&inherited_fds),
             })
             .await;
-        #[cfg(unix)]
->>>>>>> upstream/main
+        #[cfg(all(unix, not(target_os = "trueos")))]
         drop(snapshot_file);
         let spawned = match spawned_result {
             Ok(spawned) => spawned,

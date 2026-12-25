@@ -130,12 +130,9 @@ use codex_protocol::user_input::UserInput;
 use codex_utils_cli::SharedCliOptions;
 use codex_utils_oss::ensure_oss_provider_ready;
 use codex_utils_oss::get_default_model_for_oss_provider;
-<<<<<<< HEAD
 use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use codex_utils_paths::absolute_path::canonicalize_existing_preserving_symlinks;
-=======
-use codex_utils_path_uri::LegacyAppPathString;
->>>>>>> upstream/main
+use codex_utils_paths::path_uri::LegacyAppPathString;
 use codex_worktree::CreateWorktree;
 use codex_worktree::WorktreeManager;
 use codex_worktree::WorktreeSettings;

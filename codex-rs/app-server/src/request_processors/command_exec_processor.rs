@@ -3,8 +3,8 @@ use codex_core::exec_env::inject_apply_patch_env;
 use codex_core::windows_sandbox::local_binding_policy_for_sandbox;
 use codex_protocol::shell_environment::is_non_inheritable_env_var;
 use codex_sandboxing::managed_proxy_routing_for_windows_sandbox;
-use codex_utils_absolute_path::AbsolutePathBufGuard;
-use codex_utils_path_uri::PathUri;
+use codex_utils_paths::absolute_path::AbsolutePathBufGuard;
+use codex_utils_paths::path_uri::PathUri;
 
 #[derive(Clone)]
 pub(crate) struct CommandExecRequestProcessor {

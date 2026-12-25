@@ -307,14 +307,11 @@ impl ChatWidget {
         });
         self.bottom_pane
             .push_approval_request(request, &self.config.features);
-<<<<<<< HEAD
         #[cfg(not(target_os = "trueos"))]
         self.set_ambient_pet_notification(
             crate::pets::PetNotificationKind::Waiting,
             /*body*/ None,
         );
-=======
->>>>>>> upstream/main
         self.request_redraw();
     }
 
@@ -335,14 +332,11 @@ impl ChatWidget {
         });
         self.bottom_pane
             .push_approval_request(request, &self.config.features);
-<<<<<<< HEAD
         #[cfg(not(target_os = "trueos"))]
         self.set_ambient_pet_notification(
             crate::pets::PetNotificationKind::Waiting,
             /*body*/ None,
         );
-=======
->>>>>>> upstream/main
         self.request_redraw();
         self.notify(Notification::EditApprovalRequested { subject });
     }
@@ -426,28 +420,22 @@ impl ChatWidget {
                 }
             }
         }
-<<<<<<< HEAD
         #[cfg(not(target_os = "trueos"))]
         self.set_ambient_pet_notification(
             crate::pets::PetNotificationKind::Waiting,
             /*body*/ None,
         );
-=======
->>>>>>> upstream/main
         self.request_redraw();
     }
 
     pub(crate) fn push_approval_request(&mut self, request: ApprovalRequest) {
         self.bottom_pane
             .push_approval_request(request, &self.config.features);
-<<<<<<< HEAD
         #[cfg(not(target_os = "trueos"))]
         self.set_ambient_pet_notification(
             crate::pets::PetNotificationKind::Waiting,
             /*body*/ None,
         );
-=======
->>>>>>> upstream/main
         self.request_redraw();
     }
 
@@ -459,14 +447,11 @@ impl ChatWidget {
         // Inactive-thread prompts must leave the foreground stream and command activity intact.
         self.bottom_pane
             .push_user_verification_request(thread_id, request);
-<<<<<<< HEAD
         #[cfg(not(target_os = "trueos"))]
         self.set_ambient_pet_notification(
             crate::pets::PetNotificationKind::Waiting,
             /*body*/ None,
         );
-=======
->>>>>>> upstream/main
         self.request_redraw();
     }
 
@@ -476,14 +461,11 @@ impl ChatWidget {
     ) {
         self.bottom_pane
             .push_mcp_server_elicitation_request(request);
-<<<<<<< HEAD
         #[cfg(not(target_os = "trueos"))]
         self.set_ambient_pet_notification(
             crate::pets::PetNotificationKind::Waiting,
             /*body*/ None,
         );
-=======
->>>>>>> upstream/main
         self.request_redraw();
     }
 
@@ -498,38 +480,16 @@ impl ChatWidget {
         };
         self.notify(Notification::PlanModePrompt { title });
         self.bottom_pane.push_user_input_request(ev);
-<<<<<<< HEAD
         #[cfg(not(target_os = "trueos"))]
         self.set_ambient_pet_notification(
             crate::pets::PetNotificationKind::Waiting,
             /*body*/ None,
         );
-=======
->>>>>>> upstream/main
         self.request_redraw();
     }
 
     pub(crate) fn handle_request_permissions_now(&mut self, ev: PermissionsApprovalRequest) {
         self.flush_answer_stream_with_separator();
-<<<<<<< HEAD
-        let request = ApprovalRequest::Permissions(PermissionsApprovalRequest {
-            thread_id: self.thread_id.unwrap_or_default(),
-            thread_label: None,
-            call_id: ev.call_id,
-            environment_id: ev.environment_id,
-            reason: ev.reason,
-            permissions: ev.permissions,
-        });
-        self.bottom_pane
-            .push_approval_request(request, &self.config.features);
-        #[cfg(not(target_os = "trueos"))]
-        self.set_ambient_pet_notification(
-            crate::pets::PetNotificationKind::Waiting,
-            /*body*/ None,
-        );
-        self.request_redraw();
-=======
         self.push_approval_request(ApprovalRequest::Permissions(ev));
->>>>>>> upstream/main
     }
 }

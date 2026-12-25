@@ -14,6 +14,6 @@ pub fn validate_private_socket_path(socket_path: &Path) -> io::Result<(PathBuf, 
     let absolute = std::path::absolute(socket_path)?;
     let directory = absolute.parent().ok_or(io::ErrorKind::InvalidInput)?;
     let socket_name = absolute.file_name().ok_or(io::ErrorKind::InvalidInput)?;
-    let (directory, guard) = codex_utils_path::windows_private::open_private_directory(directory)?;
+    let (directory, guard) = codex_utils_paths::path::windows_private::open_private_directory(directory)?;
     Ok((directory.join(socket_name), guard))
 }

@@ -95,17 +95,13 @@ pub use types::RpcStatus;
 
 use bytes::Bytes;
 use bytes::BytesMut;
-<<<<<<< HEAD
 use codex_transport::http::ClientRouteClass;
 use codex_transport::http::HttpClient;
 use codex_transport::http::HttpClientBuilder;
 use codex_transport::http::HttpClientFactory;
 use codex_transport::http::NetworkPolicy;
 use codex_transport::http::RouteAwareClientPool;
-=======
-use codex_http_client::HttpClientFactory;
 use futures::FutureExt;
->>>>>>> upstream/main
 use futures::StreamExt;
 use futures::stream::BoxStream;
 use prost::Message;
@@ -214,7 +210,7 @@ impl Client {
     pub fn matches_account(&self, account_id: &str) -> bool {
         self.credentials
             .headers
-            .get(codex_http_client::CHATGPT_ACCOUNT_ID_HEADER)
+            .get(codex_transport::http::CHATGPT_ACCOUNT_ID_HEADER)
             .is_some_and(|bound| bound == account_id)
     }
 

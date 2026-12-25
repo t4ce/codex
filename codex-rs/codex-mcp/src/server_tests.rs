@@ -124,14 +124,14 @@ fn connection_identity_does_not_reuse_connections_across_credential_policies() {
 fn connection_identity_tracks_the_request_auth_provider() -> anyhow::Result<()> {
     struct TestAuth;
     impl crate::McpRequestAuth for TestAuth {
-        fn owner_key(&self) -> Result<String, codex_api::AuthError> {
+        fn owner_key(&self) -> Result<String, codex_transport::api::AuthError> {
             Ok("test-owner".to_owned())
         }
 
         fn add_auth_headers(
             &self,
             _headers: &mut http::HeaderMap,
-        ) -> Result<String, codex_api::AuthError> {
+        ) -> Result<String, codex_transport::api::AuthError> {
             self.owner_key()
         }
     }

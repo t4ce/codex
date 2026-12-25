@@ -17,10 +17,10 @@ use pretty_assertions::assert_eq;
 #[tokio::test]
 async fn managed_statsig_offers_tls_13_and_warns_once()
 -> std::result::Result<(), Box<dyn std::error::Error>> {
-    use codex_http_client::DestinationPolicy;
-    use codex_http_client::HttpClientFactory;
-    use codex_http_client::NetworkPolicyController;
-    use codex_http_client::OutboundProxyPolicy;
+    use codex_transport::http::DestinationPolicy;
+    use codex_transport::http::HttpClientFactory;
+    use codex_transport::http::NetworkPolicyController;
+    use codex_transport::http::OutboundProxyPolicy;
 
     // A custom CA would select rustls independently of Statsig.
     if std::env::var_os("CODEX_STATSIG_TLS_TEST").is_none() {

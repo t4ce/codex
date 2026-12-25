@@ -1,8 +1,8 @@
 #![cfg(test)]
 
 use super::*;
-use codex_http_client::NetworkPolicyDenied;
-use codex_http_client::OutboundProxyPolicy;
+use codex_transport::http::NetworkPolicyDenied;
+use codex_transport::http::OutboundProxyPolicy;
 use codex_login::auth::BedrockApiKeyAuth;
 use wiremock::Mock;
 use wiremock::MockServer;

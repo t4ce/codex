@@ -23,11 +23,11 @@ use super::OutboundProxyRoute;
 use super::RouteAwareClientPool;
 use super::RouteAwareRequestError;
 use super::SelectedTlsBackend;
-use crate::HttpClientBuilder;
-use crate::HttpClientTlsConfig;
-use crate::client::RequestLogging;
-use crate::client::TransportClient;
-use crate::tls_backend_fallback::should_retry_with_rustls;
+use crate::http::HttpClientBuilder;
+use crate::http::HttpClientTlsConfig;
+use crate::http::client::RequestLogging;
+use crate::http::client::TransportClient;
+use crate::http::tls_backend_fallback::should_retry_with_rustls;
 
 const PROTOCOL_VERSION_TLS_ALERT: &[u8] = &[21, 3, 3, 0, 2, 2, 70];
 
@@ -258,8 +258,8 @@ async fn assert_tls_fallback_replay(private_body: bool) {
     } else {
         ("mcp-initialize", http::StatusCode::OK)
     };
-    let mut initialize_request =
-        crate::request_draft::RequestDraft::new(Method::POST, &url).expect("valid request URL");
+    let mut initialize_request = crate::http::request_draft::RequestDraft::new(Method::POST, &url)
+        .expect("valid request URL");
     *initialize_request.request.body_mut() = Some(body.into());
     initialize_request.private_body = private_body;
     let initialize_response = pool
@@ -394,7 +394,7 @@ fn use_native_tls_for_direct_route(pool: &RouteAwareClientPool) {
 }
 
 fn spawn_successful_tls_fallback_server() -> io::Result<SuccessfulTlsFallbackServer> {
-    codex_utils_rustls_provider::ensure_rustls_crypto_provider();
+    codex_network_foundation::ensure_rustls_crypto_provider();
     let CertifiedKey { cert, signing_key } =
         generate_simple_self_signed(vec!["127.0.0.1".to_string()]).map_err(io::Error::other)?;
     let certificate_pem = cert.pem();

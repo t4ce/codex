@@ -23,14 +23,11 @@ use crate::oauth::generate_pkce;
 use crate::oauth::generate_state;
 use chrono::Utc;
 use codex_keyring_store::KeyringStore;
-<<<<<<< HEAD
 use codex_transport::http::ClientRouteClass;
 use codex_transport::http::HttpClient;
 use codex_transport::http::HttpClientBuilder;
 use codex_transport::http::HttpClientFactory;
-=======
 use codex_otel::GatewayTokenProvider;
->>>>>>> upstream/main
 use http::StatusCode;
 use sha2::Digest;
 use sha2::Sha256;

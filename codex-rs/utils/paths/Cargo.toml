@@ -9,6 +9,7 @@ workspace = true
 
 [dependencies]
 base64 = { workspace = true }
+codex-utils-model-facing-id = { workspace = true }
 dirs = { workspace = true }
 dunce = { workspace = true }
 schemars = { workspace = true }

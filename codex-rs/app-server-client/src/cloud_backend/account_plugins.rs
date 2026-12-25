@@ -10,7 +10,7 @@ use codex_core_plugins::remote::AccountSkillCatalog;
 use codex_core_plugins::remote::RemotePluginServiceConfig;
 use codex_core_plugins::remote::fetch_cloud_account_skills;
 use codex_core_plugins::remote::fetch_cloud_installed_plugin_marketplaces;
-use codex_http_client::HttpClientFactory;
+use codex_transport::http::HttpClientFactory;
 use codex_login::CodexAuth;
 
 /// Installed plugins and uploaded skills for a signed-in Cloud account.

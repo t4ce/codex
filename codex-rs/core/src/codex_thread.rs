@@ -88,17 +88,11 @@ use codex_thread_store::StoredThreadHistory;
 use codex_thread_store::ThreadMetadataPatch;
 use codex_thread_store::ThreadStoreError;
 use codex_thread_store::ThreadStoreResult;
-<<<<<<< HEAD
+use codex_user_input::ResolvedUserInput;
 use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use codex_utils_paths::path_uri::LegacyAppPathString;
 use codex_utils_paths::path_uri::PathUri;
-=======
-use codex_user_input::ResolvedUserInput;
-use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_path_uri::LegacyAppPathString;
-use codex_utils_path_uri::PathUri;
 use futures::future::BoxFuture;
->>>>>>> upstream/main
 use rmcp::model::ReadResourceRequestParams;
 use std::any::Any;
 use std::path::PathBuf;

@@ -8,18 +8,9 @@ use clap::Parser;
 use codex_arg0::Arg0DispatchPaths;
 use codex_core::config::Config;
 use codex_exec_server::ExecServerRuntimeOptions;
-<<<<<<< HEAD
-use codex_login::AuthManager;
-use codex_login::CodexAuth;
-use codex_login::is_workload_identity_selected;
-use codex_login::read_codex_access_token_from_env;
+use codex_exec_server::RequestDispatchMode;
 use codex_transport::http::HttpClientFactory;
 use codex_transport::http::OutboundProxyPolicy;
-=======
-use codex_exec_server::RequestDispatchMode;
-use codex_http_client::HttpClientFactory;
-use codex_http_client::OutboundProxyPolicy;
->>>>>>> upstream/main
 use codex_utils_cli::CliConfigOverrides;
 use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use codex_websocket_auth::WebsocketAuthArgs;
@@ -275,14 +266,10 @@ impl ExecServerCommand {
             let telemetry_config = (!self.executor_credential_stdin).then_some(&config);
             let (_otel, telemetry) = exec_server_telemetry::init(telemetry_config);
             let mut credential_provider = None;
-<<<<<<< HEAD
+            let mut plugin_config = None;
             let auth_provider: codex_transport::api::SharedAuthProvider = if self
                 .executor_credential_stdin
             {
-=======
-            let mut plugin_config = None;
-            let auth_provider: codex_api::SharedAuthProvider = if self.executor_credential_stdin {
->>>>>>> upstream/main
                 let ExecutorCredentialPipe {
                     provider,
                     parent_closed,

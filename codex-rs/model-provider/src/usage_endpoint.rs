@@ -7,12 +7,12 @@ use crate::create_model_provider;
 use crate::provider_uses_first_party_auth_path;
 use crate::request_setup::resolve_request_auth;
 use crate::resolve_api_provider;
-use codex_api::ApiError;
-use codex_api::CurrentUserSpend;
-use codex_api::ReqwestTransport;
-use codex_api::TransportError;
-use codex_http_client::ClientRouteClass;
-use codex_http_client::HttpClientFactory;
+use codex_transport::api::ApiError;
+use codex_transport::api::CurrentUserSpend;
+use codex_transport::api::ReqwestTransport;
+use codex_transport::api::TransportError;
+use codex_transport::http::ClientRouteClass;
+use codex_transport::http::HttpClientFactory;
 use codex_login::AuthManager;
 use codex_login::default_client::ClientRedirectPolicy;
 use codex_login::default_client::create_client_for_route_async;
@@ -78,7 +78,7 @@ pub async fn read_provider_usage(
         };
         let api_provider = resolve_api_provider(info, resolved.credential.as_ref())
             .map_err(|_| "Could not resolve the usage provider")?;
-        let mut request_url = codex_http_client::validate_endpoint_url(&url, "usage_url")?;
+        let mut request_url = codex_transport::http::validate_endpoint_url(&url, "usage_url")?;
         if let Some(params) = &api_provider.query_params
             && !params.is_empty()
         {
@@ -100,7 +100,7 @@ pub async fn read_provider_usage(
         .map_err(|_| "Could not initialize the gateway usage client")?;
         let transport = ReqwestTransport::from_http_client(client.without_request_logging());
         // URLs and gateway error bodies can contain secrets.
-        match codex_api::get_current_user_usage(transport, api_provider, resolved.auth, request_url)
+        match codex_transport::api::get_current_user_usage(transport, api_provider, resolved.auth, request_url)
             .await
         {
             Ok(spend) => Ok(Some(spend)),

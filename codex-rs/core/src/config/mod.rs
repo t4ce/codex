@@ -92,12 +92,7 @@ use codex_features::RuntimeAuthMode;
 use codex_features::SleepToolMode;
 use codex_features::TokenBudgetConfigToml;
 use codex_git_utils::resolve_root_git_project_for_trust;
-<<<<<<< HEAD
-=======
 use codex_guardian_context::ElasticBudgetConfig;
-use codex_http_client::HttpClientFactory;
-use codex_http_client::OutboundProxyPolicy;
->>>>>>> upstream/main
 use codex_login::AuthManagerConfig;
 use codex_login::AuthRouteConfig;
 use codex_mcp::DEFAULT_OPTIONAL_MCP_STARTUP_GRACE;
@@ -157,24 +152,16 @@ use codex_rmcp_client::McpOAuthRefreshMode;
 use codex_rollout_trace::TraceCaptureLimits;
 use codex_sandboxing::SandboxType;
 pub use codex_thread_store::ExtraConfig;
-<<<<<<< HEAD
 use codex_transport::http::HttpClientFactory;
 use codex_transport::http::OutboundProxyPolicy;
 use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use codex_utils_paths::absolute_path::AbsolutePathBufGuard;
+use codex_utils_paths::path_uri::LegacyAppPathString;
 use codex_utils_paths::path_uri::PathConvention;
 use codex_utils_paths::path_uri::PathUri;
 use codex_utils_paths::path_uri::Platform;
-=======
-use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_absolute_path::AbsolutePathBufGuard;
-use codex_utils_path_uri::LegacyAppPathString;
-use codex_utils_path_uri::PathConvention;
-use codex_utils_path_uri::PathUri;
-use codex_utils_path_uri::Platform;
 use futures::FutureExt;
 use futures::future::BoxFuture;
->>>>>>> upstream/main
 use http::HeaderValue;
 use rmcp::model::ElicitationCapability;
 use rmcp::model::FormElicitationCapability;
@@ -4794,7 +4781,10 @@ impl Config {
             )?;
         } else {
             let use_guardian = model_provider_id == OPENAI_PROVIDER_ID
-                && model_provider.base_url.as_deref().is_none_or(codex_http_client::is_openai_api_url)
+                && model_provider
+                    .base_url
+                    .as_deref()
+                    .is_none_or(codex_transport::http::is_openai_api_url)
                 && features.enabled(Feature::GuardianApproval)
                 && crate::guardian::routes_approval_policy_to_guardian(
                     constrained_approval_policy.value(),

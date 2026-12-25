@@ -16,7 +16,7 @@ use crate::loader::test_support::load_layers;
 use crate::loader::test_support::write_project_config;
 use crate::merge::merge_toml_values;
 use codex_protocol::config_types::TrustLevel;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use pretty_assertions::assert_eq;
 use std::collections::HashMap;
 use tempfile::tempdir;

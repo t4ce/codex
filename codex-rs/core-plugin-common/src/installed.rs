@@ -1,12 +1,8 @@
 //! Read-only installed-version selection and persisted installation identity.
 
-<<<<<<< HEAD
 use codex_utils_paths::absolute_path::AbsolutePathBuf;
-=======
-use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_path::RegularFileMode;
-use codex_utils_path::open_regular_file;
->>>>>>> upstream/main
+use codex_utils_paths::path::RegularFileMode;
+use codex_utils_paths::path::open_regular_file;
 use semver::Version;
 use serde::Deserialize;
 use serde::Serialize;

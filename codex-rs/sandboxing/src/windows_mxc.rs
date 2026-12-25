@@ -5,7 +5,7 @@ use crate::SandboxExecRequest;
 use crate::SandboxTransformError;
 use crate::manager::SandboxBackend;
 use codex_network_proxy::ManagedNetworkSandboxContext;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use std::path::Path;
 
 pub(super) struct Mxc<'a> {

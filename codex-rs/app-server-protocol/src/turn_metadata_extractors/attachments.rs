@@ -6,7 +6,7 @@ use crate::ThreadTurnMetadataAttachment;
 use crate::ThreadTurnMetadataRecord;
 use crate::ThreadTurnMetadataSteer;
 use crate::UserInput;
-use codex_utils_path_uri::LegacyAppPathString;
+use codex_utils_paths::path_uri::LegacyAppPathString;
 
 pub(super) fn collect(
     content: Vec<UserInput>,

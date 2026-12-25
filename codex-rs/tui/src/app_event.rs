@@ -43,13 +43,9 @@ use codex_protocol::ThreadId;
 use codex_protocol::openai_models::ModelPreset;
 use codex_protocol::openai_models::ReasoningEffort;
 use codex_utils_approval_presets::ApprovalPreset;
-<<<<<<< HEAD
 use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use codex_utils_paths::path_uri::PathUri;
 use strum_macros::IntoStaticStr;
-=======
-use codex_utils_path_uri::PathUri;
->>>>>>> upstream/main
 use uuid::Uuid;
 
 use crate::app_command::AppCommand;
@@ -349,7 +345,7 @@ impl std::fmt::Debug for OriginRequestHandle {
 }
 
 #[allow(clippy::large_enum_variant)]
-#[derive(Debug)]
+#[derive(Debug, IntoStaticStr)]
 pub(crate) enum AppEvent {
     /// The local operating system is entering sleep.
     SystemSleep,
@@ -621,7 +617,7 @@ pub(crate) enum AppEvent {
         focused_thread: ThreadId,
         request: uuid::Uuid,
         original_path: codex_app_server_client::AppServerPath,
-        path: std::result::Result<codex_utils_path_uri::PathUri, String>,
+        path: std::result::Result<codex_utils_paths::path_uri::PathUri, String>,
         location: Option<crate::markdown_render::SourceLocation>,
     },
     SidebarDocumentLoaded {
@@ -1594,20 +1590,17 @@ pub(crate) enum AppEvent {
     FollowTranscript,
 
     InsertHistoryCell(Box<dyn HistoryCell>),
-<<<<<<< HEAD
     #[cfg(any(target_os = "trueos", test))]
     NativeImagePresentationFinished {
         thread_id: ThreadId,
         results: Vec<crate::native_image_presentation::ImagePresentationResult>,
     },
-=======
     InsertRecoveredHistoryCell {
         cell: Box<dyn HistoryCell>,
         order: Arc<crate::thread_transcript::RecoveryOrder>,
     },
     /// Finish a command whose running cell has already been committed to history.
     CompleteBackgroundCommand(Box<crate::exec_cell::ExecCell>),
->>>>>>> upstream/main
     /// FIFO barrier after the completed turn's history insertions.
     TurnTipReady {
         thread_id: ThreadId,

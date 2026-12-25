@@ -4,12 +4,12 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use codex_api::AuthError;
-use codex_api::AuthHeadersFuture;
-use codex_api::AuthProvider;
-use codex_api::SharedAuthProvider;
 use codex_login::AuthManager;
 use codex_login::CodexAuth;
+use codex_transport::api::AuthError;
+use codex_transport::api::AuthHeadersFuture;
+use codex_transport::api::AuthProvider;
+use codex_transport::api::SharedAuthProvider;
 use http::HeaderMap;
 use tokio::sync::Semaphore;
 
@@ -131,7 +131,7 @@ impl AuthProvider for ReloadingChatgptAuthProvider {
     fn refresh_after_unauthorized(
         &self,
         rejected_headers: HeaderMap,
-    ) -> codex_api::AuthRefreshFuture<'_> {
+    ) -> codex_transport::api::AuthRefreshFuture<'_> {
         Box::pin(async move {
             self.resolve(Some(rejected_headers.clone()))
                 .await

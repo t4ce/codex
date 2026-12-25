@@ -11,18 +11,18 @@ use super::WsSendOutcome;
 use super::WsStream;
 use super::request_frames;
 use super::run_websocket_response_stream;
-use crate::ResponseEngineDurations;
-use crate::ResponseEngineTiming;
-use crate::common::ResponseEvent;
-use crate::common::ResponseInterrupt;
-use crate::common::ResponsesApiRequest;
-use crate::common::ResponsesWsRequest;
-use crate::error::ApiError;
-use crate::telemetry::WebsocketTelemetry;
+use crate::api::ResponseEngineDurations;
+use crate::api::ResponseEngineTiming;
+use crate::api::common::ResponseEvent;
+use crate::api::common::ResponseInterrupt;
+use crate::api::common::ResponsesApiRequest;
+use crate::api::common::ResponsesWsRequest;
+use crate::api::error::ApiError;
+use crate::api::telemetry::WebsocketTelemetry;
+use crate::client::TransportError;
+use crate::http::NetworkPolicyDenied;
 use assert_matches::assert_matches;
 use bytes::Bytes;
-use codex_client::TransportError;
-use codex_http_client::NetworkPolicyDenied;
 use futures::FutureExt;
 use futures::SinkExt;
 use futures::StreamExt;
@@ -295,7 +295,7 @@ async fn websocket_waiters_observe_reuse_or_retirement_after_the_active_request(
             /*turn_state*/ None,
         )
     };
-    let cancel = |response: &mut crate::ResponseStream, deadline| {
+    let cancel = |response: &mut crate::api::ResponseStream, deadline| {
         let tx = response.interrupt.take().unwrap();
         assert!(tx.send(ResponseInterrupt::Cancel { deadline }).is_ok());
     };

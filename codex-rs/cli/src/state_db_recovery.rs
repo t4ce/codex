@@ -1,6 +1,9 @@
 //! Explain unrecoverable embedded app-server storage failures.
 
 use codex_tui::LocalStateDbStartupError;
+use codex_state::RuntimeDbBackup;
+use std::io::IsTerminal;
+use std::path::Path;
 
 pub(crate) fn startup_error(err: &std::io::Error) -> Option<&LocalStateDbStartupError> {
     err.get_ref()
@@ -11,7 +14,6 @@ pub(crate) fn is_locked(detail: &str) -> bool {
     codex_state::sqlite_error_detail_is_lock(detail)
 }
 
-<<<<<<< HEAD
 pub(crate) fn is_auto_backup_recoverable(startup_error: &LocalStateDbStartupError) -> bool {
     startup_error.is_corruption() || sqlite_home_is_blocking_file(startup_error)
 }
@@ -80,8 +82,6 @@ pub(crate) fn confirm_fresh_start_rebuild(
     Ok(())
 }
 
-=======
->>>>>>> upstream/main
 pub(crate) fn print_diagnostic_guidance(startup_error: &LocalStateDbStartupError) {
     eprintln!("Codex couldn't start because its local database appears to be damaged.");
     eprintln!("Run `codex doctor` to check your setup and get next-step guidance.");
@@ -100,8 +100,6 @@ fn print_technical_details(startup_error: &LocalStateDbStartupError) {
     eprintln!("  Location: {}", startup_error.database_path().display());
     eprintln!("  Cause: {}", startup_error.detail());
 }
-<<<<<<< HEAD
-
 fn backup_folder(backups: &[RuntimeDbBackup]) -> Option<&Path> {
     backups.first()?.backup.local_path()?.parent()
 }
@@ -171,5 +169,3 @@ mod tests {
         );
     }
 }
-=======
->>>>>>> upstream/main

@@ -1,11 +1,4 @@
-<<<<<<< HEAD
-use bytes::Bytes;
-use codex_utils_paths::path_uri::PathUri;
-use tokio::io;
-use uuid::Uuid;
-=======
 //! Reads bounded blocks from a remote file and closes the handle at EOF.
->>>>>>> upstream/main
 
 use bytes::Bytes;
 use tokio::io;

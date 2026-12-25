@@ -20,11 +20,11 @@ pub(super) fn copy(text: &str, deadline: Instant) -> Result<(), String> {
     static SETUP: Pending<(std::ffi::OsString, Option<PathBuf>)> = Mutex::new(None);
     static CLIP: Pending<Option<PathBuf>> = Mutex::new(None);
     let (path, adapter) = read_only_setup(&SETUP, deadline, || {
-        let path = codex_utils_path::system_path()
+        let path = codex_utils_paths::system_path()
             .map_err(|error| format!("failed to resolve system PATH: {error}"))?;
         // An installed Linux adapter takes precedence over both Windows writers. Avoid
         // looking up the built-in PowerShell until clip.exe actually needs a fallback.
-        let adapter = codex_utils_path::linux_system_executable("powershell.exe");
+        let adapter = codex_utils_paths::linux_system_executable("powershell.exe");
         Ok((path, adapter))
     })?;
     let clip = (adapter.is_none() && clip_input(text).is_some())
@@ -32,7 +32,7 @@ pub(super) fn copy(text: &str, deadline: Instant) -> Result<(), String> {
             read_only_setup(
                 &CLIP,
                 deadline.min(Instant::now() + std::time::Duration::from_millis(/*millis*/ 200)),
-                || Ok(codex_utils_path::system_executable("clip.exe")),
+                || Ok(codex_utils_paths::system_executable("clip.exe")),
             )
             .ok()
             .flatten()
@@ -82,7 +82,7 @@ async fn copy_with_writers(
     };
     let fallback = async {
         let powershell = read_only_setup(&POWERSHELL, deadline, || {
-            Ok(codex_utils_path::system_executable("powershell.exe"))
+            Ok(codex_utils_paths::system_executable("powershell.exe"))
         })?
         .ok_or("PowerShell is unavailable in the system PATH")?;
         write_writer(command(&powershell, path), text, deadline, "powershell.exe").await

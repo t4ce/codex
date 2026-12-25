@@ -42,7 +42,7 @@ impl App {
         &self,
         thread_id: ThreadId,
         thread: &Thread,
-        cwd: Option<codex_utils_path_uri::PathUri>,
+        cwd: Option<codex_utils_paths::path_uri::PathUri>,
     ) -> ThreadSessionState {
         let permission_profile = self.current_permission_profile();
         let active_permission_profile = self.current_active_permission_profile();
@@ -86,7 +86,7 @@ impl App {
                     .config
                     .workspace_roots
                     .iter()
-                    .map(codex_utils_path_uri::PathUri::from_abs_path)
+                    .map(codex_utils_paths::path_uri::PathUri::from_abs_path)
                     .collect(),
                 instruction_source_paths: Vec::new(),
                 reasoning_effort: self.chat_widget.current_reasoning_effort(),

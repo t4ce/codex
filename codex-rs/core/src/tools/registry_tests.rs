@@ -763,7 +763,7 @@ async fn hook_updates_use_validated_payload_bytes_for_freshness() -> anyhow::Res
         let stack = codex_config::ConfigLayerStack::new(
             vec![codex_config::ConfigLayerEntry::new(
                 codex_config::ConfigLayerSource::User {
-                    file: codex_utils_absolute_path::AbsolutePathBuf::try_from(
+                    file: codex_utils_paths::absolute_path::AbsolutePathBuf::try_from(
                         workspace.path().join("config.toml"),
                     )?,
                     profile: None,
@@ -1438,7 +1438,7 @@ async fn intercepted_patch_hook_cancellation_reports_execution_outcome(
     let config_stack = codex_config::ConfigLayerStack::new(
         vec![codex_config::ConfigLayerEntry::new(
             codex_config::ConfigLayerSource::User {
-                file: codex_utils_absolute_path::AbsolutePathBuf::try_from(
+                file: codex_utils_paths::absolute_path::AbsolutePathBuf::try_from(
                     workspace.path().join("config.toml"),
                 )?,
                 profile: None,

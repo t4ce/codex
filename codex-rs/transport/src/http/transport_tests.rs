@@ -91,12 +91,12 @@ async fn capture_transport_logs(client: HttpClient) -> String {
             .with_writer(move || TestLogWriter(Arc::clone(&writer_buffer)))
             .with_filter(
                 tracing_subscriber::filter::Targets::new()
-                    .with_target("codex_transport::http::transport", tracing::Level::TRACE)
-                    .with_target("codex_transport::http::client", tracing::Level::DEBUG),
+                    .with_target("crate::http::transport", tracing::Level::TRACE)
+                    .with_target("crate::http::client", tracing::Level::DEBUG),
             ),
     );
     let _guard = tracing::subscriber::set_default(subscriber);
-    tracing::trace!(target: "codex_transport::http::transport", "log capture sentinel");
+    tracing::trace!(target: "crate::http::transport", "log capture sentinel");
     let mut request = Request::new(
         Method::POST,
         format!("http://{server_addr}/request?token=url-secret"),
@@ -135,14 +135,14 @@ impl Write for TestLogWriter {
 #[test]
 fn omitted_body_stays_out_of_logs_after_enrichment_and_compression()
 -> Result<(), Box<dyn std::error::Error>> {
-    let mut body = crate::EncodedJsonBody::encode(&json!({"secret": "body-marker"}))?;
+    let mut body = crate::http::EncodedJsonBody::encode(&json!({"secret": "body-marker"}))?;
     body.omit_from_logs();
     let enriched =
         body.with_private_json(json!({"secret": "body-marker", "extra": true}).to_string());
     for body in [body, enriched] {
         let expected = body.shared_bytes().clone();
         let mut req = Request::new(Method::POST, "https://example.com".into())
-            .with_compression(crate::RequestCompression::Zstd);
+            .with_compression(crate::http::RequestCompression::Zstd);
         req.body = Some(RequestBody::EncodedJson(body));
         let prepared = req.clone().into_prepared()?;
         for req in [&req, &prepared] {

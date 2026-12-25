@@ -37,7 +37,10 @@ pub(super) fn spawn_gemini_stream(
     tokio::spawn(async move {
         let mut state = StreamState::new(tools);
         if tx_event
-            .send(Ok(ResponseEvent::Created { response_id: None }))
+            .send(Ok(ResponseEvent::Created {
+                response_id: None,
+                cyber_access_program: None,
+            }))
             .await
             .is_err()
         {
@@ -346,7 +349,10 @@ impl StreamState {
         send(
             tx,
             ResponseEvent::Completed {
+                interrupted: false,
                 response_id,
+                cyber_access_program: None,
+                engine_timing: None,
                 token_usage: self.usage.as_ref().map(token_usage),
                 usage_metadata: None,
                 reasoning_removals: None,

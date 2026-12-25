@@ -1,7 +1,8 @@
-<<<<<<< HEAD:codex-rs/transport/src/api/endpoint/responses.rs
+use crate::api::TransportError;
 use crate::api::auth::SharedAuthProvider;
 use crate::api::common::ResponseStream;
 use crate::api::common::ResponsesApiRequest;
+use crate::api::common::with_tool_results;
 use crate::api::endpoint::session::EndpointSession;
 use crate::api::error::ApiError;
 use crate::api::provider::Provider;
@@ -15,27 +16,7 @@ use crate::client::EncodedJsonBody;
 use crate::client::HttpTransport;
 use crate::client::RequestCompression;
 use crate::client::RequestTelemetry;
-=======
-use crate::auth::SharedAuthProvider;
-use crate::common::ResponseStream;
-use crate::common::ResponsesApiRequest;
-use crate::common::with_tool_results;
-use crate::endpoint::session::EndpointSession;
-use crate::error::ApiError;
-use crate::provider::Provider;
-use crate::requests::Compression;
-use crate::requests::headers::build_session_headers;
-use crate::requests::headers::insert_header;
-use crate::requests::headers::subagent_header;
-use crate::sse::spawn_response_stream;
-use crate::telemetry::SseTelemetry;
-use codex_client::EncodedJsonBody;
-use codex_client::HttpTransport;
-use codex_client::RequestCompression;
-use codex_client::RequestTelemetry;
-use codex_client::TransportError;
 use codex_protocol::models::ToolResultBody;
->>>>>>> upstream/main:codex-rs/codex-api/src/endpoint/responses.rs
 use codex_protocol::protocol::SessionSource;
 use http::HeaderMap;
 use http::HeaderValue;

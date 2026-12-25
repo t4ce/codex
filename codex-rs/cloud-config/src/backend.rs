@@ -6,12 +6,8 @@ use codex_config::CloudConfigFragment;
 use codex_config::CloudConfigTomlBundle;
 use codex_config::CloudRequirementsFragment;
 use codex_config::CloudRequirementsTomlBundle;
-<<<<<<< HEAD
-=======
 use codex_config::ConfigLayerSource;
 use codex_config::ConfigLayerStack;
-use codex_http_client::HttpClientFactory;
->>>>>>> upstream/main
 use codex_login::CodexAuth;
 use codex_transport::http::HttpClientFactory;
 use std::future::Future;

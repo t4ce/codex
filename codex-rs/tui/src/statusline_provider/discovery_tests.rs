@@ -11,7 +11,7 @@ use codex_app_server_client::CloudOperation;
 use codex_app_server_client::RequestResult;
 use codex_app_server_protocol::ClientRequest;
 use codex_protocol::ThreadId;
-use codex_utils_path_uri::PathUri;
+use codex_utils_paths::path_uri::PathUri;
 use pretty_assertions::assert_eq;
 use serde_json::Value;
 use serde_json::json;

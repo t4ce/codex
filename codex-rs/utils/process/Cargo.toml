@@ -14,7 +14,7 @@ url = { workspace = true }
 webbrowser = { workspace = true }
 
 [target.'cfg(target_os = "trueos")'.dependencies]
-trueos-v = { package = "v", path = "../../../../TRUEOS-Blueprints/crates/trueos-v" }
+trueos-v = { package = "v", path = "../../../../TRUEOS-V" }
 
 [dev-dependencies]
 pretty_assertions = { workspace = true }

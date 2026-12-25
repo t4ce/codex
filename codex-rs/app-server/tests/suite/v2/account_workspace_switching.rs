@@ -826,7 +826,10 @@ async fn saved_logins_sharing_a_workspace_remain_distinct() -> Result<()> {
 
 async fn start_add(
     app: &mut TestAppServer,
-) -> Result<(AccountSessionsAddResponse, codex_http_client::HttpClient)> {
+) -> Result<(
+    AccountSessionsAddResponse,
+    codex_transport::http::HttpClient,
+)> {
     let id = app
         .send_request("accountSession/add", Some(json!({})))
         .await?;

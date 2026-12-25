@@ -136,13 +136,8 @@ impl TrustedAccessContext {
             .runtime_auth
             .as_ref()
             .filter(|_| {
-<<<<<<< HEAD
-                codex_transport::http::classify_openai_api_url(&input.config.chatgpt_base_url)
+                codex_transport::http::classify_openai_api_url(&input.config.client.chatgpt_base_url)
                     != codex_transport::http::OpenAiDestination::Other
-=======
-                codex_http_client::classify_openai_api_url(&input.config.client.chatgpt_base_url)
-                    != codex_http_client::OpenAiDestination::Other
->>>>>>> upstream/main
             })
             .map(|runtime| {
                 (

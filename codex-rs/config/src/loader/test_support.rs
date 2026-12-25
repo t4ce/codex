@@ -25,8 +25,8 @@ use codex_file_system::WalkOptions;
 use codex_file_system::WalkOutcome;
 use codex_file_system::WriteFileOptions;
 use codex_protocol::config_types::TrustLevel;
-use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_path_uri::PathUri;
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
+use codex_utils_paths::path_uri::PathUri;
 use std::collections::HashMap;
 use std::path::Path;
 

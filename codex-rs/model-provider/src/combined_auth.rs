@@ -4,16 +4,7 @@ use std::sync::Arc;
 
 use crate::GatewayAuthManager;
 use crate::auth::ResolvedProviderAuth;
-<<<<<<< HEAD
 use codex_model_provider_info::GatewayOAuthDelivery;
-=======
-use codex_api::AuthError;
-use codex_api::AuthHeaderTelemetry;
-use codex_api::AuthHeadersFuture;
-use codex_api::AuthProvider;
-use codex_api::AuthProviderFuture;
-use codex_api::SharedAuthProvider;
->>>>>>> upstream/main
 use codex_model_provider_info::ModelProviderInfo;
 use codex_model_provider_info::OpenAiDelivery;
 use codex_protocol::error::CodexErr;

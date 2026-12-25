@@ -145,7 +145,7 @@ fn allows_direct_share(config: &Config) -> bool {
         && provider_uses_first_party_auth_path(&config.model_provider)
         && config.model_provider.supports_codex_backend_routes()
         && config.model_provider.gateway_oauth.is_none()
-        && codex_http_client::is_openai_api_url(&config.chatgpt_base_url)
+        && codex_transport::http::is_openai_api_url(&config.chatgpt_base_url)
         && !config.chatgpt_base_url.contains(['?', '#'])
 }
 

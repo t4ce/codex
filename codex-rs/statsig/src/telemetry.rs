@@ -2,9 +2,9 @@
 
 use std::time::Duration;
 
-use codex_api::AuthError;
-use codex_http_client::HttpError;
-use codex_http_client::NetworkPolicyDenied;
+use codex_transport::api::AuthError;
+use codex_transport::http::HttpError;
+use codex_transport::http::NetworkPolicyDenied;
 use codex_otel::MetricsError;
 use codex_runtime_agent_instance::RegistrationError::Rejected;
 use codex_runtime_agent_instance::RuntimeAuthError;

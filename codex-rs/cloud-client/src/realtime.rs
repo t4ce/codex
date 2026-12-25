@@ -6,8 +6,8 @@ use crate::Credentials;
 use crate::Error;
 use crate::MAX_MESSAGE_BYTES;
 use crate::REQUEST_TIMEOUT;
-use codex_websocket_client::WebSocketConnection;
-use codex_websocket_client::WebSocketConnector;
+use codex_transport::websocket::WebSocketConnection;
+use codex_transport::websocket::WebSocketConnector;
 use futures::SinkExt;
 use futures::StreamExt;
 use http::HeaderValue;
@@ -36,7 +36,7 @@ impl Client {
         refreshed: Option<Credentials>,
     ) -> Result<RealtimeConnection, Error> {
         let credentials = refreshed.as_ref().unwrap_or(&self.credentials);
-        let account = codex_http_client::CHATGPT_ACCOUNT_ID_HEADER;
+        let account = codex_transport::http::CHATGPT_ACCOUNT_ID_HEADER;
         if credentials.headers.get(account) != self.credentials.headers.get(account) {
             return Err(Error::InvalidCredentials);
         }

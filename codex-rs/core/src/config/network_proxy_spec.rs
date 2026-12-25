@@ -25,12 +25,8 @@ use codex_network_proxy::normalize_host;
 use codex_network_proxy::validate_policy_against_constraints;
 use codex_protocol::models::PermissionProfile;
 use codex_protocol::protocol::AskForApproval;
-<<<<<<< HEAD
 use codex_utils_paths::path_uri::Platform;
-=======
-use codex_utils_path_uri::Platform;
 use std::collections::HashSet;
->>>>>>> upstream/main
 use std::net::IpAddr;
 use std::sync::Arc;
 

@@ -1590,7 +1590,7 @@ async fn v2_discovery_caches_successes_and_retries_failed_loads(force_reload: bo
         let cache = codex_exec_server::ExecutorCapabilityDiscoveryV2Cache::default();
         let request = codex_exec_server::DiscoverV2CapabilitiesRequest {
             force_reload: false,
-            cwd: codex_utils_path_uri::PathUri::parse("file:///repo")?,
+            cwd: codex_utils_paths::path_uri::PathUri::parse("file:///repo")?,
             sandbox: None,
         };
         let error = cache
@@ -2139,7 +2139,7 @@ async fn v2_discovery_cache_reuses_matching_requests_and_isolates_execution_cont
     let cache = codex_exec_server::ExecutorCapabilityDiscoveryV2Cache::default();
     let request = codex_exec_server::DiscoverV2CapabilitiesRequest {
         force_reload: false,
-        cwd: codex_utils_path_uri::PathUri::from_host_native_path(root.path())?,
+        cwd: codex_utils_paths::path_uri::PathUri::from_host_native_path(root.path())?,
         sandbox: None,
     };
     assert_eq!(

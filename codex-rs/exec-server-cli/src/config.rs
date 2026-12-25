@@ -101,15 +101,11 @@ pub(super) async fn load_exec_server_remote_auth_provider(
     config: &codex_core::config::Config,
     base_url: &str,
     use_agent_identity_auth: bool,
-<<<<<<< HEAD
-) -> anyhow::Result<codex_transport::api::SharedAuthProvider> {
-=======
     plugin_config_builder: Option<ConfigBuilder>,
 ) -> anyhow::Result<(
-    codex_api::SharedAuthProvider,
+    codex_transport::api::SharedAuthProvider,
     Option<Arc<codex_exec_server::ExecutorPluginConfig>>,
 )> {
->>>>>>> upstream/main
     if use_agent_identity_auth {
         read_codex_access_token_from_env().ok_or_else(|| {
             anyhow::anyhow!("CODEX_ACCESS_TOKEN is required when --use-agent-identity-auth is set")

@@ -57,11 +57,6 @@ use codex_attachment_store::AttachmentStore;
 use codex_attachment_store::InlineAttachmentStore;
 use codex_code_mode::CodeModeSessionProvider;
 use codex_code_mode::DisabledCodeModeSessionProvider;
-<<<<<<< HEAD
-#[cfg(not(target_os = "trueos"))]
-use codex_code_mode::ProcessOwnedCodeModeSessionProvider;
-=======
->>>>>>> upstream/main
 use codex_core_plugins::PluginsManager;
 use codex_exec_server::EnvironmentManager;
 use codex_execpolicy::Policy;
@@ -1056,7 +1051,6 @@ impl ThreadManager {
         config: &Config,
         host_program: PathBuf,
     ) -> Arc<dyn CodeModeSessionProvider> {
-<<<<<<< HEAD
         #[cfg(target_os = "trueos")]
         let provider: Arc<dyn CodeModeSessionProvider> = {
             // TRUEOS uses its native interpreter through the shared session contracts.
@@ -1064,23 +1058,9 @@ impl ThreadManager {
             Arc::new(codex_code_mode_quickjs::QuickJsCodeModeSessionProvider::default())
         };
         #[cfg(not(target_os = "trueos"))]
-        let provider: Arc<dyn CodeModeSessionProvider> =
-            if config.features.enabled(Feature::CodeModeHostGrpc) {
-                Arc::new(
-                crate::code_mode_host::ProcessOwnedGrpcCodeModeSessionProvider::with_host_program(
-                    host_program,
-                ),
-            )
-            } else {
-                Arc::new(ProcessOwnedCodeModeSessionProvider::with_host_program(
-                    host_program,
-                ))
-            };
-=======
         let provider = Arc::new(ProcessOwnedGrpcCodeModeSessionProvider::with_host_program(
             host_program,
         ));
->>>>>>> upstream/main
         if config
             .features
             .enabled(Feature::CodeModeHostOutputTruncation)

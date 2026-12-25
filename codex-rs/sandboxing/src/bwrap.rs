@@ -3,17 +3,13 @@ use codex_protocol::models::PermissionProfile;
 use codex_protocol::permissions::FileSystemPolicyProjection;
 use codex_protocol::permissions::FileSystemSandboxKind;
 use codex_protocol::permissions::FileSystemSandboxPolicy;
-<<<<<<< HEAD
 use codex_utils_paths::absolute_path::AbsolutePathBuf;
-=======
-use codex_utils_absolute_path::AbsolutePathBuf;
 use rustix::fs::AtFlags;
 use rustix::fs::StatVfsMountFlags;
 use rustix::fs::StatxAttributes;
 use rustix::fs::StatxFlags;
 use std::cell::OnceCell;
 use std::collections::HashSet;
->>>>>>> upstream/main
 use std::ffi::CString;
 use std::io;
 use std::io::ErrorKind;

@@ -37,7 +37,7 @@ use std::sync::OnceLock;
 
 mod selection;
 
-pub(crate) const RETRY_MARKER: &str = codex_api::CYBER_FALLBACK_CLIENT_METADATA_KEY;
+pub(crate) const RETRY_MARKER: &str = codex_transport::api::CYBER_FALLBACK_CLIENT_METADATA_KEY;
 pub(super) const POLICY: CyberFallbackPolicy = CyberFallbackPolicy::DaybreakBlueV1;
 pub(crate) const TARGET_PROGRAM: CyberAccessProgram = selection::TARGET_PROGRAM;
 
@@ -75,7 +75,7 @@ pub(crate) fn mark_request(
     route: Option<&RetryRoute>,
     owner: Option<&AuthOwner>,
     model: &str,
-    programs: Option<codex_api::AccessPrograms>,
+    programs: Option<codex_transport::api::AccessPrograms>,
     metadata: &mut Option<HashMap<String, String>>,
 ) -> Result<(), CodexErr> {
     if let Some(metadata) = metadata {

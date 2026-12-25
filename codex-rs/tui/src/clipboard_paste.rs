@@ -13,11 +13,7 @@ mod wsl_image;
 use std::collections::HashMap;
 use std::path::Path;
 use std::path::PathBuf;
-<<<<<<< HEAD
-#[cfg(all(feature = "system-clipboard", not(target_os = "android")))]
-=======
 use std::sync::Mutex;
->>>>>>> upstream/main
 use tempfile::Builder;
 
 pub(crate) const MAX_PASTED_IMAGE_BYTES: u64 = 1024 * 1024 * 1024;
@@ -115,8 +111,6 @@ impl PastedImages {
 }
 
 #[derive(Debug, Clone)]
-// Preserve the error contract for future platform integration.
-#[cfg_attr(not(feature = "system-clipboard"), allow(dead_code))]
 pub enum PasteImageError {
     ClipboardUnavailable(String),
     NoImage(String),
@@ -126,6 +120,13 @@ pub enum PasteImageError {
     TimedOut,
     #[cfg(target_os = "linux")]
     Cancelled,
+}
+
+#[derive(Debug, Clone)]
+pub struct PastedImageInfo {
+    pub width: u32,
+    pub height: u32,
+    pub encoded_format: EncodedImageFormat,
 }
 
 impl PasteImageError {
@@ -173,27 +174,12 @@ impl EncodedImageFormat {
     }
 }
 
-<<<<<<< HEAD
-#[derive(Debug, Clone)]
-pub struct PastedImageInfo {
-    pub width: u32,
-    pub height: u32,
-    pub encoded_format: EncodedImageFormat, // Always PNG for now.
-}
-
-/// Capture image from system clipboard, encode to PNG, and return bytes + info.
-#[cfg(all(feature = "system-clipboard", not(target_os = "android")))]
-pub fn paste_image_as_png() -> Result<(Vec<u8>, PastedImageInfo), PasteImageError> {
-    let _span = tracing::debug_span!("paste_image_as_png").entered();
-    tracing::debug!("attempting clipboard image read");
-=======
 /// Recognize the first image before checking model support so text pastes still fall back.
-#[cfg(not(target_os = "android"))]
+#[cfg(all(feature = "system-clipboard", not(target_os = "android")))]
 pub(crate) fn read_clipboard_images(
     keep_reading: impl Fn() -> bool + Copy,
 ) -> Result<impl Iterator<Item = image::DynamicImage>, PasteImageError> {
     let _span = tracing::debug_span!("read_clipboard_images").entered();
->>>>>>> upstream/main
     let mut clipboard = arboard::Clipboard::new()
         .map_err(|e| PasteImageError::ClipboardUnavailable(e.to_string()))?;
     let files = clipboard.get().file_list().unwrap_or_default();
@@ -235,7 +221,7 @@ pub(crate) fn stage_images(
 }
 
 /// A clipboard bitmap may be a preview of the copied files. Use it only if none decode.
-#[cfg(not(target_os = "android"))]
+#[cfg(all(feature = "system-clipboard", not(target_os = "android")))]
 fn clipboard_images(
     files: impl IntoIterator<Item = PathBuf>,
     bitmap: impl FnOnce() -> Result<image::DynamicImage, PasteImageError>,
@@ -254,13 +240,8 @@ fn clipboard_images(
     Ok(std::iter::once(first).chain(images))
 }
 
-<<<<<<< HEAD
 #[cfg(all(feature = "system-clipboard", not(target_os = "android")))]
-fn read_clipboard_image(
-=======
-#[cfg(not(target_os = "android"))]
 fn read_clipboard_bitmap(
->>>>>>> upstream/main
     clipboard: &mut arboard::Clipboard,
 ) -> Result<image::DynamicImage, PasteImageError> {
     #[cfg(target_os = "macos")]
@@ -300,65 +281,26 @@ fn read_clipboard_bitmap(
     Ok(image::DynamicImage::ImageRgba8(rgba))
 }
 
-<<<<<<< HEAD
-/// Retain the image paste entry point when the system backend is unavailable.
+/// Android/Termux and builds without the optional system backend retain a clear error path.
 #[cfg(any(not(feature = "system-clipboard"), target_os = "android"))]
-pub fn paste_image_as_png() -> Result<(Vec<u8>, PastedImageInfo), PasteImageError> {
-=======
-/// Android/Termux does not support arboard; return a clear error.
-#[cfg(target_os = "android")]
 pub(crate) fn read_clipboard_images(
     _keep_reading: impl Fn() -> bool,
 ) -> Result<std::iter::Empty<image::DynamicImage>, PasteImageError> {
->>>>>>> upstream/main
     Err(PasteImageError::ClipboardUnavailable(
         "system clipboard backend unavailable in this build".into(),
     ))
 }
 
-<<<<<<< HEAD
-/// Convenience: write to a temp file and return its path + info.
-#[cfg(all(feature = "system-clipboard", not(target_os = "android")))]
-pub fn paste_image_to_temp_png() -> Result<(PathBuf, PastedImageInfo), PasteImageError> {
-    // First attempt: read image from system clipboard via arboard (native paths or image data).
-    match paste_image_as_png() {
-        Ok((png, info)) => {
-            // Create a unique temporary file with a .png suffix to avoid collisions.
-            let tmp = Builder::new()
-                .prefix("codex-clipboard-")
-                .suffix(".png")
-                .tempfile()
-                .map_err(|e| PasteImageError::IoError(e.to_string()))?;
-            std::fs::write(tmp.path(), &png)
-                .map_err(|e| PasteImageError::IoError(e.to_string()))?;
-            // Persist the file (so it remains after the handle is dropped) and return its PathBuf.
-            let (_file, path) = tmp
-                .keep()
-                .map_err(|e| PasteImageError::IoError(e.error.to_string()))?;
-            Ok((path, info))
-        }
-        Err(e) => {
-            #[cfg(target_os = "linux")]
-            {
-                try_wsl_clipboard_fallback(&e).or(Err(e))
-            }
-            #[cfg(not(target_os = "linux"))]
-            {
-                Err(e)
-            }
-        }
-    }
-}
-=======
 // WinForms can read bitmaps in both Windows PowerShell 5.1 and PowerShell 7.
 // Return bytes so no Windows temp files are needed, even for a rejected paste.
-#[cfg(any(target_os = "linux", all(test, windows)))]
+#[cfg(all(
+    feature = "system-clipboard",
+    any(target_os = "linux", all(test, windows))
+))]
 const WSL_IMAGE_SCRIPT: &str = include_str!("../assets/wsl_clipboard_image.ps1");
->>>>>>> upstream/main
 
 /// WSL can read the Windows clipboard even when arboard cannot.
-#[cfg(target_os = "linux")]
-#[cfg(feature = "system-clipboard")]
+#[cfg(all(target_os = "linux", feature = "system-clipboard"))]
 fn try_wsl_clipboard_fallback(
     error: PasteImageError,
     deadline: std::time::Instant,
@@ -377,76 +319,6 @@ fn try_wsl_clipboard_fallback(
     }
 
     tracing::debug!("attempting Windows PowerShell clipboard fallback");
-<<<<<<< HEAD
-    let Some(win_path) = try_dump_windows_clipboard_image() else {
-        return Err(error.clone());
-    };
-
-    tracing::debug!("powershell produced path: {}", win_path);
-    let Some(mapped_path) = convert_windows_path_to_wsl(&win_path) else {
-        return Err(error.clone());
-    };
-
-    let Ok((w, h)) = image::image_dimensions(&mapped_path) else {
-        return Err(error.clone());
-    };
-
-    // Return the mapped path directly without copying.
-    // The file will be read and base64-encoded during serialization.
-    Ok((
-        mapped_path,
-        PastedImageInfo {
-            width: w,
-            height: h,
-            encoded_format: EncodedImageFormat::Png,
-        },
-    ))
-}
-
-/// Try to call a Windows PowerShell command (several common names) to save the
-/// clipboard image to a temporary PNG and return the Windows path to that file.
-/// Returns None if no command succeeded or no image was present.
-#[cfg(target_os = "linux")]
-#[cfg(feature = "system-clipboard")]
-fn try_dump_windows_clipboard_image() -> Option<String> {
-    // Powershell script: save image from clipboard to a temp png and print the path.
-    // Force UTF-8 output to avoid encoding issues between powershell.exe (UTF-16LE default)
-    // and pwsh (UTF-8 default).
-    let script = r#"[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $img = Get-Clipboard -Format Image; if ($img -ne $null) { $p=[System.IO.Path]::GetTempFileName(); $p = [System.IO.Path]::ChangeExtension($p,'png'); $img.Save($p,[System.Drawing.Imaging.ImageFormat]::Png); Write-Output $p } else { exit 1 }"#;
-
-    for cmd in ["powershell.exe", "pwsh", "powershell"] {
-        match std::process::Command::new(cmd)
-            .args(["-NoProfile", "-Command", script])
-            .output()
-        {
-            // Executing PowerShell command
-            Ok(output) => {
-                if output.status.success() {
-                    // Decode as UTF-8 (forced by the script above).
-                    let win_path = String::from_utf8_lossy(&output.stdout).trim().to_string();
-                    if !win_path.is_empty() {
-                        tracing::debug!("{} saved clipboard image to {}", cmd, win_path);
-                        return Some(win_path);
-                    }
-                } else {
-                    tracing::debug!("{} returned non-zero status", cmd);
-                }
-            }
-            Err(err) => {
-                tracing::debug!("{} not executable: {}", cmd, err);
-            }
-        }
-    }
-    None
-}
-
-#[cfg(any(not(feature = "system-clipboard"), target_os = "android"))]
-pub fn paste_image_to_temp_png() -> Result<(PathBuf, PastedImageInfo), PasteImageError> {
-    // Keep error consistent with paste_image_as_png.
-    Err(PasteImageError::ClipboardUnavailable(
-        "system clipboard backend unavailable in this build".into(),
-    ))
-=======
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
@@ -503,7 +375,22 @@ exec "$exe" "$@"
         }
     }
     Err(error)
->>>>>>> upstream/main
+}
+
+/// Retain the image paste entry point when the system backend is unavailable.
+#[cfg(any(not(feature = "system-clipboard"), target_os = "android"))]
+pub fn paste_image_as_png() -> Result<(Vec<u8>, PastedImageInfo), PasteImageError> {
+    Err(PasteImageError::ClipboardUnavailable(
+        "system clipboard backend unavailable in this build".into(),
+    ))
+}
+
+/// Retain the temporary-file paste entry point when the system backend is unavailable.
+#[cfg(any(not(feature = "system-clipboard"), target_os = "android"))]
+pub fn paste_image_to_temp_png() -> Result<(PathBuf, PastedImageInfo), PasteImageError> {
+    Err(PasteImageError::ClipboardUnavailable(
+        "system clipboard backend unavailable in this build".into(),
+    ))
 }
 
 /// Normalize pasted text for a single-line search query.

@@ -5,14 +5,10 @@ use codex_protocol::permissions::FileSystemAccessMode;
 use codex_protocol::permissions::FileSystemPath;
 use codex_protocol::permissions::FileSystemSandboxEntry;
 use codex_protocol::permissions::FileSystemSpecialPath;
-<<<<<<< HEAD
-use codex_utils_paths::path_uri::PathUri;
-=======
 use codex_protocol::permissions::PROTECTED_METADATA_PATH_NAMES;
-use codex_utils_path_uri::PathUri;
+use codex_utils_paths::path_uri::PathUri;
 use serde::Serialize;
 use serde::Serializer;
->>>>>>> upstream/main
 use std::collections::HashSet;
 use std::num::NonZeroUsize;
 

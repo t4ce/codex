@@ -43,8 +43,8 @@ use codex_protocol::permissions::NetworkSandboxPolicy;
 use codex_protocol::permissions::ReadDenyMatcher;
 use codex_protocol::protocol::AskForApproval;
 use codex_protocol::protocol::SandboxPolicy;
-use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_path_uri::PathUri;
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
+use codex_utils_paths::path_uri::PathUri;
 use core_test_support::PathBufExt;
 use core_test_support::PathExt;
 use core_test_support::TempDirExt;
@@ -370,7 +370,7 @@ async fn persisted_permissions_initialize_proxy_with_expandable_managed_allowlis
         .with_exec_policy_network_rules(&rules)?;
     let state = spec.build_state_with_audit_metadata(
         Default::default(),
-        codex_utils_path_uri::Platform::native(),
+        codex_utils_paths::path_uri::Platform::native(),
         codex_network_proxy::LocalBindingPolicy::DefaultFalse,
     )?;
     let proxy = codex_network_proxy::NetworkProxy::builder()

@@ -814,7 +814,7 @@ async fn thread_start_accepts_absolute_runtime_workspace_roots() -> Result<()> {
     let invalid_id = mcp
         .send_thread_start_request(ThreadStartParams {
             runtime_workspace_roots: Some(vec![
-                codex_utils_path_uri::LegacyAppPathString::from_string("relative"),
+                codex_utils_paths::path_uri::LegacyAppPathString::from_string("relative"),
             ]),
             ..Default::default()
         })

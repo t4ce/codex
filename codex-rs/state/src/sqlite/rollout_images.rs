@@ -8,7 +8,7 @@ use crate::migrations::runtime_rollout_images_migrator;
 use crate::telemetry::DbKind;
 use codex_protocol::SessionId;
 use codex_protocol::ThreadId;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use sqlx::Sqlite;
 use sqlx::SqlitePool;
 use sqlx::Transaction;

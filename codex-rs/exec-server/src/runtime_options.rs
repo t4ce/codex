@@ -49,7 +49,9 @@ impl ExecServerRuntimeOptions {
                 codex_self_exe: None,
                 codex_linux_sandbox_exe: None,
                 linux_sandbox_pid_namespace: LinuxSandboxPidNamespace::default(),
+                linux_sandbox_transparent_tcp: false,
                 proxy_private_ips_via_upstream: false,
+                tcp_upstream_proxy: None,
                 prefer_mxc: None,
             });
         }

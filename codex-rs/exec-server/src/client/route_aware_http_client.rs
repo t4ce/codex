@@ -8,14 +8,6 @@
 use std::time::Duration;
 
 use codex_exec_server_protocol::JSONRPCErrorError;
-<<<<<<< HEAD
-=======
-use codex_http_client::ClientRouteClass;
-use codex_http_client::HttpClientFactory;
-use codex_http_client::RouteAwareClientPool;
-use codex_http_client::RouteAwareRequestError;
-use codex_http_client::is_openai_api_url;
->>>>>>> upstream/main
 use codex_protocol::shell_environment::CODEX_EXEC_SERVER_NOISE_AUTH_TOKEN_ENV_VAR;
 use codex_protocol::shell_environment::OPENAI_FEDERATION_RULE_ID_ENV_VAR;
 use codex_protocol::shell_environment::OPENAI_IDENTITY_TOKEN_FILE_ENV_VAR;
@@ -24,6 +16,7 @@ use codex_transport::http::ClientRouteClass;
 use codex_transport::http::HttpClientFactory;
 use codex_transport::http::RouteAwareClientPool;
 use codex_transport::http::RouteAwareRequestError;
+use codex_transport::http::is_openai_api_url;
 use futures::FutureExt;
 use futures::StreamExt;
 use futures::future::BoxFuture;
@@ -214,7 +207,7 @@ impl RouteAwareHttpRequestRunner {
             }
         }
 
-        let request_span = codex_http_client::span_with_request_ids!(
+        let request_span = codex_transport::span_with_request_ids!(
             tracing::Level::INFO,
             "codex.exec_server.http_request",
             otel.kind = "client",

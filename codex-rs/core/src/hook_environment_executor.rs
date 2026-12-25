@@ -20,8 +20,8 @@ use codex_hooks::HookEnvironmentExecutor;
 use codex_hooks::Hooks;
 use codex_network_proxy::NetworkProxy;
 use codex_protocol::models::PermissionProfile;
-use codex_utils_path_uri::LegacyAppPathString;
-use codex_utils_path_uri::PathUri;
+use codex_utils_paths::path_uri::LegacyAppPathString;
+use codex_utils_paths::path_uri::PathUri;
 use futures::FutureExt;
 use futures::future::BoxFuture;
 

@@ -943,8 +943,8 @@ async fn rejection_of_a_reply_cannot_answer_a_request_with_the_same_id() -> anyh
     use std::sync::Arc;
 
     use codex_exec_server::RouteAwareHttpClient;
-    use codex_http_client::HttpClientFactory;
-    use codex_http_client::OutboundProxyPolicy;
+    use codex_transport::http::HttpClientFactory;
+    use codex_transport::http::OutboundProxyPolicy;
     use rmcp::model::JsonRpcMessage;
     use rmcp::transport::streamable_http_client::StreamableHttpClient;
     use rmcp::transport::streamable_http_client::StreamableHttpPostResponse;
@@ -1186,8 +1186,8 @@ struct Reply404Fixture {
 
 async fn start_reply_404_fixture(config: Reply404FixtureConfig) -> anyhow::Result<Reply404Fixture> {
     use codex_exec_server::RouteAwareHttpClient;
-    use codex_http_client::HttpClientFactory;
-    use codex_http_client::OutboundProxyPolicy;
+    use codex_transport::http::HttpClientFactory;
+    use codex_transport::http::OutboundProxyPolicy;
     use rmcp::model::ClientCapabilities;
     use rmcp::model::Implementation;
     use rmcp::model::InitializeRequestParams;

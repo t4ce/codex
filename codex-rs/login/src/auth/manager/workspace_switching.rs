@@ -2,14 +2,9 @@
 //! Refresh credentials remain owned by the existing auth store.
 
 use super::*;
-<<<<<<< HEAD
 use codex_transport::http::ClientRouteClass;
 use codex_transport::http::RouteAwareClientPool;
-=======
 use crate::auth::storage::AuthDocument;
-use codex_http_client::ClientRouteClass;
-use codex_http_client::RouteAwareClientPool;
->>>>>>> upstream/main
 use serde_json::json;
 use std::io;
 

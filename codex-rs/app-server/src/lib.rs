@@ -1472,9 +1472,8 @@ async fn init_sqlite_state_db_with_fresh_start_on_corruption(
             }
 
             if !attempted_backups.insert(database_path.clone()) {
-<<<<<<< HEAD
-                return Err(anyhow::anyhow!(
-                    "failed to initialize sqlite state runtime after preserving the damaged database: {err}"
+                return Err(err.context(
+                    "failed to initialize sqlite state runtime after preserving the damaged database"
                 ));
             }
 
@@ -1485,13 +1484,6 @@ async fn init_sqlite_state_db_with_fresh_start_on_corruption(
                 database_path.display()
             ));
             #[cfg(not(target_os = "trueos"))]
-=======
-                return Err(err.context(
-                    "failed to initialize sqlite state runtime after moving damaged database file into a backup folder"
-                ));
-            }
-
->>>>>>> upstream/main
             emit_state_db_backup_warning(&format!(
                 "Codex local database at {} appears damaged. Moving it into a backup folder so the app server can rebuild it from saved data.",
                 database_path.display()
@@ -1499,15 +1491,9 @@ async fn init_sqlite_state_db_with_fresh_start_on_corruption(
             let backups = codex_state::backup_runtime_db_for_fresh_start(database_path.as_path())
                 .await
                 .map_err(|backup_err| {
-<<<<<<< HEAD
                     anyhow::anyhow!(
                         "failed to preserve damaged sqlite state database: {backup_err}; original error: {original_error}"
                     )
-=======
-                    err.context(format!(
-                        "failed to move damaged sqlite state database files into a backup folder: {backup_err}"
-                    ))
->>>>>>> upstream/main
                 })?;
             for backup in &backups {
                 emit_state_db_backup_warning(&format!(
@@ -1519,30 +1505,14 @@ async fn init_sqlite_state_db_with_fresh_start_on_corruption(
         }
     })
     .await;
-<<<<<<< HEAD
-    let state_db = result?;
-    let recovered_databases = recovered_sqlite_databases(&backups);
-=======
     // A later database can fail after a successful backup. Keep its location
     // in the error even when the host cannot display a recovery notice.
     let state_db = result.map_err(|err| {
         backups.iter().fold(err, |err, backup| {
-            err.context(format!("Backed up {}", backup.backup_path.display()))
+            err.context(format!("Backed up {}", backup.backup))
         })
     })?;
-    let mut recovered_databases = Vec::new();
-    let mut backup_folders = HashSet::new();
-    for backup in backups {
-        if let Some(folder) = backup.backup_path.parent()
-            && backup_folders.insert(folder.to_path_buf())
-        {
-            recovered_databases.push(RecoveredSqliteDatabase {
-                database_path: backup.original_path.display().to_string(),
-                backup_folder: folder.display().to_string(),
-            });
-        }
-    }
->>>>>>> upstream/main
+    let recovered_databases = recovered_sqlite_databases(&backups);
     let recovery_notice = sqlite_recovery_notice(&recovered_databases);
     if let Some(notice) = &recovery_notice {
         emit_state_db_backup_warning(SQLITE_RECOVERY_CONFIG_WARNING_SUMMARY);

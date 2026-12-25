@@ -12,6 +12,7 @@ doctest = false
 workspace = true
 
 [dependencies]
+codex-transport = { workspace = true }
 anyhow = { workspace = true }
 bytes = { workspace = true }
 codex-api = { workspace = true }

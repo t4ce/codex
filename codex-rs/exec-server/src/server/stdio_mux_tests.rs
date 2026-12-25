@@ -11,7 +11,7 @@ use crate::rpc::SESSION_ALREADY_ATTACHED_ERROR_CODE;
 use crate::server::transport::StdioMode;
 use crate::server::transport::run_stdio;
 use bytes::Bytes;
-use codex_utils_path_uri::PathUri;
+use codex_utils_paths::path_uri::PathUri;
 use pretty_assertions::assert_eq;
 use serde_json::Value;
 use serde_json::json;

@@ -16,6 +16,8 @@ workspace = true
 default = []
 # TRUEOS: built-in Google Gemini provider and its wire protocol.
 googleauth = []
+# TRUEOS: built-in DeepSeek Responses provider.
+deepseek = []
 
 [dependencies]
 codex-transport = { workspace = true }

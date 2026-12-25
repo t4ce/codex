@@ -8,7 +8,7 @@ use crate::app_event::OverviewThreads;
 use crate::backend_id::BackendId;
 use codex_app_server_client::AppServerRequestHandle;
 use codex_protocol::ThreadId;
-use codex_utils_path::write_atomically;
+use codex_utils_paths::write_atomically;
 use futures::StreamExt;
 use sha2::Digest;
 use sha2::Sha256;

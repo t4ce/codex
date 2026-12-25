@@ -2,10 +2,10 @@ use std::collections::BTreeMap;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use codex_http_client::DestinationPolicy;
-use codex_http_client::HttpClientFactory;
-use codex_http_client::NetworkPolicyController;
-use codex_http_client::OutboundProxyPolicy;
+use codex_transport::http::DestinationPolicy;
+use codex_transport::http::HttpClientFactory;
+use codex_transport::http::NetworkPolicyController;
+use codex_transport::http::OutboundProxyPolicy;
 use pretty_assertions::assert_eq;
 use serde_json::Value;
 use serde_json::json;

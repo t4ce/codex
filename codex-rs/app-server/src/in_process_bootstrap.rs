@@ -39,7 +39,7 @@ impl EmbeddedNetworkPolicy {
             crate::config_manager::application_network::destination_policy(application.as_ref()),
         ) {
             return Err(IoError::other(
-                codex_http_client::NetworkPolicyDenied::Revoked,
+                codex_transport::http::NetworkPolicyDenied::Revoked,
             ));
         }
         Ok(())

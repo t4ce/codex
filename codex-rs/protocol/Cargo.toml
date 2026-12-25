@@ -19,9 +19,9 @@ codex-async-utils = { workspace = true }
 codex-execpolicy-rules = { workspace = true }
 codex-extension-items = { workspace = true }
 codex-network-foundation = { workspace = true }
+codex-network-policy-types = { workspace = true }
 codex-network-proxy = { workspace = true }
 codex-utils-paths = { workspace = true }
-codex-transport = { workspace = true }
 codex-utils-cached-str = { workspace = true }
 codex-utils-image = { workspace = true }
 codex-utils-json-equality = { workspace = true }

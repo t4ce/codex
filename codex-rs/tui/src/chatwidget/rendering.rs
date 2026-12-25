@@ -462,6 +462,7 @@ impl ChatWidget {
             }
             options.warning_count = self.warning_display_state.count;
             options.textarea_right_reserve = right_reserve;
+            #[cfg(not(target_os = "trueos"))]
             if let Some(pet) = &self.ambient_pet
                 && pet.image_protocol() == Some(crate::pets::ImageProtocol::Sixel)
                 && self.bottom_pane.no_modal_or_popup_active()

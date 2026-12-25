@@ -6,11 +6,7 @@ use crate::service::CLOUD_CONFIG_BUNDLE_TIMEOUT;
 use crate::service::CloudConfigBundleService;
 use codex_config::CloudConfigBundleLoader;
 use codex_config::ConfigRequirementsToml;
-<<<<<<< HEAD
-=======
 use codex_config::ConfigServerResolution;
-use codex_http_client::HttpClientFactory;
->>>>>>> upstream/main
 use codex_login::AuthConfig;
 use codex_login::AuthManager;
 use codex_login::CodexAuth;
@@ -274,17 +270,9 @@ pub async fn managed_config_bundle_loader_for_auth(
         return Ok(CloudConfigBundleLoader::default());
     }
 
-<<<<<<< HEAD
-    let base_url = config
-        .chatgpt_base_url
-        .as_deref()
-        .unwrap_or("https://chatgpt.com/backend-api/");
-    codex_transport::http::validate_https_endpoint_url(base_url, "ChatGPT policy endpoint")
-=======
     let fedramp = auth.is_fedramp_account();
     let base_url = crate::backend::policy_base_url(config.chatgpt_base_url.as_deref(), fedramp);
-    codex_http_client::validate_https_endpoint_url(base_url, "ChatGPT policy endpoint")
->>>>>>> upstream/main
+    codex_transport::http::validate_https_endpoint_url(base_url, "ChatGPT policy endpoint")
         .map_err(std::io::Error::other)?;
     let mut client = codex_backend_client::Client::new_without_redirects(
         base_url,

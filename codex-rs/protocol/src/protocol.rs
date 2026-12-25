@@ -3292,7 +3292,7 @@ pub struct ImageGenerationBeginEvent {
 pub struct ImageGenerationEndEvent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub saved_path_uri: Option<Box<codex_utils_path_uri::EnvironmentPathUri>>,
+    pub saved_path_uri: Option<Box<codex_utils_paths::path_uri::EnvironmentPathUri>>,
     pub call_id: String,
     pub status: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -4287,7 +4287,7 @@ pub struct StreamInfoEvent {
 pub struct PatchApplyBeginEvent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub environment_cwd: Option<codex_utils_path_uri::RegisteredPath>,
+    pub environment_cwd: Option<codex_utils_paths::path_uri::RegisteredPath>,
     /// Identifier so this can be paired with the PatchApplyEnd event.
     pub call_id: String,
     /// Turn ID that this patch belongs to.
@@ -4304,7 +4304,7 @@ pub struct PatchApplyBeginEvent {
 pub struct PatchApplyUpdatedEvent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub environment_cwd: Option<codex_utils_path_uri::RegisteredPath>,
+    pub environment_cwd: Option<codex_utils_paths::path_uri::RegisteredPath>,
     /// Identifier for the originating `apply_patch` tool call.
     pub call_id: String,
     /// Structured file changes parsed from the model-generated patch input so far.
@@ -4315,7 +4315,7 @@ pub struct PatchApplyUpdatedEvent {
 pub struct PatchApplyEndEvent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub environment_cwd: Option<codex_utils_path_uri::RegisteredPath>,
+    pub environment_cwd: Option<codex_utils_paths::path_uri::RegisteredPath>,
     /// Identifier for the PatchApplyBegin that finished.
     pub call_id: String,
     /// Turn ID that this patch belongs to.

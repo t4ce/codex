@@ -115,7 +115,7 @@ use codex_connectors::ConnectorSnapshot;
 use codex_connectors::PluginConnectorSource;
 use codex_features::RuntimeAuthMode;
 use codex_hooks::plugin_hook_declarations;
-use codex_http_client::HttpClientFactory;
+use codex_transport::http::HttpClientFactory;
 use codex_login::AuthManager;
 use codex_login::CodexAuth;
 use codex_plugin::AppConnectorId;
@@ -136,8 +136,8 @@ use codex_skills::SkillRootSnapshots;
 use codex_tools::DiscoverablePluginInfo;
 use codex_tools::DiscoverableTool;
 use codex_tools::filter_request_plugin_install_discoverable_tools_for_client;
-use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_path_uri::PathUri;
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
+use codex_utils_paths::path_uri::PathUri;
 use codex_utils_plugins::PluginIdentity;
 use codex_utils_plugins::PluginSkillRoot;
 use std::collections::BTreeSet;
@@ -260,8 +260,8 @@ impl PluginsConfigInput {
         signing_key_cache: Arc<SigningKeyCache>,
     ) -> RemotePluginServiceConfig {
         let runtime_auth = runtime_auth.filter(|_| {
-            codex_http_client::classify_openai_api_url(&self.chatgpt_base_url)
-                != codex_http_client::OpenAiDestination::Other
+            codex_transport::http::classify_openai_api_url(&self.chatgpt_base_url)
+                != codex_transport::http::OpenAiDestination::Other
         });
         let mut config = RemotePluginServiceConfig::with_cached_clients(
             self.chatgpt_base_url.clone(),

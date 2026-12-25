@@ -503,7 +503,7 @@ mod tests {
     fn streamed_rename_uses_the_executors_path_convention() {
         use codex_protocol::protocol::FileChange;
         use codex_protocol::protocol::PatchApplyUpdatedEvent;
-        use codex_utils_path_uri::RegisteredPath;
+        use codex_utils_paths::path_uri::RegisteredPath;
 
         for (dir, expected) in [
             ("D:/repo", "env://build//server/share/new.txt"),

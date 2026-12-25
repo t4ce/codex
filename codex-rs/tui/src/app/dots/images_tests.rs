@@ -36,7 +36,7 @@ async fn a_late_download_failure_cannot_erase_a_recovered_upload() -> Result<()>
     );
     app.request_dot_previews(&tui);
     // The server's deadline belongs to the file, even if the view cancels its download.
-    let retry = codex_http_client::RetryAfter::from_header("20").unwrap();
+    let retry = codex_transport::http::RetryAfter::from_header("20").unwrap();
     let cache = &mut app.threads.dots.room.as_mut().unwrap().previews;
     cache.deadlines["id"].send_replace(Some(retry));
     cache.jobs.remove("id");

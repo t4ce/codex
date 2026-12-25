@@ -9,12 +9,8 @@ use codex_app_server_protocol::AccountUpdateReason;
 use codex_backend_client::AccountEntry;
 use codex_cloud_config::configured_discovery_url;
 use codex_config::ConfigLoadError;
-<<<<<<< HEAD
-=======
 use codex_core::config::ProjectLayers::FromSession;
 use codex_core::config::ProjectLayers::Refreshed;
-use codex_http_client::NetworkPolicyDenied;
->>>>>>> upstream/main
 use codex_login::RefreshTokenError;
 use codex_login::WorkspaceRouting;
 use codex_login::WorkspaceRoutingRequest;

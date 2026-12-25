@@ -171,7 +171,7 @@ async fn capture_preserves_the_proxy_environment_bound_by_build_exec_request() -
         .replace_config_state(ConfigState::new(
             config,
             Default::default(),
-            codex_utils_path_uri::Platform::native(),
+            codex_utils_paths::path_uri::Platform::native(),
         )?)
         .await?;
     let after_reload = prepare_proxy_capture(&cwd, &proxy, /*environment_id*/ None).await?;

@@ -670,7 +670,7 @@ async fn review_execution_uses_frozen_profile_window(capture_enabled: bool) {
 
 #[tokio::test]
 async fn sampling_guard_maps_optional_engine_timing_and_freezes_profile() {
-    let durations = |(ttft, generation)| codex_api::ResponseEngineDurations {
+    let durations = |(ttft, generation)| codex_transport::api::ResponseEngineDurations {
         ttft: Duration::from_millis(ttft),
         generation: Duration::from_millis(generation),
     };

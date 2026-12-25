@@ -20,7 +20,7 @@ use crate::protocol::v2::TurnStartedNotification;
 use crate::protocol::v2::TurnStatus;
 use codex_protocol::models::FunctionCallOutputBody;
 use codex_protocol::models::FunctionCallOutputContentItem;
-use codex_utils_path_uri::LegacyAppPathString;
+use codex_utils_paths::path_uri::LegacyAppPathString;
 use pretty_assertions::assert_eq;
 
 #[test]

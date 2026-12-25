@@ -95,11 +95,8 @@ use codex_rmcp_client::StreamableHttpBearerToken;
 use codex_rmcp_client::StreamableHttpRedirectMode;
 use codex_rmcp_client::ToolWithConnectorId;
 use codex_rmcp_client::is_authentication_required_error;
-<<<<<<< HEAD
 use codex_transport::api::SharedAuthProvider;
-=======
 use codex_rmcp_client::startup_http_status;
->>>>>>> upstream/main
 use futures::future::BoxFuture;
 use futures::future::FutureExt;
 use futures::future::Shared;
@@ -974,7 +971,7 @@ pub(crate) async fn list_tools_for_client_uncached(
                 if let Some(model) = model {
                     let meta = params.get_or_insert_default().meta.get_or_insert_default();
                     meta.insert(
-                        codex_api::X_CODEX_TURN_METADATA_HEADER.into(),
+                        codex_transport::api::X_CODEX_TURN_METADATA_HEADER.into(),
                         serde_json::json!({"model": model}),
                     );
                 }

@@ -13,8 +13,8 @@ use super::FileSystemSpecialPath;
 use super::PROTECTED_METADATA_PATH_NAMES;
 use super::local_temporary_directories;
 use super::path_access::PathAccessMatcher;
-use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_path_uri::PathUri;
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
+use codex_utils_paths::path_uri::PathUri;
 use std::borrow::Cow;
 #[cfg(target_os = "macos")]
 use std::ffi::CString;

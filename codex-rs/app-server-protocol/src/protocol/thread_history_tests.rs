@@ -65,9 +65,9 @@ use codex_protocol::user_input::ByteRange;
 use codex_protocol::user_input::TextElement;
 use codex_protocol::user_input::UserInput as CoreUserInput;
 use codex_rollout::CompactedItem;
-use codex_utils_absolute_path::test_support::PathBufExt;
-use codex_utils_absolute_path::test_support::test_path_buf;
-use codex_utils_path_uri::LegacyAppPathString;
+use codex_utils_paths::absolute_path::test_support::PathBufExt;
+use codex_utils_paths::absolute_path::test_support::test_path_buf;
+use codex_utils_paths::path_uri::LegacyAppPathString;
 use pretty_assertions::assert_eq;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -632,8 +632,8 @@ fn indexed_items_stay_with_their_turn_after_rollback() {
 
 #[test]
 fn rebuilds_extension_image_generation_item_from_persisted_completion() {
-    use codex_utils_path_uri::EnvironmentPathUri;
-    use codex_utils_path_uri::PathUri;
+    use codex_utils_paths::path_uri::EnvironmentPathUri;
+    use codex_utils_paths::path_uri::PathUri;
 
     let turn_id = "turn-1";
     let thread_id = ThreadId::new();
@@ -2129,7 +2129,7 @@ fn patch_apply_begin_records_file_change() {
         turn_started(turn_id),
         user_message("apply patch"),
         EventMsg::PatchApplyBegin(PatchApplyBeginEvent {
-            environment_cwd: Some(codex_utils_path_uri::RegisteredPath::new(
+            environment_cwd: Some(codex_utils_paths::path_uri::RegisteredPath::new(
                 "build".into(),
                 "file:///work".parse().unwrap(),
             )),
@@ -3308,8 +3308,8 @@ fn changed_rollout_items_drop_prior_changes_for_removed_turns() {
 #[test]
 fn viewed_image_never_substitutes_a_different_native_filename() {
     use codex_protocol::items::ImageViewItem;
-    use codex_utils_path_uri::EnvironmentPathUri;
-    use codex_utils_path_uri::PathUri;
+    use codex_utils_paths::path_uri::EnvironmentPathUri;
+    use codex_utils_paths::path_uri::PathUri;
 
     for (id, file, expected) in [
         ("build", "file:///D:/repo/chart.png", r"D:\repo\chart.png"),

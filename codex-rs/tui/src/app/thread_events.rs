@@ -10,7 +10,7 @@ use crate::backend_id::BackendId;
 use codex_app_server_protocol::McpToolCallProgressNotification;
 use codex_app_server_protocol::McpToolCallStatus;
 use codex_app_server_protocol::ThreadSettings;
-use codex_utils_path_uri::PathUri;
+use codex_utils_paths::path_uri::PathUri;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;

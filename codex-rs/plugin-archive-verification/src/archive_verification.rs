@@ -16,7 +16,7 @@ use serde_json::Value;
 use std::fmt;
 use std::time::Instant;
 
-use codex_http_client::RequestBuilder;
+use codex_transport::http::RequestBuilder;
 use http::HeaderMap;
 use std::future::Future;
 

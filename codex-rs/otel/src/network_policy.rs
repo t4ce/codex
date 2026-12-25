@@ -3,9 +3,9 @@ use crate::headers_helper::HeadersHelper;
 use std::sync::Arc;
 
 use bytes::Bytes;
-use codex_http_client::HttpClient;
-use codex_http_client::HttpResponse;
-use codex_http_client::NetworkPolicy;
+use codex_transport::http::HttpClient;
+use codex_transport::http::HttpResponse;
+use codex_transport::http::NetworkPolicy;
 use codex_model_provider_info::GatewayOAuthDelivery;
 use opentelemetry_http::HttpError;
 use opentelemetry_sdk::Resource;
@@ -37,7 +37,7 @@ impl<E> PolicyExporter<E> {
         let Some(policy) = &self.unsupported_sdk_policy else {
             return export().await;
         };
-        let denied = |error: codex_http_client::NetworkPolicyDenied| {
+        let denied = |error: codex_transport::http::NetworkPolicyDenied| {
             OTelSdkError::InternalFailure(error.to_string())
         };
         let permit = policy.acquire_for_unsupported_sdk().map_err(denied)?;
@@ -232,8 +232,8 @@ impl opentelemetry_http::HttpClient for RuntimeHttpClient {
             // A broken Statsig connection cannot report its own failures via metrics.
             if let Some(warning) = &self.statsig_tls_warning
                 && let Err(error) = &result
-                && let Some(error) = error.downcast_ref::<codex_http_client::HttpError>()
-                && error.failure_class() == Some(codex_http_client::RouteFailureClass::TlsError)
+                && let Some(error) = error.downcast_ref::<codex_transport::http::HttpError>()
+                && error.failure_class() == Some(codex_transport::http::RouteFailureClass::TlsError)
                 && tracing::event_enabled!(tracing::Level::WARN)
             {
                 warning.call_once(|| {

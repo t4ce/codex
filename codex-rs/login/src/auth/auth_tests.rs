@@ -1655,11 +1655,11 @@ impl ExternalAuth for RefreshingExternalAuth {
 #[tokio::test]
 async fn initial_external_auth_preserves_policy_until_owner_changes() {
     let codex_home = tempdir().unwrap();
-    let controller = codex_http_client::NetworkPolicyController::default();
+    let controller = codex_transport::http::NetworkPolicyController::default();
     let policy = controller.policy();
     assert!(controller.publish(
         policy.revision(),
-        codex_http_client::DestinationPolicy::Restricted {
+        codex_transport::http::DestinationPolicy::Restricted {
             allowed_hosts: std::collections::BTreeSet::from(["allowed.example".to_string()]),
         },
     ));

@@ -4,8 +4,8 @@
 use super::*;
 use crate::remote::REMOTE_GLOBAL_MARKETPLACE_NAME;
 use codex_core_plugin_common::installed::REMOTE_PLUGIN_INSTALL_METADATA_FILE;
-use codex_http_client::HttpClientFactory;
-use codex_http_client::OutboundProxyPolicy;
+use codex_transport::http::HttpClientFactory;
+use codex_transport::http::OutboundProxyPolicy;
 use pretty_assertions::assert_eq;
 use serde_json::Value;
 use serde_json::json;

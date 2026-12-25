@@ -4,16 +4,10 @@ use codex_app_server_protocol::ExperimentalFeatureState;
 use codex_config::ConfigPathContext;
 use codex_core::config::permission_profile_catalog;
 use codex_hooks::HookListEntryHandler;
-<<<<<<< HEAD
+use codex_protocol::protocol::HookTrustStatus;
 use codex_utils_paths::absolute_path::AbsolutePathBufGuard;
 use codex_utils_paths::path_uri::PathConvention;
 use codex_utils_paths::path_uri::PathUri;
-=======
-use codex_protocol::protocol::HookTrustStatus;
-use codex_utils_absolute_path::AbsolutePathBufGuard;
-use codex_utils_path_uri::PathConvention;
-use codex_utils_path_uri::PathUri;
->>>>>>> upstream/main
 use futures::StreamExt;
 
 #[derive(Clone)]

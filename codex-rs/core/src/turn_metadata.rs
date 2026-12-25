@@ -44,17 +44,14 @@ use codex_protocol::protocol::SessionSource;
 use codex_protocol::protocol::ThreadSource;
 use codex_protocol::turn_input::ResponsesApiClientMetadataUpdate;
 use codex_utils_git_discovery::GitRootDiscovery;
-<<<<<<< HEAD
-use codex_utils_paths::absolute_path::AbsolutePathBuf;
-=======
 use futures::FutureExt;
 use futures::future::FusedFuture;
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
 
 mod sampling_lineage;
 pub(crate) use sampling_lineage::PendingReports;
 pub(crate) use sampling_lineage::SampleResult;
 pub(crate) use sampling_lineage::supported_response_id;
->>>>>>> upstream/main
 
 // Memory requests await this optional metadata before sending their model request.
 const MEMORY_GIT_METADATA_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1);

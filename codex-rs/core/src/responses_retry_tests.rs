@@ -7,7 +7,7 @@ use crate::realtime_history::RealtimeHistoryState;
 use crate::session::step_context::StepContext;
 use crate::session::tests::make_session_and_context;
 use codex_analytics::CompactionPhase;
-use codex_http_client::RetryAfter;
+use codex_transport::http::RetryAfter;
 use codex_protocol::error::CodexErr;
 use codex_protocol::error::RetryLimitReachedError;
 use codex_protocol::error::UnexpectedResponseError;

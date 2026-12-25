@@ -1,7 +1,7 @@
 mod client;
 
 pub use client::LMStudioClient;
-use codex_http_client::HttpClientFactory;
+use codex_transport::http::HttpClientFactory;
 
 /// Default OSS model to use when `--oss` is passed without an explicit `-m`.
 pub const DEFAULT_OSS_MODEL: &str = "openai/gpt-oss-20b";

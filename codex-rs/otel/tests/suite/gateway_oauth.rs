@@ -3,7 +3,7 @@ use super::otlp_managed_http::SIGNALS;
 use super::otlp_managed_http::build_provider;
 use super::otlp_managed_http::emit_and_shutdown;
 use super::*;
-use codex_http_client::NetworkPolicy;
+use codex_transport::http::NetworkPolicy;
 use codex_model_provider_info::GatewayOAuthDelivery;
 use codex_otel::GatewayAuth;
 use codex_otel::GatewayTokenProvider;

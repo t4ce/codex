@@ -57,20 +57,7 @@ fn spawn_startup_thread_start(
     let remote_cwd_override = app_server.remote_cwd_override().map(Path::to_path_buf);
     let thread_tool_transport = app_server.thread_tool_transport();
     tokio::spawn(async move {
-<<<<<<< HEAD
         codex_arg0::startup_timing::mark("thread_start_begin");
-        let result = codex_arg0::startup_timing::measure(
-            "tui.thread_start",
-            crate::app_server_session::start_thread_with_request_handle(
-                request_handle,
-                &local_settings,
-                config,
-                thread_params_mode,
-                remote_cwd_override,
-                thread_tool_transport,
-                launch_choices,
-            ),
-=======
         let cloud_environment = if thread_params_mode == crate::ThreadParamsMode::Cloud {
             preference_context
                 .cloud_environment(&local_settings, &request_handle)
@@ -83,15 +70,17 @@ fn spawn_startup_thread_start(
                 codex_app_server_client::EnvironmentSelection::Saved(env.id.clone()),
             );
         }
-        let result = crate::app_server_session::start_thread_with_request_handle(
-            request_handle,
-            &local_settings,
-            config,
-            thread_params_mode,
-            remote_cwd_override,
-            thread_tool_transport,
-            launch_choices,
->>>>>>> upstream/main
+        let result = codex_arg0::startup_timing::measure(
+            "tui.thread_start",
+            crate::app_server_session::start_thread_with_request_handle(
+                request_handle,
+                &local_settings,
+                config,
+                thread_params_mode,
+                remote_cwd_override,
+                thread_tool_transport,
+                launch_choices,
+            ),
         )
         .await
         .and_then(|started| {
@@ -100,20 +89,16 @@ fn spawn_startup_thread_start(
             }
             Ok(started)
         });
-<<<<<<< HEAD
         codex_arg0::startup_timing::mark(if result.is_ok() {
             "thread_start_done"
         } else {
             "thread_start_failed"
         });
-        app_event_tx.send(AppEvent::StartupThreadStarted { backend_id, result });
-=======
         app_event_tx.send(AppEvent::StartupThreadStarted {
             backend_id,
             result,
             cloud_environment,
         });
->>>>>>> upstream/main
     });
 }
 
@@ -373,14 +358,9 @@ impl App {
         &mut self,
         tui: &mut tui::Tui,
         app_event_rx: &mpsc::UnboundedReceiver<AppEvent>,
-<<<<<<< HEAD
     ) -> Result<bool> {
-        if self.awaiting_side_replay(tui)
-=======
-    ) -> Result<()> {
         if self.pending_input_drain.is_some()
             || self.awaiting_side_replay(tui)
->>>>>>> upstream/main
             || (tui.is_owned_screen()
                 && !app_event_rx.is_empty()
                 && !self.chat_widget.has_active_view())
@@ -388,20 +368,16 @@ impl App {
             return Ok(false);
         }
         self.chat_widget.pre_draw_tick();
-<<<<<<< HEAD
-        self.render_chat_widget_frame(tui, tui.terminal.last_known_screen_size)?;
-        if self.primary_session_configured.is_some()
+        let screen_size = tui.prepare_draw_size()?;
+        self.handle_draw_pre_render(tui, screen_size)?;
+        self.render_chat_widget_frame(tui, screen_size)?;
+        if self.root_thread_id().is_some()
             && !self.pending_startup_thread_start
             && !self.chat_widget.has_active_modal()
             && app_event_rx.is_empty()
         {
             codex_arg0::startup_timing::mark("session_prompt_ready");
         }
-=======
-        let screen_size = tui.prepare_draw_size()?;
-        self.handle_draw_pre_render(tui, screen_size)?;
-        self.render_chat_widget_frame(tui, screen_size)?;
->>>>>>> upstream/main
         if self.chat_widget.has_active_modal() && self.startup_protected_input_boundary {
             self.discard_startup_modal_input(tui)?;
         }
@@ -417,7 +393,7 @@ impl App {
         pending: &mut bool,
     ) -> Result<bool> {
         if !*pending
-            || self.primary_session_configured.is_none()
+            || self.root_thread_id().is_none()
             || self.pending_startup_thread_start
             || !app_event_rx.is_empty()
             || self.has_queued_startup_protected_request()
@@ -646,43 +622,6 @@ impl App {
                 },
             );
         }
-<<<<<<< HEAD
-        if matches!(&session_selection, SessionSelection::Fork(_)) {
-            // The app server resolves omitted overrides from the fork destination's config.
-            if harness_overrides.model.is_none()
-                && !super::new_session::has_launch_setting(&config, &cli_kv_overrides, "model")
-                && !super::new_session::has_launch_setting(
-                    &config,
-                    &cli_kv_overrides,
-                    "model_reasoning_effort",
-                )
-            {
-                config.model = None;
-                config.model_reasoning_effort = None;
-            }
-        }
-        let startup_defaults = if fresh_start {
-            match startup_draft
-                .run_until(
-                    tui,
-                    codex_arg0::startup_timing::measure(
-                        "tui.fresh_defaults",
-                        prepare_fresh_startup_config(
-                            &mut config,
-                            &app_server,
-                            &app_server_target,
-                            &cli_kv_overrides,
-                            &harness_overrides,
-                            &environment_manager,
-                        ),
-                    ),
-                )
-                .await
-            {
-                Ok(Ok(defaults)) => defaults,
-                Ok(Err(err)) => {
-                    return shutdown_on_startup_error(app_server, &mut other_backends, err).await;
-=======
         let resumed_cwd = match &session_selection {
             SessionSelection::Resume(target) => target.cwd.as_deref(),
             _ => None,
@@ -696,7 +635,6 @@ impl App {
                 if app_server_target == AppServerTarget::Cloud {
                     // Cloud returns settings on thread/start and has no config/read RPC.
                     return Ok(None);
->>>>>>> upstream/main
                 }
                 let read_config = crate::config_update::read_effective_config_with_optional_layers(
                     &request_handle,
@@ -888,45 +826,26 @@ impl App {
         if let Err(err) = startup_draft.flush_pending_events(tui).await {
             return shutdown_on_startup_error(app_server, &mut other_backends, err).await;
         }
-<<<<<<< HEAD
-        let exit_info =
-            if matches!(&session_selection, SessionSelection::Fork(_)) && config.model.is_none() {
-                None
-            } else {
-                let result = codex_arg0::startup_timing::measure(
-                    "tui.user_model_migration",
-                    handle_model_migration_prompt_if_needed(
-                        tui,
-                        &mut config,
-                        &local_settings,
-                        &mut launch_choices,
-                        model.as_str(),
-                        &app_event_tx,
-                        &available_models,
-                    ),
-                )
-                .await;
-                startup_try!(result)
-            };
-=======
         let exit_info = if cloud
             || (matches!(&session_selection, SessionSelection::Fork(_)) && config.model.is_none())
         {
             None
         } else {
-            let result = handle_model_migration_prompt_if_needed(
-                tui,
-                &mut config,
-                &local_settings,
-                &mut launch_choices,
-                model.as_deref().unwrap_or_default(),
-                &app_event_tx,
-                &available_models,
+            let result = codex_arg0::startup_timing::measure(
+                "tui.user_model_migration",
+                handle_model_migration_prompt_if_needed(
+                    tui,
+                    &mut config,
+                    &local_settings,
+                    &mut launch_choices,
+                    model.as_deref().unwrap_or_default(),
+                    &app_event_tx,
+                    &available_models,
+                ),
             )
             .await;
             startup_try!(result)
         };
->>>>>>> upstream/main
         if let Some(exit_info) = exit_info {
             shutdown_startup_sessions(std::iter::once(app_server).chain(other_backends)).await;
             return Ok(exit_info);
@@ -1083,22 +1002,15 @@ impl App {
                     match startup_draft
                         .run_until(
                             tui,
-<<<<<<< HEAD
                             codex_arg0::startup_timing::measure(
                                 "tui.startup_tooltip",
                                 prepare_startup_tooltip_override(
                                     &mut local_settings,
                                     &available_models,
                                     is_first_run,
+                                    owned_screen,
+                                    model.as_deref(),
                                 ),
-=======
-                            prepare_startup_tooltip_override(
-                                &mut local_settings,
-                                &available_models,
-                                is_first_run,
-                                owned_screen,
-                                model.as_deref(),
->>>>>>> upstream/main
                             ),
                         )
                         .await
@@ -1577,15 +1489,7 @@ See the Codex keymap documentation for supported actions and examples."
             },
             threads: Default::default(),
             background_voice: None,
-<<<<<<< HEAD
-            background_voice_error: None,
-            temporary_structured_requests: HashMap::new(),
-            pending_thread_titles: HashMap::new(),
             pending_next_prompt: None,
-            thread_event_listener_tasks: HashMap::new(),
-            agent_navigation: AgentNavigationState::default(),
-            backend_registry: Default::default(),
-=======
             cloud_title_shutdown: Default::default(),
             backend_registry: super::backend_registry::BackendRegistry::new(
                 std::iter::once(&app_server)
@@ -1596,7 +1500,6 @@ See the Codex keymap documentation for supported actions and examples."
                     .map(AppServerSession::backend_id)
                     .collect(),
             ),
->>>>>>> upstream/main
             agents_overview,
             saved_openings,
             model_preview_load: None,
@@ -1918,11 +1821,14 @@ See the Codex keymap documentation for supported actions and examples."
                     && !app.reconnect.offline
                 {
                     check_daemon_update = false;
-                    *daemon_update_task = Some(tokio::spawn(
-                        codex_app_server_daemon::request_background_update_check(
-                            update_shutdown.clone().cancelled_owned(),
-                        ),
-                    ));
+                    #[cfg(feature = "install-update")]
+                    {
+                        *daemon_update_task = Some(tokio::spawn(
+                            codex_app_server_daemon::request_background_update_check(
+                                update_shutdown.clone().cancelled_owned(),
+                            ),
+                        ));
+                    }
                 }
                 if managed_worktree.is_some()
                     && let Some((_, id)) = app.threads.overview.unused_startup_thread.take()
@@ -2147,23 +2053,19 @@ See the Codex keymap documentation for supported actions and examples."
                         Some((size, Instant::now() + Duration::from_secs(/*secs*/ 15)));
                 }
                 last_screen_size = size;
-<<<<<<< HEAD
-                let rate_limit_poll_deadline = app
-                    .chat_widget
-                    .rate_limit_refresh_interval()
-                    .and_then(|interval| app.rate_limit_refresh_state.poll_deadline(interval));
                 #[cfg(target_os = "trueos")]
                 {
+                    let root_thread_id = app.root_thread_id();
                     let scope = if !app.reconnect.offline
                         && !app.startup_pending_protected_request
                         && !app.has_queued_startup_protected_request()
                         && pending_startup_draft.is_none()
-                        && app.primary_thread_id.is_some()
-                        && app.current_displayed_thread_id() == app.primary_thread_id
-                        && app.chat_widget.thread_id() == app.primary_thread_id
+                        && root_thread_id.is_some()
+                        && app.current_displayed_thread_id() == root_thread_id
+                        && app.chat_widget.thread_id() == root_thread_id
                         && app.chat_widget.trueos_prompt_ready()
                     {
-                        app.primary_thread_id.map(|thread_id| {
+                        root_thread_id.map(|thread_id| {
                             super::trueos_prompt::PromptScope::new(
                                 displayed_owner,
                                 thread_id.to_string(),
@@ -2203,25 +2105,6 @@ See the Codex keymap documentation for supported actions and examples."
                         );
                     }
                 }
-                let control = select! {
-                    () = async {
-                        #[cfg(target_os = "trueos")]
-                        { native_drop_tick.tick().await; return; }
-                        #[cfg(not(target_os = "trueos"))]
-                        std::future::pending::<()>().await;
-                    } => {
-                        #[cfg(target_os = "trueos")]
-                        { native_drop_poll_due = true; }
-                        AppRunControl::Continue
-                    },
-                    () = async {
-                        #[cfg(target_os = "trueos")]
-                        if native_prompt_inbox.can_receive() {
-                            native_prompt_inbox.receive().await;
-                            return;
-                        }
-                        std::future::pending::<()>().await;
-=======
                 let rate_limit_poll_deadline = app.rate_limit_poll_deadline();
                 let cloud_owner = app
                     .visible_cloud_inventory_owner()
@@ -2251,6 +2134,24 @@ See the Codex keymap documentation for supported actions and examples."
                 let current_root = app.task_root;
                 let thread_view = app.thread_views.current_mut();
                 let control = select! {
+                    () = async {
+                        #[cfg(target_os = "trueos")]
+                        { native_drop_tick.tick().await; return; }
+                        #[cfg(not(target_os = "trueos"))]
+                        std::future::pending::<()>().await;
+                    } => {
+                        #[cfg(target_os = "trueos")]
+                        { native_drop_poll_due = true; }
+                        AppRunControl::Continue
+                    },
+                    () = async {
+                        #[cfg(target_os = "trueos")]
+                        if native_prompt_inbox.can_receive() {
+                            native_prompt_inbox.receive().await;
+                            return;
+                        }
+                        std::future::pending::<()>().await;
+                    } => AppRunControl::Continue,
                     () = app.threads.overview.wait_for_blank_release(current_root) => AppRunControl::Continue,
                     (key, result) = app.agents_overview.cloud_rows.next() => {
                         crate::boxed_future!(app.finish_cloud_row(tui, &mut backends, key, result)).await;
@@ -2290,7 +2191,6 @@ See the Codex keymap documentation for supported actions and examples."
                     }
                     Some(()) = async {
                         tui.terminal_resume.as_mut()?.check_save().await
->>>>>>> upstream/main
                     } => AppRunControl::Continue,
                     result = async {
                         match app.daemon_restart.as_mut() {
@@ -2446,7 +2346,7 @@ See the Codex keymap documentation for supported actions and examples."
                         let confirm_exit = matches!(event, AppEvent::ExitFromReconnect);
                         let had_visible_modal = app.chat_widget.has_active_modal()
                             && !app.awaiting_side_replay(tui);
-                        let startup_sample = if app.primary_session_configured.is_some()
+                        let startup_sample = if app.root_thread_id().is_some()
                             && !app.pending_startup_thread_start {
                             startup_dispatch_sample(
                                 &mut startup_app_event_samples, startup_handoff_rendered,
@@ -2571,16 +2471,18 @@ See the Codex keymap documentation for supported actions and examples."
                                     app.cancel_agents_overview_refresh(owner);
                                 }
                                 if let Some(slot) = backends.slot(owner) {
-<<<<<<< HEAD
-                                let (session, parked_inputs) = backends.session_and_parked_inputs(slot);
-                                let startup_sample = if app.primary_session_configured.is_some()
-                                    && !app.pending_startup_thread_start {
-                                    startup_dispatch_sample(
-                                        &mut startup_server_event_samples, startup_handoff_rendered,
-                                        &mut startup_dispatch_probe_deadline,
-                                    )
-                                } else { None };
-                                if let Some(sample) = startup_sample {
+                                    let sample = if app.root_thread_id().is_some()
+                                        && !app.pending_startup_thread_start
+                                    {
+                                        startup_dispatch_sample(
+                                            &mut startup_server_event_samples,
+                                            startup_handoff_rendered,
+                                            &mut startup_dispatch_probe_deadline,
+                                        )
+                                    } else {
+                                        None
+                                    };
+                                    let sample = sample.map(|sample| {
                                     // 0 lifecycle/other, 1 notification, 2 request.
                                     let category = match &event.event {
                                         codex_app_server_client::AppServerEvent::ServerNotification(_) => 1,
@@ -2591,42 +2493,46 @@ See the Codex keymap documentation for supported actions and examples."
                                         codex_app_server_client::AppServerEvent::ServerNotification(_) => "ServerNotification",
                                         codex_app_server_client::AppServerEvent::ServerRequest(_) => "ServerRequest",
                                         codex_app_server_client::AppServerEvent::Lagged { .. } => "Lagged",
+                                        codex_app_server_client::AppServerEvent::CloudInventoryChanged(_) => "CloudInventoryChanged",
                                         codex_app_server_client::AppServerEvent::Disconnected { .. } => "Disconnected",
                                         codex_app_server_client::AppServerEvent::ThreadStreamDisconnected(_) => "ThreadStreamDisconnected",
                                         codex_app_server_client::AppServerEvent::ThreadStreamReconnected(_) => "ThreadStreamReconnected",
                                     };
-                                    codex_arg0::startup_timing::mark(&format!(
-                                        "startup_server_event sample={} category={category} event={event_name}",
-                                        sample,
-                                    ));
-                                    codex_arg0::startup_timing::measure(
-                                        "tui.startup_server_event",
-                                        app.handle_polled_backend_event(session, displayed_owner, parked_inputs, event),
-                                    )
-                                    .await;
-                                } else {
-                                    app.handle_polled_backend_event(session, displayed_owner, parked_inputs, event).await;
-=======
-                                    match event {
-                                        crate::app_server_session::AppServerSessionEvent { event: codex_app_server_client::AppServerEvent::ServerRequest(request), .. }
-                                            if owner != displayed_owner => {
-                                            let session = backends.session_at(slot);
-                                            let request = super::app_server_requests::BufferedServerRequest::new(*request, &session.request_handle());
-                                            if let Some(settings) = backends.settings.get(&owner) {
-                                                app.handle_server_request_event(session, request, Some(&settings.config)).await;
-                                            } else {
-                                                let _ = request.reply.reject(codex_app_server_protocol::JSONRPCErrorError {
-                                                    code: -32000, message: "Source backend configuration unavailable".into(), data: None,
-                                                }).await;
+                                        (sample, category, event_name)
+                                    });
+                                    let dispatch = async {
+                                        match event {
+                                            crate::app_server_session::AppServerSessionEvent { event: codex_app_server_client::AppServerEvent::ServerRequest(request), .. }
+                                                if owner != displayed_owner => {
+                                                let session = backends.session_at(slot);
+                                                let request = super::app_server_requests::BufferedServerRequest::new(*request, &session.request_handle());
+                                                if let Some(settings) = backends.settings.get(&owner) {
+                                                    app.handle_server_request_event(session, request, Some(&settings.config)).await;
+                                                } else {
+                                                    let _ = request.reply.reject(codex_app_server_protocol::JSONRPCErrorError {
+                                                        code: -32000, message: "Source backend configuration unavailable".into(), data: None,
+                                                    }).await;
+                                                }
+                                            }
+                                            event => {
+                                                let session = backends.session_at(slot);
+                                                app.handle_polled_backend_event(session, event).await;
                                             }
                                         }
-                                        event => {
-                                            let session = backends.session_at(slot);
-                                            app.handle_polled_backend_event(session, event).await;
-                                        }
+                                    };
+                                    if let Some((sample, category, event_name)) = sample {
+                                        codex_arg0::startup_timing::mark(&format!(
+                                            "startup_server_event sample={} category={category} event={event_name}",
+                                            sample,
+                                        ));
+                                        codex_arg0::startup_timing::measure(
+                                            "tui.startup_server_event",
+                                            dispatch,
+                                        )
+                                        .await;
+                                    } else {
+                                        dispatch.await;
                                     }
->>>>>>> upstream/main
-                                }
                                 }
                             }
                             Some(_) => {}
@@ -2829,23 +2735,17 @@ See the Codex keymap documentation for supported actions and examples."
                                 &mut pending_startup_submission,
                             );
                         }
-<<<<<<< HEAD
                         if pending_startup_frame && startup_handoff_state_changes < 16 {
                             // State bits: 0 handoff pending, 1 configured session,
                             // 2 thread start pending, 3 queued AppEvent, 4 queued protected
-                            // request, 5 queued active-thread event, 6 waiting for initial
+                            // request, 5 reserved, 6 waiting for initial
                             // session, 7 startup draft pending, 8 active modal,
                             // 9 protected-screen input still quarantined.
                             let mask = u16::from(pending_startup_frame)
-                                | (u16::from(app.primary_session_configured.is_some()) << 1)
+                                | (u16::from(app.root_thread_id().is_some()) << 1)
                                 | (u16::from(app.pending_startup_thread_start) << 2)
                                 | (u16::from(!app_event_rx.is_empty()) << 3)
                                 | (u16::from(app.has_queued_startup_protected_request()) << 4)
-                                | (u16::from(
-                                    app.active_thread_rx
-                                        .as_ref()
-                                        .is_some_and(|rx| !rx.is_empty()),
-                                ) << 5)
                                 | (u16::from(waiting_for_initial_session_configured) << 6)
                                 | (u16::from(pending_startup_draft.is_some()) << 7)
                                 | (u16::from(app.chat_widget.has_active_modal()) << 8)
@@ -2867,8 +2767,6 @@ See the Codex keymap documentation for supported actions and examples."
                             Ok(painted) => startup_handoff_rendered |= painted,
                             Err(err) => break Err(err),
                         }
-                        #[cfg(windows)]
-=======
                         if offer_recap
                             && pending_startup_draft.is_none()
                             && !waiting_for_initial_session_configured
@@ -2880,7 +2778,6 @@ See the Codex keymap documentation for supported actions and examples."
                             offer_recap = false;
                             app.chat_widget.check_year_recap();
                         }
->>>>>>> upstream/main
                         if terminal_color_probe_pending
                             && app.ready_for_terminal_color_probe(!app_event_rx.is_empty())
                         {
@@ -2892,10 +2789,8 @@ See the Codex keymap documentation for supported actions and examples."
                 }
             }
         };
-<<<<<<< HEAD
         #[cfg(target_os = "trueos")]
         native_prompt_inbox.shutdown().await;
-=======
         if matches!(
             exit_reason_result,
             Ok(ExitReason::UserRequested | ExitReason::TurnInterrupted)
@@ -2903,7 +2798,6 @@ See the Codex keymap documentation for supported actions and examples."
         {
             reporter.clear(&mut std::io::stdout());
         }
->>>>>>> upstream/main
         // Let the pending terminal poll unwind while the app server shuts down.
         tui.pause_events();
         update_shutdown.cancel();

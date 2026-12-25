@@ -1,5 +1,5 @@
 // Preserve the std map used by configuration and MCP APIs across Blueprint overlays.
-use std::collections::HashMap as StdHashMap;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use anyhow::Context;
@@ -320,7 +320,7 @@ async fn run_add(config: &Config, add_args: AddArgs) -> Result<()> {
                 let env_map = if stdio.env.is_empty() {
                     None
                 } else {
-                    Some(stdio.env.into_iter().collect::<StdHashMap<_, _>>())
+                    Some(stdio.env.into_iter().collect::<HashMap<_, _>>())
                 };
                 (
                     McpServerTransportConfig::Stdio {
@@ -451,7 +451,7 @@ async fn run_add(config: &Config, add_args: AddArgs) -> Result<()> {
                 ..Default::default()
             }),
         oauth_resource: oauth_resource.clone(),
-        tools: StdHashMap::new(),
+        tools: HashMap::new(),
     };
 
     let credential_name = new_entry.oauth_credential_name(&name);

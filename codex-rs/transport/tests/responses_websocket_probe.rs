@@ -1,15 +1,15 @@
 #![allow(clippy::expect_used)]
 //! Exercise TLS, upgrade, rejection, and post-upgrade fault evidence with local wire fixtures.
 
-use codex_transport::api::ApiError;
-use codex_transport::api::AuthProvider;
-use codex_transport::api::Provider;
-use codex_transport::api::ResponsesWebsocketClient;
-use codex_transport::api::ResponsesWebsocketProbeFailureStage;
-use codex_transport::api::RetryConfig;
-use codex_transport::api::TransportError;
-use codex_transport::http::HttpClientFactory;
-use codex_transport::http::OutboundProxyPolicy;
+use crate::api::ApiError;
+use crate::api::AuthProvider;
+use crate::api::Provider;
+use crate::api::ResponsesWebsocketClient;
+use crate::api::ResponsesWebsocketProbeFailureStage;
+use crate::api::RetryConfig;
+use crate::api::TransportError;
+use crate::http::HttpClientFactory;
+use crate::http::OutboundProxyPolicy;
 use http::HeaderMap;
 use http::HeaderValue;
 use pretty_assertions::assert_eq;
@@ -22,10 +22,7 @@ use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 
 struct NoAuth;
 impl AuthProvider for NoAuth {
-    fn add_auth_headers(
-        &self,
-        _headers: &mut HeaderMap,
-    ) -> Result<(), codex_transport::api::AuthError> {
+    fn add_auth_headers(&self, _headers: &mut HeaderMap) -> Result<(), crate::api::AuthError> {
         Ok(())
     }
 }

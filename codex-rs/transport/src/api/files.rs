@@ -8,12 +8,6 @@ use crate::http::RequestBuilder;
 use crate::http::RouteAwareClientPool;
 use crate::http::RouteAwareRequestError;
 use bytes::Bytes;
-<<<<<<< HEAD:codex-rs/transport/src/api/files.rs
-=======
-use codex_http_client::RequestBuilder;
-use codex_http_client::RouteAwareClientPool;
-use codex_http_client::RouteAwareRequestError;
->>>>>>> upstream/main:codex-rs/codex-api/src/files.rs
 use futures::Stream;
 use http::HeaderMap;
 use http::Method;

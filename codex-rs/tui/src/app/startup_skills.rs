@@ -55,9 +55,11 @@ impl App {
             codex_arg0::startup_timing::mark("tui_startup_skills_coalesced");
             return None;
         }
+        let Ok(cwd) = codex_utils_paths::path_uri::PathUri::from_host_native_path(&cwd) else {
+            return Some(AppEvent::RefreshSessionSkills { cwd });
+        };
         Some(AppEvent::CodexOp(AppCommand::list_skills(
-            vec![cwd],
-            /*force_reload*/ true,
+            cwd, /*force_reload*/ true,
         )))
     }
 }

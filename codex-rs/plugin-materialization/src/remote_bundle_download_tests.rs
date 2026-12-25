@@ -3,8 +3,8 @@
 use super::*;
 use crate::remote::RemotePluginClientCache;
 use codex_features::RuntimeAuthMode;
-use codex_http_client::HttpClientFactory;
-use codex_http_client::OutboundProxyPolicy;
+use codex_transport::http::HttpClientFactory;
+use codex_transport::http::OutboundProxyPolicy;
 use pretty_assertions::assert_eq;
 use wiremock::Mock;
 use wiremock::MockServer;
@@ -35,7 +35,7 @@ fn rejects_oversized_remote_id_before_download() {
 #[tokio::test]
 #[tracing_test::traced_test]
 async fn bundle_download_omits_credentials_and_does_not_log_the_signed_url() {
-    tracing::debug!(target: "codex_http_client", "download log capture enabled");
+    tracing::debug!(target: "codex_transport::http", "download log capture enabled");
     let server = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/signed/plugin-bundle"))

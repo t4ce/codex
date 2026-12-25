@@ -1,4 +1,3 @@
-<<<<<<< HEAD:codex-rs/transport/src/api/endpoint/realtime_websocket/methods.rs
 use crate::api::auth::SharedAuthProvider;
 use crate::api::endpoint::realtime_websocket::methods_common::conversation_function_call_output_message;
 use crate::api::endpoint::realtime_websocket::methods_common::conversation_handoff_append_message;
@@ -31,34 +30,6 @@ use crate::websocket::WebSocketConnection;
 use crate::websocket::WebSocketConnector;
 use crate::websocket::WebSocketTlsMode;
 use codex_network_foundation::ensure_rustls_crypto_provider;
-=======
-use crate::endpoint::realtime_websocket::methods_common::conversation_function_call_output_message;
-use crate::endpoint::realtime_websocket::methods_common::conversation_handoff_append_message;
-use crate::endpoint::realtime_websocket::methods_common::conversation_item_create_message;
-use crate::endpoint::realtime_websocket::methods_common::normalized_session_mode;
-use crate::endpoint::realtime_websocket::methods_common::session_update_message;
-use crate::endpoint::realtime_websocket::methods_common::standalone_handoff_message;
-use crate::endpoint::realtime_websocket::methods_common::websocket_intent;
-use crate::endpoint::realtime_websocket::methods_frameless_bidi::context_append_chunks;
-use crate::endpoint::realtime_websocket::methods_frameless_bidi::delegation_context_append_message as frameless_delegation_context_append_message;
-use crate::endpoint::realtime_websocket::methods_frameless_bidi::session_context_append_message as frameless_session_context_append_message;
-use crate::endpoint::realtime_websocket::protocol::RealtimeAudioFrame;
-use crate::endpoint::realtime_websocket::protocol::RealtimeContextAppendChannel;
-use crate::endpoint::realtime_websocket::protocol::RealtimeEvent;
-use crate::endpoint::realtime_websocket::protocol::RealtimeEventParser;
-use crate::endpoint::realtime_websocket::protocol::RealtimeOutboundMessage;
-use crate::endpoint::realtime_websocket::protocol::RealtimeOutputModality;
-use crate::endpoint::realtime_websocket::protocol::RealtimeSessionConfig;
-use crate::endpoint::realtime_websocket::protocol::RealtimeSessionMode;
-use crate::endpoint::realtime_websocket::protocol::RealtimeTranscriptEntry;
-use crate::endpoint::realtime_websocket::protocol::parse_realtime_event;
-use crate::error::ApiError;
-use crate::provider::Provider;
-use codex_client::backoff;
-use codex_http_client::HttpClientFactory;
-use codex_http_client::NetworkPolicyDenied;
-use codex_http_client::maybe_build_rustls_client_config_with_custom_ca;
->>>>>>> upstream/main:codex-rs/codex-api/src/endpoint/realtime_websocket/methods.rs
 use codex_protocol::protocol::ConversationTextParams;
 use codex_protocol::protocol::ConversationTextRole;
 use codex_protocol::protocol::RealtimeTranscriptDelta;
@@ -93,10 +64,7 @@ use tungstenite::protocol::WebSocketConfig;
 use tungstenite::protocol::frame::coding::CloseCode;
 use url::Url;
 
-<<<<<<< HEAD:codex-rs/transport/src/api/endpoint/realtime_websocket/methods.rs
-const REALTIME_WIRE_LOG_TARGET: &str = "codex_transport::api::realtime_websocket::wire";
-=======
->>>>>>> upstream/main:codex-rs/codex-api/src/endpoint/realtime_websocket/methods.rs
+const REALTIME_WIRE_LOG_TARGET: &str = "crate::api::realtime_websocket::wire";
 mod sideband;
 const OPENAI_REALTIME_API_BASE_URL: &str = "https://api.openai.com/v1";
 
@@ -2614,16 +2582,11 @@ mod tests {
             name: "test".to_string(),
             base_url: format!("http://{addr}"),
             query_params: Some(HashMap::new()),
-<<<<<<< HEAD:codex-rs/transport/src/api/endpoint/realtime_websocket/methods.rs
-            headers: HeaderMap::new(),
-            retry: crate::api::provider::RetryConfig {
-=======
             headers: HeaderMap::from_iter([(
                 http::header::AUTHORIZATION,
                 HeaderValue::from_static("Bearer private-fixture"),
             )]),
-            retry: crate::provider::RetryConfig {
->>>>>>> upstream/main:codex-rs/codex-api/src/endpoint/realtime_websocket/methods.rs
+            retry: crate::api::provider::RetryConfig {
                 max_attempts: 1,
                 base_delay: Duration::from_millis(1),
                 retry_429: false,

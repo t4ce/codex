@@ -76,7 +76,7 @@ async fn saved_grant_cannot_open_loopback_under_fixed_allowlist() -> anyhow::Res
             NetworkProxyAuditMetadata::default(),
         )
         .await?;
-    let request = codex_http_client::HttpClientBuilder::new()
+    let request = codex_transport::http::HttpClientBuilder::new()
         .build_direct()?
         .get(format!(
             "http://{}/",

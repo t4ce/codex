@@ -25,12 +25,7 @@ use codex_sandboxing::WrappedSandboxCommand;
 use codex_sandboxing::executor_managed_proxy_routing;
 #[cfg(windows)]
 use codex_shell_command::shell_detect::fallback_powershell_shell_for_windows_sandbox;
-<<<<<<< HEAD
-use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use codex_utils_paths::path_uri::PathUri;
-=======
-use codex_utils_path_uri::PathUri;
->>>>>>> upstream/main
 
 #[cfg(unix)]
 use crate::CODEX_ARG0_EXEC_HELPER_ARG1;
@@ -99,36 +94,11 @@ pub(crate) async fn prepare_exec_request_with_telemetry(
         .map_err(|err| invalid_params(err.to_string()))?;
         return Ok((prepared, proxy_handle));
     };
-<<<<<<< HEAD
-    let runtime_paths = runtime_paths
-        .ok_or_else(|| invalid_params("sandbox runtime paths are not configured".to_string()))?;
-    let windows_sandbox_proxy_settings_mode = sandbox_context
-        .windows_sandbox_proxy_settings_mode
-        .unwrap_or_default();
-    let mut runtime_readable_paths = Vec::new();
-    if cfg!(target_os = "linux") || (cfg!(unix) && params.arg0.is_some()) {
-        runtime_readable_paths.extend(runtime_paths.helper_executable().cloned());
-    }
-    if cfg!(target_os = "linux") {
-        runtime_readable_paths.extend(runtime_paths.codex_linux_sandbox_exe.iter().cloned());
-    }
-    let managed_mitm_ca_trust_bundle_path = managed_network.as_ref().and_then(|_| {
-        CUSTOM_CA_ENV_KEYS.iter().find_map(|key| {
-            let path = env.get(*key)?;
-            if !is_managed_mitm_ca_trust_bundle_path(path) {
-                return None;
-            }
-            AbsolutePathBuf::from_absolute_path(path).ok()
-        })
-    });
-    runtime_readable_paths.extend(managed_mitm_ca_trust_bundle_path);
-=======
     let runtime_paths = runtime_paths.ok_or_else(|| {
         ProcessStartErrorData::SandboxUnavailable.attach_to(invalid_params(
             "sandbox runtime paths are not configured".to_string(),
         ))
     })?;
->>>>>>> upstream/main
     let sandbox_manager = SandboxManager::new()
         .with_linux_sandbox_pid_namespace(runtime_paths.linux_sandbox_pid_namespace)
         .with_linux_sandbox_transparent_tcp(runtime_paths.linux_sandbox_transparent_tcp);
@@ -176,6 +146,16 @@ pub(crate) async fn prepare_exec_request_with_telemetry(
     } else {
         program
     };
+    let executables =
+        runtime_paths
+            .helper_executable()
+            .map_or(SandboxExecutables::Launcher(None), |codex| {
+                SandboxExecutables::Executor {
+                    codex,
+                    linux_sandbox: runtime_paths.codex_linux_sandbox_exe.as_ref(),
+                    arg0: params.arg0.as_deref(),
+                }
+            });
     let prepared = sandbox_manager
         .transform(SandboxTransformRequest {
             command: SandboxCommand {
@@ -195,18 +175,7 @@ pub(crate) async fn prepare_exec_request_with_telemetry(
                 /*environment_id*/ None,
             ),
             sandbox_policy_cwd: &sandbox_context.cwd,
-<<<<<<< HEAD
-            sandbox_exe: if cfg!(windows) {
-                runtime_paths.helper_executable().map(|path| path.as_path())
-            } else {
-                runtime_paths.codex_linux_sandbox_exe.as_deref()
-=======
-            executables: SandboxExecutables::Executor {
-                codex: &runtime_paths.codex_self_exe,
-                linux_sandbox: runtime_paths.codex_linux_sandbox_exe.as_ref(),
-                arg0: params.arg0.as_deref(),
->>>>>>> upstream/main
-            },
+            executables,
             use_legacy_landlock: sandbox_context.use_legacy_landlock,
             windows_sandbox_level,
         })

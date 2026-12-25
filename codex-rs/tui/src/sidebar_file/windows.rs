@@ -6,7 +6,7 @@ use super::Action;
 use super::LocalFile;
 use super::SAFE_WORKSPACE_EXTENSIONS;
 use super::Viewer;
-use codex_utils_path_uri::PathUri;
+use codex_utils_paths::path_uri::PathUri;
 use codex_windows_sandbox::DirectoryOpenDisposition;
 use codex_windows_sandbox::open_directory_no_reparse;
 use std::ffi::OsString;

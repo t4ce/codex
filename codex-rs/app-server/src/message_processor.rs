@@ -496,16 +496,12 @@ impl MessageProcessor {
         let pending_thread_unloads = Arc::new(Mutex::new(HashMap::new()));
         let thread_watch_manager =
             crate::thread_status::ThreadWatchManager::new_with_outgoing(outgoing.clone());
-<<<<<<< HEAD
         #[cfg(target_os = "trueos")]
         let spirit_agent_publisher = crate::trueos_spirit_agents::SpiritAgentPublisher::spawn(
             Arc::clone(&thread_manager),
             thread_watch_manager.clone(),
         );
-        let thread_list_state_permit = Arc::new(Semaphore::new(/*permits*/ 1));
-=======
         let thread_list_state_permit = Arc::new(ThreadListState::default());
->>>>>>> upstream/main
         let app_list_shutdown_token = CancellationToken::new();
         let request_serialization_queues = RequestSerializationQueues::default();
         let config_processor = ConfigRequestProcessor::new(

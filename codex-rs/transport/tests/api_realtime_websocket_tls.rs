@@ -8,15 +8,15 @@ use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
 
-use codex_api::Provider;
-use codex_api::RealtimeEventParser;
-use codex_api::RealtimeOutputModality;
-use codex_api::RealtimeSessionConfig;
-use codex_api::RealtimeSessionMode;
-use codex_api::RealtimeWebsocketClient;
-use codex_api::RetryConfig;
-use codex_http_client::HttpClientFactory;
-use codex_http_client::OutboundProxyPolicy;
+use crate::api::Provider;
+use crate::api::RealtimeEventParser;
+use crate::api::RealtimeOutputModality;
+use crate::api::RealtimeSessionConfig;
+use crate::api::RealtimeSessionMode;
+use crate::api::RealtimeWebsocketClient;
+use crate::api::RetryConfig;
+use crate::http::HttpClientFactory;
+use crate::http::OutboundProxyPolicy;
 use http::HeaderMap;
 use pretty_assertions::assert_eq;
 
@@ -34,7 +34,7 @@ fn realtime_tls_selects_system_and_custom_trust() {
         return;
     }
 
-    codex_utils_rustls_provider::ensure_rustls_crypto_provider();
+    codex_network_foundation::ensure_rustls_crypto_provider();
     let certificate = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).unwrap();
     let temp = tempfile::TempDir::new().unwrap();
     let ca = temp.path().join("ca.pem");

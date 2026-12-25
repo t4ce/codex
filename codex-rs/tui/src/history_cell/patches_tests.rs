@@ -1,7 +1,7 @@
 use super::*;
 use codex_app_server_protocol::convert_patch_changes;
 use codex_protocol::protocol::FileChange;
-use codex_utils_path_uri::LegacyAppPathString;
+use codex_utils_paths::path_uri::LegacyAppPathString;
 use pretty_assertions::assert_eq;
 
 #[test]

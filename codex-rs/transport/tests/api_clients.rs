@@ -3,23 +3,17 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
 
+use crate::api::ApiError;
+use crate::api::AuthError;
+use crate::api::AuthProvider;
+use crate::api::Compression;
+use crate::api::Provider;
+use crate::api::ResponsesApiRequest;
+use crate::api::ResponsesClient;
+use crate::api::ResponsesOptions;
+use crate::http::HttpClientBuilder;
 use anyhow::Result;
 use bytes::Bytes;
-use codex_api::ApiError;
-use codex_api::AuthError;
-use codex_api::AuthProvider;
-use codex_api::Compression;
-use codex_api::Provider;
-use codex_api::ResponsesApiRequest;
-use codex_api::ResponsesClient;
-use codex_api::ResponsesOptions;
-use codex_client::HttpTransport;
-use codex_client::Request;
-use codex_client::RequestBody;
-use codex_client::Response;
-use codex_client::StreamResponse;
-use codex_client::TransportError;
-use codex_http_client::HttpClientBuilder;
 use codex_protocol::ResponseItemId;
 use codex_protocol::models::ContentItem;
 use codex_protocol::models::ExecutedToolCall;
@@ -28,6 +22,12 @@ use codex_protocol::models::ToolResultBody;
 use codex_protocol::models::ToolResultMetadata;
 use codex_protocol::protocol::SessionSource;
 use codex_protocol::protocol::SubAgentSource;
+use codex_transport::client::HttpTransport;
+use codex_transport::client::Request;
+use codex_transport::client::RequestBody;
+use codex_transport::client::Response;
+use codex_transport::client::StreamResponse;
+use codex_transport::client::TransportError;
 use http::HeaderMap;
 use http::HeaderValue;
 use http::StatusCode;
@@ -154,7 +154,7 @@ fn provider(name: &str) -> Provider {
         base_url: "https://example.com/v1".to_string(),
         query_params: None,
         headers: HeaderMap::new(),
-        retry: codex_api::RetryConfig {
+        retry: crate::api::RetryConfig {
             max_attempts: 1,
             base_delay: Duration::from_millis(1),
             retry_429: false,
@@ -168,7 +168,11 @@ fn provider(name: &str) -> Provider {
 #[derive(Debug, Default)]
 struct FlakyTransportState {
     attempts: i64,
-    requests: Vec<(RequestBody, HeaderMap, codex_client::RequestCompression)>,
+    requests: Vec<(
+        RequestBody,
+        HeaderMap,
+        codex_transport::client::RequestCompression,
+    )>,
 }
 
 #[derive(Clone)]
@@ -196,7 +200,13 @@ impl FlakyTransport {
             .attempts
     }
 
-    fn requests(&self) -> Vec<(RequestBody, HeaderMap, codex_client::RequestCompression)> {
+    fn requests(
+        &self,
+    ) -> Vec<(
+        RequestBody,
+        HeaderMap,
+        codex_transport::client::RequestCompression,
+    )> {
         self.state
             .lock()
             .expect("flaky transport state mutex should not be poisoned")
@@ -250,7 +260,7 @@ impl AuthProvider for FailsOnceAuth {
         Ok(())
     }
 
-    fn apply_auth(&self, request: Request) -> codex_api::AuthProviderFuture<'_> {
+    fn apply_auth(&self, request: Request) -> crate::api::AuthProviderFuture<'_> {
         Box::pin(FailsOnceAuth::apply_auth(self, request))
     }
 }
@@ -556,7 +566,7 @@ async fn responses_retry_keeps_tool_results_and_redirect_omits_them() -> Result<
         let mut provider = provider("openai");
         provider.base_url = origin.uri();
         provider.retry.retry_5xx = true;
-        let transport = codex_client::ReqwestTransport::from_http_client(
+        let transport = codex_transport::client::ReqwestTransport::from_http_client(
             HttpClientBuilder::new().build_direct()?,
         );
         let client = ResponsesClient::new(
@@ -629,7 +639,10 @@ async fn streaming_client_retries_on_transport_error() -> Result<()> {
         requests[0].1.get(http::header::CONTENT_ENCODING),
         Some(&HeaderValue::from_static("zstd"))
     );
-    assert_eq!(requests[0].2, codex_client::RequestCompression::None);
+    assert_eq!(
+        requests[0].2,
+        codex_transport::client::RequestCompression::None
+    );
     Ok(())
 }
 
@@ -662,7 +675,7 @@ async fn streaming_client_retries_on_transient_auth_error() -> Result<()> {
 async fn streaming_client_does_not_retry_terminal_auth_errors() {
     for error in [
         AuthError::Build("invalid auth configuration".into()),
-        AuthError::Policy(codex_http_client::NetworkPolicyDenied::Revoked),
+        AuthError::Policy(crate::http::NetworkPolicyDenied::Revoked),
     ] {
         let state = RecordingState::default();
         let transport = RecordingTransport::new(state.clone());
@@ -826,13 +839,13 @@ async fn header_auth_error_prevents_sending_partial_authentication() {
 struct AsyncHeaderAuth;
 
 impl AuthProvider for AsyncHeaderAuth {
-    fn add_auth_headers(&self, _headers: &mut HeaderMap) -> Result<(), codex_api::AuthError> {
-        Err(codex_api::AuthError::Build(
+    fn add_auth_headers(&self, _headers: &mut HeaderMap) -> Result<(), crate::api::AuthError> {
+        Err(crate::api::AuthError::Build(
             "authentication requires async header resolution".to_string(),
         ))
     }
 
-    fn apply_auth_headers(&self, mut headers: HeaderMap) -> codex_api::AuthHeadersFuture<'_> {
+    fn apply_auth_headers(&self, mut headers: HeaderMap) -> crate::api::AuthHeadersFuture<'_> {
         Box::pin(async move {
             headers.insert(
                 http::header::AUTHORIZATION,
@@ -871,9 +884,9 @@ async fn async_auth_provider_rejects_sync_resolution_and_authenticates_requests(
 
 #[tokio::test]
 async fn responses_websocket_tracks_host_after_authentication() -> Result<()> {
-    use codex_api::ResponsesWebsocketClient;
-    use codex_http_client::HttpClientFactory;
-    use codex_http_client::OutboundProxyPolicy;
+    use crate::api::ResponsesWebsocketClient;
+    use crate::http::HttpClientFactory;
+    use crate::http::OutboundProxyPolicy;
 
     struct ExplicitHostAuth(HeaderValue);
 
@@ -882,7 +895,7 @@ async fn responses_websocket_tracks_host_after_authentication() -> Result<()> {
             Err(AuthError::Build("requires async header resolution".into()))
         }
 
-        fn apply_auth_headers(&self, mut headers: HeaderMap) -> codex_api::AuthHeadersFuture<'_> {
+        fn apply_auth_headers(&self, mut headers: HeaderMap) -> crate::api::AuthHeadersFuture<'_> {
             Box::pin(async move {
                 headers.insert(http::header::HOST, self.0.clone());
                 Ok(headers)

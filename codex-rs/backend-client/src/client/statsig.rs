@@ -47,7 +47,7 @@ impl Client {
             .json(context)
             .send()
             .await
-            .map_err(codex_http_client::RouteAwareRequestError::without_url)?;
+            .map_err(codex_transport::http::RouteAwareRequestError::without_url)?;
         let status = response.status();
         anyhow::ensure!(status.is_success(), status);
         let response: StatsigBootstrapResponse = response

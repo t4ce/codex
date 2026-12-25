@@ -2,11 +2,6 @@
 
 use crate::app_command::RealtimeSdp;
 use crate::legacy_core::config::Config;
-use codex_api::RealtimeCallClient;
-use codex_api::RealtimeEventParser;
-use codex_api::RealtimeSessionConfig;
-use codex_api::RealtimeSessionMode;
-use codex_api::build_realtime_thread_headers;
 use codex_app_server_client::CloudRequestHandle;
 use codex_app_server_protocol::Thread;
 use codex_config::config_toml::RealtimeWsMode;
@@ -20,6 +15,11 @@ use codex_model_provider::resolve_request;
 use codex_model_provider_info::ModelProviderInfo;
 use codex_prompts::prepare_realtime_backend_prompt;
 use codex_protocol::protocol::RealtimeOutputModality;
+use codex_transport::api::RealtimeCallClient;
+use codex_transport::api::RealtimeEventParser;
+use codex_transport::api::RealtimeSessionConfig;
+use codex_transport::api::RealtimeSessionMode;
+use codex_transport::api::build_realtime_thread_headers;
 use color_eyre::eyre::Result;
 use color_eyre::eyre::ensure;
 use color_eyre::eyre::eyre;

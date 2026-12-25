@@ -11,11 +11,11 @@ use codex_app_server_protocol::PluginInstallPolicySource;
 use codex_app_server_protocol::ScheduledTaskSummary;
 use codex_core_plugin_common::plugin_id::PluginId;
 use codex_features::RuntimeAuthMode;
-use codex_http_client::ClientRouteClass;
-use codex_http_client::HttpClientFactory;
-use codex_http_client::RequestBuilder;
-use codex_http_client::RouteAwareClientPool;
-use codex_http_client::RouteAwareRequestError;
+use codex_transport::http::ClientRouteClass;
+use codex_transport::http::HttpClientFactory;
+use codex_transport::http::RequestBuilder;
+use codex_transport::http::RouteAwareClientPool;
+use codex_transport::http::RouteAwareRequestError;
 use codex_login::CodexAuth;
 use codex_login::default_client::default_headers;
 use codex_plugin_archive_verification::ArchiveVerificationFailure;
@@ -174,9 +174,9 @@ impl RemotePluginServiceConfig {
         method: Method,
         url: &str,
         auth: &CodexAuth,
-    ) -> Result<RequestBuilder, codex_api::AuthError> {
+    ) -> Result<RequestBuilder, codex_transport::api::AuthError> {
         let auth = ensure_chatgpt_auth(Some(auth))
-            .map_err(|err| codex_api::AuthError::Build(err.to_string()))?;
+            .map_err(|err| codex_transport::api::AuthError::Build(err.to_string()))?;
         let (request, headers) = self
             .prepare_authenticated_request(method, url, auth)
             .await?;
@@ -189,7 +189,7 @@ impl RemotePluginServiceConfig {
         method: Method,
         url: &'a str,
         auth: &'a CodexAuth,
-    ) -> BoxFuture<'a, Result<(RequestBuilder, HeaderMap), codex_api::AuthError>> {
+    ) -> BoxFuture<'a, Result<(RequestBuilder, HeaderMap), codex_transport::api::AuthError>> {
         Box::pin(async move {
             // Check the actual destination before resolving credentials or registering a runtime.
             let same_origin = matches!(
@@ -200,13 +200,13 @@ impl RemotePluginServiceConfig {
                         && target.origin() == base.origin()
             );
             if !same_origin {
-                return Err(codex_api::AuthError::Build(
+                return Err(codex_transport::api::AuthError::Build(
                     "authenticated plugin request must use the configured service origin".into(),
                 ));
             }
             if self.runtime_auth.is_some() {
                 codex_model_provider::validate_runtime_destination(Some(&self.chatgpt_base_url))
-                    .map_err(|error| codex_api::AuthError::Build(error.to_string()))?;
+                    .map_err(|error| codex_transport::api::AuthError::Build(error.to_string()))?;
             }
             let runtime = self
                 .runtime_auth
@@ -215,7 +215,7 @@ impl RemotePluginServiceConfig {
                     slot.get()
                         .map(|manager| (Arc::clone(manager), *mode))
                         .ok_or_else(|| {
-                            codex_api::AuthError::Build(
+                            codex_transport::api::AuthError::Build(
                                 "runtime authentication has not been initialized".to_string(),
                             )
                         })
@@ -236,7 +236,7 @@ impl RemotePluginServiceConfig {
                         runtime.http_client_factory().network_policy(),
                     )
                     .ok_or_else(|| {
-                        codex_api::AuthError::Build(
+                        codex_transport::api::AuthError::Build(
                             "plugin credentials and transport must share the application network policy"
                                 .to_string(),
                         )

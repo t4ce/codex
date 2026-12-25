@@ -24,7 +24,7 @@ use codex_app_server_client::TypedRequestError;
 use codex_config::types::StatusLineProviderId;
 use codex_config::types::StatusLineSelection;
 use codex_protocol::ThreadId;
-use codex_utils_path_uri::PathUri;
+use codex_utils_paths::path_uri::PathUri;
 use serde_json::Value;
 use std::sync::Arc;
 use std::time::Duration;

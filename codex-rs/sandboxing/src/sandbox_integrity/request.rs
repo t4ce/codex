@@ -4,7 +4,7 @@ use crate::SandboxExecRequest;
 use crate::SandboxType;
 use codex_protocol::models::PermissionProfile;
 use codex_protocol::sandbox::SandboxOverride;
-use codex_utils_path_uri::PathUri;
+use codex_utils_paths::path_uri::PathUri;
 use std::collections::HashMap;
 use std::ffi::OsStr;
 

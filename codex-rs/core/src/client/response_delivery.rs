@@ -6,7 +6,7 @@ use crate::client_common::SamplingEvent;
 use crate::client_common::SamplingOutput;
 use crate::client_common::sampling_output;
 use crate::hook_runtime::sampling::SamplingAttempt;
-use codex_api::ApiError;
+use codex_transport::api::ApiError;
 use codex_hooks::ModelRequestHookEvent;
 use codex_protocol::error::CodexErr;
 use codex_protocol::error::CodexErrorDetails;

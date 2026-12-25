@@ -263,9 +263,11 @@ impl SessionStartupPrewarmHandle {
 }
 
 impl Session {
-<<<<<<< HEAD
     /// Initial setup can defer full turn/tool preparation without changing first-turn transport.
-    pub(crate) async fn schedule_initial_prewarm(self: &Arc<Self>, input: PrewarmInput) {
+    pub(crate) async fn schedule_initial_prewarm(
+        self: &Arc<Self>,
+        input: PrewarmInput,
+    ) -> PrewarmEligibility {
         let value = if cfg!(target_os = "trueos") {
             std::env::var_os(STARTUP_PREWARM_ENV)
         } else {
@@ -277,21 +279,22 @@ impl Session {
                 warn!("invalid CDX_STARTUP_PREWARM; expected 0 or 1; startup WebSocket prewarm deferred");
                 PrewarmSchedule::Initial { websocket: false }
             });
-        self.schedule_prewarm(input, schedule).await;
+        self.schedule_prewarm(input, schedule).await
     }
 
-    pub(crate) async fn schedule_startup_prewarm(self: &Arc<Self>, input: PrewarmInput) {
-        self.schedule_prewarm(input, PrewarmSchedule::Explicit)
-            .await;
-    }
-
-    async fn schedule_prewarm(self: &Arc<Self>, input: PrewarmInput, schedule: PrewarmSchedule) {
-=======
     pub(crate) async fn schedule_startup_prewarm(
         self: &Arc<Self>,
         input: PrewarmInput,
     ) -> PrewarmEligibility {
->>>>>>> upstream/main
+        self.schedule_prewarm(input, PrewarmSchedule::Explicit)
+            .await
+    }
+
+    async fn schedule_prewarm(
+        self: &Arc<Self>,
+        input: PrewarmInput,
+        schedule: PrewarmSchedule,
+    ) -> PrewarmEligibility {
         let websocket_connect_timeout = self.provider().await.websocket_connect_timeout();
         let mut state = self.state.lock().await;
         // Publish the warmup before another turn can be admitted. No network work
@@ -302,7 +305,12 @@ impl Session {
         if active_turn.is_some() || self.shutting_down.is_cancelled() {
             return PrewarmEligibility::Ineligible;
         }
-        self.schedule_model_startup_prewarm(&mut state, input, websocket_connect_timeout);
+        self.schedule_model_startup_prewarm(
+            &mut state,
+            input,
+            websocket_connect_timeout,
+            schedule,
+        );
         PrewarmEligibility::Eligible
     }
 
@@ -311,6 +319,7 @@ impl Session {
         state: &mut SessionState,
         input: PrewarmInput,
         websocket_connect_timeout: Duration,
+        schedule: PrewarmSchedule,
     ) {
         if let Some(prewarm) = state.startup_prewarm.as_mut() {
             let Some(completed) = (&mut prewarm.task).now_or_never() else {
@@ -358,41 +367,7 @@ impl Session {
         let session_telemetry = self.services.session_telemetry.clone();
         let started_at = Instant::now();
         let startup_prewarm_session = Arc::clone(self);
-<<<<<<< HEAD
         let measure_startup = schedule.is_initial();
-        let startup_prewarm = tokio::spawn(
-            async move {
-                let prewarm = async move {
-                    // Erase the large MCP/OAuth preparation future before adding telemetry
-                    // and measurement wrappers, keeping Send checking local to this boundary.
-                    let preparation: Pin<
-                        Box<dyn Future<Output = CodexResult<ModelClientSession>> + Send>,
-                    > = Box::pin(schedule_startup_prewarm_inner(
-                        startup_prewarm_session,
-                        input,
-                    ));
-                    let result = preparation.await;
-                    let status = if result.is_ok() { "ready" } else { "failed" };
-                    session_telemetry.record_startup_phase(
-                        "startup_prewarm_total",
-                        started_at.elapsed(),
-                        Some(status),
-                    );
-                    session_telemetry.record_duration(
-                        STARTUP_PREWARM_DURATION_METRIC,
-                        started_at.elapsed(),
-                        &[("status", status), ("input", input.as_str())],
-                    );
-                    result
-                };
-                if measure_startup {
-                    // This future owns context, tool/router and prompt construction as well
-                    // as the connection warmup. Its polls expose synchronous preparation.
-                    codex_startup_timing::measure("core.startup_websocket_prewarm", prewarm).await
-                } else {
-                    prewarm.await
-                }
-=======
         let client_session = self.services.model_client.new_session();
         let input_label = input.as_str();
         let prewarm_span = info_span!(
@@ -407,26 +382,34 @@ impl Session {
         let worker_claim = Arc::clone(&warmup_claimed);
         let startup_prewarm = tokio::spawn(
             async move {
-                let result = schedule_startup_prewarm_inner(
-                    startup_prewarm_session,
-                    client_session,
-                    input,
-                    &worker_claim,
-                )
-                .await;
-                let status = if result.is_ok() { "ready" } else { "failed" };
-                session_telemetry.record_startup_phase(
-                    "startup_prewarm_total",
-                    started_at.elapsed(),
-                    Some(status),
-                );
-                session_telemetry.record_duration(
-                    STARTUP_PREWARM_DURATION_METRIC,
-                    started_at.elapsed(),
-                    &[("status", status), ("input", input_label)],
-                );
-                result
->>>>>>> upstream/main
+                let prewarm = async move {
+                    let result = schedule_startup_prewarm_inner(
+                        startup_prewarm_session,
+                        client_session,
+                        input,
+                        &worker_claim,
+                    )
+                    .await;
+                    let status = if result.is_ok() { "ready" } else { "failed" };
+                    session_telemetry.record_startup_phase(
+                        "startup_prewarm_total",
+                        started_at.elapsed(),
+                        Some(status),
+                    );
+                    session_telemetry.record_duration(
+                        STARTUP_PREWARM_DURATION_METRIC,
+                        started_at.elapsed(),
+                        &[("status", status), ("input", input_label)],
+                    );
+                    result
+                };
+                if measure_startup {
+                    // This future owns context, tool/router and prompt construction as well
+                    // as the connection warmup. Its polls expose synchronous preparation.
+                    codex_startup_timing::measure("core.startup_websocket_prewarm", prewarm).await
+                } else {
+                    prewarm.await
+                }
             }
             .instrument(prewarm_span.or_current()),
         );

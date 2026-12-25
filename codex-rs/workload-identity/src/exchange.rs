@@ -8,21 +8,14 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::Instant;
 
-<<<<<<< HEAD
 use codex_transport::http::ClientRouteClass;
 use codex_transport::http::HttpClient;
 use codex_transport::http::HttpClientBuilder;
 use codex_transport::http::HttpClientFactory;
-=======
-use codex_http_client::ClientRouteClass;
-use codex_http_client::HttpClient;
-use codex_http_client::HttpClientBuilder;
-use codex_http_client::HttpClientFactory;
-use codex_http_client::HttpError;
-use codex_http_client::RouteFailureClass;
-use codex_http_client::TransportError;
-use codex_http_client::bounded_response_bytes;
->>>>>>> upstream/main
+use codex_transport::http::HttpError;
+use codex_transport::http::RouteFailureClass;
+use codex_transport::http::TransportError;
+use codex_transport::http::bounded_response_bytes;
 use serde::Deserialize;
 use tokio::sync::Mutex;
 use url::Host;

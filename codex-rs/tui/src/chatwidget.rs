@@ -148,14 +148,9 @@ use codex_protocol::plan_tool::PlanItemArg as UpdatePlanItemArg;
 use codex_protocol::plan_tool::StepStatus as UpdatePlanItemStatus;
 use codex_protocol::user_input::ByteRange;
 use codex_protocol::user_input::TextElement;
-<<<<<<< HEAD
 use codex_utils_paths::absolute_path::AbsolutePathBuf;
+use codex_utils_paths::path_uri::PathConvention;
 use codex_utils_paths::path_uri::PathUri;
-=======
-use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_path_uri::PathConvention;
-use codex_utils_path_uri::PathUri;
->>>>>>> upstream/main
 use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;
 use crossterm::event::KeyEventKind;
@@ -585,12 +580,9 @@ pub(crate) struct ChatWidget {
     codex_op_target: CodexOpTarget,
     bottom_pane: BottomPane,
     transcript: TranscriptState,
-<<<<<<< HEAD
     #[cfg(any(target_os = "trueos", test))]
     local_speech: crate::trueos_tts::ReadAloud,
-=======
     pub(crate) needs_config_rebuild: bool,
->>>>>>> upstream/main
     config: Config,
     pub(crate) local_settings: crate::local_settings::LocalSettings,
     pub(crate) config_panel_tui: codex_config::types::Tui,
@@ -757,28 +749,18 @@ pub(crate) struct ChatWidget {
     // Ambient companion rendered over the transcript area, never inside the footer rows.
     #[cfg(not(target_os = "trueos"))]
     ambient_pet: Option<crate::pets::AmbientPet>,
-<<<<<<< HEAD
     #[cfg(not(target_os = "trueos"))]
-    configured_pet_load_generation: ConfiguredPetLoadGeneration,
-    #[cfg(not(target_os = "trueos"))]
-=======
     configured_pet_load_generation: Option<ConfiguredPetLoadGeneration>,
->>>>>>> upstream/main
+    #[cfg(not(target_os = "trueos"))]
     pet_picker_preview_state: crate::pets::PetPickerPreviewState,
     #[cfg(not(target_os = "trueos"))]
     pet_picker_preview_pet: Option<crate::pets::AmbientPet>,
-<<<<<<< HEAD
     #[cfg(not(target_os = "trueos"))]
-    pet_picker_preview_request_id: u64,
-    #[cfg(not(target_os = "trueos"))]
-    pet_picker_preview_image_visible: std::cell::Cell<bool>,
-    #[cfg(not(target_os = "trueos"))]
-    pet_selection_load_request_id: u64,
-=======
     pet_picker_preview_request_id: Option<u64>,
+    #[cfg(not(target_os = "trueos"))]
     pet_picker_preview_image_visible: std::cell::Cell<bool>,
+    #[cfg(not(target_os = "trueos"))]
     pet_selection_load_request_id: Option<u64>,
->>>>>>> upstream/main
     #[cfg(test)]
     #[cfg(not(target_os = "trueos"))]
     pet_image_support_override: Option<crate::terminal_image::PetImageSupport>,
@@ -1353,14 +1335,8 @@ impl ChatWidget {
         }
         self.flush_realtime_transcript_history();
         self.refresh_realtime_microphone_level();
-<<<<<<< HEAD
         #[cfg(not(target_os = "trueos"))]
-        if let Some(pet) = self.ambient_pet.as_ref() {
-            pet.schedule_next_frame();
-        }
-=======
         self.tick_ambient_pet();
->>>>>>> upstream/main
         self.refresh_goal_status_indicator_for_time_tick();
         if self.terminal_title_shows_action_required() != self.last_terminal_title_requires_action {
             self.refresh_terminal_title();

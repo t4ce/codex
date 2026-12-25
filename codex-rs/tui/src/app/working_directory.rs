@@ -629,7 +629,7 @@ impl App {
                 != config
                     .workspace_roots
                     .iter()
-                    .map(codex_utils_path_uri::PathUri::from_abs_path)
+                    .map(codex_utils_paths::path_uri::PathUri::from_abs_path)
                     .collect::<Vec<_>>()
             || !permissions_match
             || source.is_some_and(|parent| {

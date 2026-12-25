@@ -72,11 +72,11 @@ use codex_protocol::auth::AuthMode;
 use codex_protocol::config_types::AltScreenMode;
 use codex_protocol::config_types::ForcedLoginMethod;
 use codex_protocol::config_types::SandboxMode;
-use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_absolute_path::canonicalize_existing_preserving_symlinks;
-use codex_utils_home_dir::find_codex_home;
 use codex_utils_oss::ensure_oss_provider_ready;
 use codex_utils_oss::get_default_model_for_oss_provider;
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
+use codex_utils_paths::absolute_path::canonicalize_existing_preserving_symlinks;
+use codex_utils_paths::home_dir::find_codex_home;
 use color_eyre::eyre::WrapErr;
 use crossterm::SynchronizedUpdate;
 use cwd_prompt::CwdPromptAction;
@@ -139,8 +139,10 @@ pub(crate) mod custom_terminal;
 mod daybreak;
 mod device_login;
 mod experimental_features;
+mod file_references;
 mod image_decode;
 mod markdown_copy;
+mod native_image_presentation;
 mod permission_discovery;
 mod pets;
 mod reactive;
@@ -226,6 +228,7 @@ mod sidebar_tab_strip;
 mod skills_helpers;
 mod slash_command;
 mod slash_command_settings;
+mod startup_account;
 mod startup_draft;
 mod startup_hooks_review;
 mod startup_orchestration;
@@ -247,6 +250,7 @@ mod terminal_capabilities;
 pub use terminal_capabilities::interactive_terminal_warning;
 pub use terminal_capabilities::stdout_supports_color;
 mod terminal_hyperlinks;
+mod terminal_image;
 mod terminal_palette;
 use terminal_capabilities::terminal_probe;
 mod terminal_size_telemetry;
@@ -403,7 +407,7 @@ impl AppServerTarget {
         &self,
         config: &Config,
         policy: &codex_app_server_client::EmbeddedNetworkPolicy,
-    ) -> codex_http_client::HttpClientFactory {
+    ) -> codex_transport::http::HttpClientFactory {
         let factory = config.http_client_factory();
         match self {
             Self::Embedded

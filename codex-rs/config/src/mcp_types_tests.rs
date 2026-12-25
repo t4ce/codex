@@ -1,6 +1,6 @@
 use super::*;
 use crate::config_toml::ConfigToml;
-use codex_utils_path_uri::LegacyAppPathString;
+use codex_utils_paths::path_uri::LegacyAppPathString;
 use pretty_assertions::assert_eq;
 use std::collections::HashMap;
 use std::path::Path;

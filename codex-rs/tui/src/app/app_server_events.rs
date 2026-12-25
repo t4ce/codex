@@ -409,7 +409,7 @@ impl App {
                     && *token == request
                     && change.changed_paths.iter().any(|path| {
                         doc.path
-                            .starts_with(&codex_utils_path_uri::PathUri::from_abs_path(path))
+                            .starts_with(&codex_utils_paths::path_uri::PathUri::from_abs_path(path))
                     })
                 {
                     refresh.send_replace(());

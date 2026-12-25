@@ -28,12 +28,8 @@ use codex_protocol::turn_input::AnnotatedResponseItem;
 use codex_protocol::turn_input::InjectedResponseItem;
 use codex_protocol::turn_input::ItemRetention;
 use codex_protocol::turn_input::ResponseItemAnnotations;
-<<<<<<< HEAD
 use codex_utils_paths::path_uri::PathUri;
-=======
-use codex_utils_path_uri::PathUri;
 use tokio::sync::Semaphore;
->>>>>>> upstream/main
 
 use crate::image_url::REMOTE_IMAGE_URL_ERROR;
 use crate::image_url::is_remote_image_url;

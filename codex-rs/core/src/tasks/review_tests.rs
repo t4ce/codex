@@ -6,7 +6,7 @@ use codex_protocol::items::AgentMessageContent;
 use codex_protocol::items::AgentMessageItem;
 use codex_protocol::protocol::ItemStartedEvent;
 use codex_protocol::protocol::TurnCompleteEvent;
-use codex_utils_path_uri::LegacyAppPathString;
+use codex_utils_paths::path_uri::LegacyAppPathString;
 use pretty_assertions::assert_eq;
 
 #[tokio::test]

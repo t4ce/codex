@@ -20,9 +20,9 @@ async fn docked_replay_finishes_while_skills_refresh_is_pending() -> Result<()> 
     let mut tui = crate::tui::test_support::make_test_tui()?;
     tui.set_owned_screen(/*owned*/ true)?;
     let mut session = test_thread_session(parent, app.config.cwd.to_path_buf());
-    session.cwd = codex_utils_path_uri::PathUri::parse("file:///D:/Workspace")?;
+    session.cwd = codex_utils_paths::path_uri::PathUri::parse("file:///D:/Workspace")?;
     app.configure_test_session(session);
-    let cwd = codex_utils_path_uri::PathUri::parse("file:///D:/workspace")?;
+    let cwd = codex_utils_paths::path_uri::PathUri::parse("file:///D:/workspace")?;
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let endpoint = crate::resolve_remote_addr(&format!("ws://{}", listener.local_addr()?))?;

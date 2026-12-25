@@ -1782,9 +1782,9 @@ async fn responses_websocket_includes_timing_metrics_header_when_runtime_metrics
     assert_eq!(response_id, "resp-1");
     assert_eq!(
         engine_timing,
-        Some(codex_api::ResponseEngineTiming {
+        Some(codex_transport::api::ResponseEngineTiming {
             response_id: "resp-1".into(),
-            completed: Some(codex_api::ResponseEngineDurations {
+            completed: Some(codex_transport::api::ResponseEngineDurations {
                 ttft: Duration::from_millis(20),
                 generation: Duration::from_millis(60),
             }),

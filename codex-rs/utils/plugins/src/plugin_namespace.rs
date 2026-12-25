@@ -1,10 +1,6 @@
 //! Locate local plugin manifests and recognize Agent Plugins schemas.
 
 use codex_exec_server_protocol::DISCOVERABLE_PLUGIN_MANIFEST_PATHS;
-<<<<<<< HEAD
-use codex_utils_paths::path_uri::PathUri;
-=======
->>>>>>> upstream/main
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -83,14 +79,6 @@ mod tests {
     use super::AGENT_PLUGIN_MANIFEST_RELATIVE_PATH;
     use super::AGENT_PLUGIN_SCHEMA_URI;
     use super::find_plugin_manifest_path;
-<<<<<<< HEAD
-    use super::plugin_namespace_for_root_uri;
-    use codex_exec_server::FileSystemEnvironmentAccessor;
-    use codex_exec_server::LOCAL_FS;
-    use codex_utils_paths::absolute_path::test_support::PathBufExt;
-    use codex_utils_paths::path_uri::PathUri;
-=======
->>>>>>> upstream/main
     use std::fs;
     use tempfile::tempdir;
 

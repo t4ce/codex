@@ -164,17 +164,6 @@ impl ChatWidget {
             config.http_client_factory(),
             codex_transport::http::ClientRouteClass::Other,
         );
-<<<<<<< HEAD
-        #[cfg(not(target_os = "trueos"))]
-        let configured_pet_load_generation = pets::start_configured_pet_load_if_needed(
-            &local_settings,
-            /*ambient_pet_missing*/ true,
-            frame_requester.clone(),
-            app_event_tx.clone(),
-            pet_http_client.clone(),
-        );
-=======
->>>>>>> upstream/main
         let config_panel_tui = local_settings.tui.clone();
         let mut widget = Self {
             model_welcome: (!is_first_run).then(crate::app::ModelWelcome::default),
@@ -330,28 +319,17 @@ impl ChatWidget {
             pet_http_client,
             #[cfg(not(target_os = "trueos"))]
             ambient_pet: None,
-<<<<<<< HEAD
             #[cfg(not(target_os = "trueos"))]
-            configured_pet_load_generation,
-            #[cfg(not(target_os = "trueos"))]
-=======
             configured_pet_load_generation: None,
->>>>>>> upstream/main
             pet_picker_preview_state: crate::pets::PetPickerPreviewState::default(),
             #[cfg(not(target_os = "trueos"))]
             pet_picker_preview_pet: None,
-<<<<<<< HEAD
             #[cfg(not(target_os = "trueos"))]
-            pet_picker_preview_request_id: 0,
-            #[cfg(not(target_os = "trueos"))]
-            pet_picker_preview_image_visible: std::cell::Cell::new(/*value*/ false),
-            #[cfg(not(target_os = "trueos"))]
-            pet_selection_load_request_id: 0,
-=======
             pet_picker_preview_request_id: None,
+            #[cfg(not(target_os = "trueos"))]
             pet_picker_preview_image_visible: std::cell::Cell::new(/*value*/ false),
+            #[cfg(not(target_os = "trueos"))]
             pet_selection_load_request_id: None,
->>>>>>> upstream/main
             #[cfg(test)]
             #[cfg(not(target_os = "trueos"))]
             pet_image_support_override: None,

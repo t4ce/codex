@@ -1,10 +1,10 @@
 //! Read a single UTC monthly spend period from the configured provider.
 
-use crate::auth::SharedAuthProvider;
-use crate::endpoint::session::EndpointSession;
-use crate::error::ApiError;
-use crate::provider::Provider;
-use codex_client::HttpTransport;
+use crate::api::auth::SharedAuthProvider;
+use crate::api::endpoint::session::EndpointSession;
+use crate::api::error::ApiError;
+use crate::api::provider::Provider;
+use crate::client::HttpTransport;
 use http::HeaderMap;
 use http::Method;
 use serde::Deserialize;

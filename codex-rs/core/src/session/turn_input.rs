@@ -287,22 +287,6 @@ pub(super) async fn handle(
     mode: TurnInputMode,
     submission_id: String,
 ) -> CodexResult<TurnInputSubmission> {
-<<<<<<< HEAD
-    let request = request.into();
-    // Shared audio decoding supports history and code mode independently of
-    // admitting new user audio in builds without the opt-in voice feature.
-    #[cfg(not(feature = "voice"))]
-    if matches!(
-        &request.request.input,
-        SubmittedTurnInput::UserInput { content, .. }
-            if content.iter().any(|item| matches!(item, UserInput::Audio { .. } | UserInput::LocalAudio { .. }))
-    ) {
-        return Err(CodexErr::InvalidRequest(
-            "audio input is unavailable because voice support is disabled in this build; rebuild with the `voice` feature".to_string(),
-        ));
-    }
-
-=======
     admit(
         session,
         &tracing::Span::none(),
@@ -335,7 +319,23 @@ pub(super) async fn admit(
     realtime_admission: Option<RealtimeAdmission<'_>>,
 ) -> CodexResult<TurnInputSubmission> {
     session.conversation.check_history_recovery()?;
->>>>>>> upstream/main
+    // Shared audio decoding supports history and code mode independently of
+    // admitting new user audio in builds without the opt-in voice feature.
+    #[cfg(not(feature = "voice"))]
+    if matches!(
+        &request.request.input,
+        SubmittedTurnInput::UserInput { content, .. }
+            if content.iter().any(|item| {
+                matches!(
+                    item,
+                    ResolvedUserInput::Audio { .. } | ResolvedUserInput::LocalAudio { .. }
+                )
+            })
+    ) {
+        return Err(CodexErr::InvalidRequest(
+            "audio input is unavailable because voice support is disabled in this build; rebuild with the `voice` feature".to_string(),
+        ));
+    }
     if request.request.start.service_tier.is_some()
         && let Some(reason) = crate::agent::host::service_tier_override_rejection(session)
     {

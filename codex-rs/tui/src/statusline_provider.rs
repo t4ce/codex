@@ -14,7 +14,7 @@ use codex_app_server_protocol::McpResourceReadResponse;
 use codex_app_server_protocol::McpServerConnectionStatus;
 use codex_app_server_protocol::RequestId;
 use codex_protocol::ThreadId;
-use codex_utils_path_uri::PathUri;
+use codex_utils_paths::path_uri::PathUri;
 use color_eyre::Result;
 use color_eyre::eyre::OptionExt as _;
 use color_eyre::eyre::bail;

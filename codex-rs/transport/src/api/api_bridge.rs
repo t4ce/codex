@@ -1,24 +1,16 @@
-<<<<<<< HEAD:codex-rs/transport/src/api/api_bridge.rs
 use crate::api::TransportError;
 use crate::api::error::ApiError;
+use crate::api::error::STRONG_SESSION_GUIDANCE;
+use crate::api::error::STRONG_SESSION_REQUIRED;
+use crate::api::error::parse_http_provider_error;
 use crate::api::error::parse_terminal_provider_error;
 use crate::api::rate_limits::parse_promo_message;
 use crate::api::rate_limits::parse_rate_limit_for_limit;
 use crate::api::rate_limits::parse_rate_limit_reached_type;
-=======
-use crate::TransportError;
-use crate::error::ApiError;
-use crate::error::STRONG_SESSION_GUIDANCE;
-use crate::error::STRONG_SESSION_REQUIRED;
-use crate::error::parse_http_provider_error;
-use crate::rate_limits::parse_promo_message;
-use crate::rate_limits::parse_rate_limit_for_limit;
-use crate::rate_limits::parse_rate_limit_reached_type;
->>>>>>> upstream/main:codex-rs/codex-api/src/api_bridge.rs
+use crate::http::CodexHeaderMap;
 use base64::Engine;
 use chrono::DateTime;
 use chrono::Utc;
-use codex_http_client::CodexHeaderMap;
 use codex_protocol::auth::PlanType;
 use codex_protocol::error::CodexErr;
 use codex_protocol::error::CodexErrorDetails;
@@ -266,7 +258,7 @@ fn map_api_error_details(err: ApiError) -> CodexErr {
                                     .unwrap_or("You've reached your spend limit. Contact your administrator for more access.")
                                     .to_owned();
                                 let rate_limits = rate_limits.filter(|snapshot| {
-                                    crate::rate_limits::has_rate_limit_data(snapshot)
+                                    crate::api::rate_limits::has_rate_limit_data(snapshot)
                                         || snapshot.rate_limit_reached_type.is_some()
                                 });
                                 return CodexErrorDetails::GatewaySpendLimitExceeded {

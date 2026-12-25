@@ -140,7 +140,7 @@ mod tests {
         assert!(resolver_readable(&policy, cwd, path, path).unwrap());
         assert!(!resolver_readable(&policy, cwd, path, Path::new("/private/resolv.conf")).unwrap());
         policy.entries.push(FileSystemSandboxEntry::new(
-            codex_utils_absolute_path::AbsolutePathBuf::try_from(path)
+            codex_utils_paths::absolute_path::AbsolutePathBuf::try_from(path)
                 .unwrap()
                 .into(),
             FileSystemAccessMode::Deny,

@@ -1029,17 +1029,13 @@ impl RmcpClient {
                 }
                 .map(move |result| Self::listing_result(optional, result))
             })
-<<<<<<< HEAD
+            // Box the retry loop once per page to bound the instrumented future's layout.
+            .boxed()
             .await;
         if let Some(phase) = phase.as_mut() {
             phase.finish(result.is_err());
         }
         let result = result?;
-=======
-            // Box the retry loop once per page to bound the instrumented future's layout.
-            .boxed()
-            .await?;
->>>>>>> upstream/main
         self.persist_oauth_tokens().await;
         Ok(result)
     }

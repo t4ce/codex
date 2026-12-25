@@ -1,4 +1,3 @@
-use codex_api::SEARCH_MCP_CONNECTOR_ID;
 use codex_app_server_protocol::JSONRPCErrorError;
 use codex_app_server_protocol::ModelProviderError;
 use codex_app_server_protocol::SandboxPolicy;
@@ -37,18 +36,14 @@ use codex_model_provider_info::ModelProviderInfo;
 use codex_model_provider_info::OPENAI_PROVIDER_ID;
 use codex_model_provider_info::built_in_model_providers;
 use codex_model_provider_info::merge_configured_model_providers;
-<<<<<<< HEAD
-use codex_utils_json_to_toml::json_to_toml;
-use codex_utils_paths::absolute_path::AbsolutePathBuf;
-=======
 use codex_protocol::config_types::WebSearchMode;
 use codex_protocol::models::BUILT_IN_PERMISSION_PROFILE_DANGER_FULL_ACCESS;
 use codex_protocol::models::BUILT_IN_PERMISSION_PROFILE_READ_ONLY;
 use codex_protocol::models::BUILT_IN_PERMISSION_PROFILE_WORKSPACE;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use codex_transport::api::SEARCH_MCP_CONNECTOR_ID;
 use codex_utils_json_to_toml::json_to_toml;
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use futures::future::BoxFuture;
->>>>>>> upstream/main
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::collections::HashMap;

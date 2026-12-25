@@ -1,14 +1,22 @@
 //! Measure and paint native and extension status lines within the caller's content rectangle.
 
+use super::STATUS_LINE_SEPARATOR;
+use super::status_line_from_segments;
+use super::status_line_setup::StatusLineItem;
 use crate::line_truncation::truncate_line_with_ellipsis;
 use crate::render::highlight::with_syntax_theme;
 use crate::render::line_utils::line_to_static;
 use crate::terminal_hyperlinks::HyperlinkLine;
 use crate::terminal_hyperlinks::project_hyperlink_columns;
+use crate::ui_tree::LinkHref;
+use crate::ui_tree::LinkProps;
 use crate::ui_tree::PreparedUiTree;
+use crate::ui_tree::RowProps;
+use crate::ui_tree::UiNode;
 use crate::ui_tree::UiTree;
 use crate::width::display_width;
 use crate::wrapping::adaptive_wrap_line_to_width;
+use codex_protocol::ThreadId;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::layout::Size;
@@ -106,6 +114,61 @@ impl From<&'static str> for StatusLine {
 }
 
 impl StatusLine {
+    /// Build the same configured content for the composer and picker previews.
+    pub(crate) fn from_segments(
+        segments: impl IntoIterator<Item = (StatusLineItem, String)>,
+        use_theme_colors: bool,
+        thread_id: Option<ThreadId>,
+        pull_request_url: Option<&str>,
+        use_extensions: bool,
+    ) -> Option<Self> {
+        if !use_extensions {
+            return status_line_from_segments(
+                segments,
+                use_theme_colors,
+                thread_id,
+                pull_request_url,
+            )
+            .map(Self::from);
+        }
+
+        let mut children = Vec::new();
+        for (item, text) in segments {
+            if !children.is_empty() {
+                children.push(Some(UiNode::String(
+                    STATUS_LINE_SEPARATOR.trim().to_owned(),
+                )));
+            }
+            let text = UiNode::String(text);
+            let node = if item == StatusLineItem::PullRequestNumber
+                && let Some(href) = pull_request_url.and_then(|url| LinkHref::try_from(url).ok())
+            {
+                UiNode::Link {
+                    props: LinkProps { href, title: None },
+                    children: vec![Some(text)],
+                }
+            } else {
+                text
+            };
+            children.push(Some(node));
+        }
+        let mut props = RowProps::default();
+        props.gap = 1;
+        Some(Self::from(UiTree(Some(UiNode::Row { props, children }))))
+    }
+
+    pub(crate) fn supports_effort_transition(&self) -> bool {
+        matches!(&self.0, StatusContent::Native(_))
+    }
+
+    /// Project a native status row for effort animation and parked side panes.
+    pub(crate) fn to_hyperlink_line(&self) -> HyperlinkLine {
+        match &self.0 {
+            StatusContent::Native(native) => native.content.as_ref().clone(),
+            StatusContent::Extension(_) => HyperlinkLine::default(),
+        }
+    }
+
     pub(crate) fn as_native(&self) -> Option<&HyperlinkLine> {
         match &self.0 {
             StatusContent::Native(native) => Some(&native.content),

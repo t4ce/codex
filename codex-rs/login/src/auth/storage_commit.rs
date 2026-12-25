@@ -151,12 +151,6 @@ impl CommittedStorage {
             .map(|session| session.auth)
             .collect())
     }
-<<<<<<< HEAD
-    fn delete(&self) -> std::io::Result<bool> {
-        #[cfg(target_os = "trueos")]
-        storage_file::assert_private_path(&get_auth_file(&self.home))?;
-=======
-
     // Startup recovery can delete the entire store, including hidden logins.
     pub(in crate::auth) fn safe_to_auto_logout(&self) -> std::io::Result<bool> {
         // Retry a transient keyring failure before choosing a recovery action.
@@ -278,7 +272,8 @@ impl CommittedStorage {
         self.inner.delete_for_logout(grants)
     }
     pub(in crate::auth) fn delete(&self) -> std::io::Result<bool> {
->>>>>>> upstream/main
+        #[cfg(target_os = "trueos")]
+        storage_file::assert_private_path(&get_auth_file(&self.home))?;
         // A missing file-store directory contains no credentials to delete.
         // Linearize this no-op before any concurrent creator, without creating
         // a directory just to leave a lock behind. Secure stores may still have

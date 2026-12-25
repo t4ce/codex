@@ -8,10 +8,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::ClassifierUsage;
-use codex_api::ApiError;
-use codex_api::ResponseEvent;
-use codex_api::ResponseInterrupt;
-use codex_api::ResponseStream;
+use codex_transport::api::ApiError;
+use codex_transport::api::ResponseEvent;
+use codex_transport::api::ResponseInterrupt;
+use codex_transport::api::ResponseStream;
 use codex_extension_api::ExtensionMetrics;
 
 use super::connection_pool::ConnectionLease;

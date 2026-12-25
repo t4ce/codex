@@ -6,12 +6,7 @@ use codex_protocol::permissions::FileSystemSandboxKind;
 use codex_protocol::permissions::FileSystemSandboxPolicy;
 use codex_protocol::permissions::FileSystemSpecialPath::Root;
 use codex_protocol::permissions::NetworkSandboxPolicy;
-<<<<<<< HEAD
-use codex_protocol::permissions::ReadDenyMatcher;
 use codex_utils_paths::absolute_path::AbsolutePathBuf;
-=======
-use codex_utils_absolute_path::AbsolutePathBuf;
->>>>>>> upstream/main
 use std::collections::HashMap;
 use std::path::Path;
 use std::path::PathBuf;

@@ -31,7 +31,7 @@ use codex_app_server_protocol::TurnStartResponse;
 use codex_app_server_protocol::UserInput as V2UserInput;
 use codex_config::types::AuthCredentialsStoreMode;
 use codex_features::Feature;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use core_test_support::is_remote_test_environment;
 use core_test_support::responses;
 use core_test_support::skip_if_remote;
@@ -1396,7 +1396,7 @@ text(imagegen.description);
     let saved_path = image
         .saved_path
         .as_ref()
-        .and_then(codex_utils_path_uri::LegacyAppPathString::to_inferred_abs_path)
+        .and_then(codex_utils_paths::path_uri::LegacyAppPathString::to_inferred_abs_path)
         .context("GIF should be saved")?;
     assert_eq!(
         image,

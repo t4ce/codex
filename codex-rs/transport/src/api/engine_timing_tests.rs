@@ -71,7 +71,7 @@ fn rejects_incomplete_cumulative_multiple_and_invalid_measurements() {
 fn timing_sideband_without_a_harness_boundary_preserves_both_scopes() {
     let mut critical_path = completed_path(/*total_ms*/ 80.0, /*generation_ms*/ 60.0);
     critical_path["coverage"] = json!("missing_harness_boundary");
-    let event: crate::sse::responses::ResponsesStreamEvent = serde_json::from_value(json!({
+    let event: crate::api::sse::responses::ResponsesStreamEvent = serde_json::from_value(json!({
         "type": "responsesapi.websocket_timing",
         "timing_metrics": {
             "response_id": "resp-1",

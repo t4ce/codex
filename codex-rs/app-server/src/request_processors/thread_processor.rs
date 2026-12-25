@@ -74,7 +74,7 @@ use codex_thread_store::StoredThreadSearchResult;
 use codex_thread_store::ThreadHistoryHead;
 use codex_thread_store::ThreadSearchObserver;
 use codex_thread_store::ThreadSearchSourceKind;
-use codex_utils_path_uri::LegacyAppPathString;
+use codex_utils_paths::path_uri::LegacyAppPathString;
 use std::ops::ControlFlow;
 use tokio::sync::mpsc;
 
@@ -1783,10 +1783,8 @@ impl ThreadRequestProcessor {
                 .then_some(ThreadHistoryMode::Paginated)
         });
         let mut start_options = StartThreadOptions::new(config);
-<<<<<<< HEAD
         #[cfg(target_os = "trueos")]
         tracing::info!(target: "codex_startup", ?request_id, phase = "server_thread_metadata_begin", "fresh thread startup");
-=======
         if let Some(instructions) = explicit_instructions {
             start_options.set_explicit_isolation(instructions);
             start_options.thread_extension_init.insert(ToolPolicy {
@@ -1804,7 +1802,6 @@ impl ThreadRequestProcessor {
                 .thread_extension_init
                 .insert(selected_capability_roots);
         }
->>>>>>> upstream/main
         let reserved_thread_id = if start_options.config.ephemeral {
             None
         } else {

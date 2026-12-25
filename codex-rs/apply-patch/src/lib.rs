@@ -776,17 +776,12 @@ async fn write_file_with_missing_parent_retry(
     match fs
         .write_file(
             path,
-<<<<<<< HEAD
-            contents.clone(),
+            contents.to_vec(),
             WriteFileOptions {
                 create_new: false,
                 expected_sha256: None,
                 follow_symlinks,
             },
-=======
-            contents.to_vec(),
-            WriteFileOptions { follow_symlinks },
->>>>>>> upstream/main
             sandbox,
         )
         .await
@@ -812,17 +807,12 @@ async fn write_file_with_missing_parent_retry(
             }
             fs.write_file(
                 path,
-<<<<<<< HEAD
-                contents,
+                contents.to_vec(),
                 WriteFileOptions {
                     create_new: false,
                     expected_sha256: None,
                     follow_symlinks,
                 },
-=======
-                contents.to_vec(),
-                WriteFileOptions { follow_symlinks },
->>>>>>> upstream/main
                 sandbox,
             )
             .await

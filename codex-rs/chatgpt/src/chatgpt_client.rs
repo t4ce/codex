@@ -1,11 +1,6 @@
 use codex_core::config::Config;
 use codex_features::RuntimeAuthMode;
-<<<<<<< HEAD
 use codex_login::AuthManager;
-=======
-use codex_http_client::HttpClient;
-use codex_http_client::HttpClientFactory;
->>>>>>> upstream/main
 use codex_login::CodexAuth;
 use codex_login::default_client::RESIDENCY_HEADER_NAME;
 use codex_login::default_client::create_client_with_chatgpt_cookies;

@@ -50,32 +50,7 @@ impl Default for FileHandleManager {
 }
 
 impl FileHandleManager {
-<<<<<<< HEAD
-    pub(crate) async fn open(
-        &self,
-        handle_id: String,
-        open_file: impl Future<Output = io::Result<tokio::fs::File>>,
-    ) -> io::Result<String> {
-        if self.lock_handles().contains_key(&handle_id) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                format!("file handle `{handle_id}` already exists"),
-            ));
-        }
-        let permit = Arc::clone(&self.slots).try_acquire_owned().map_err(|_| {
-            io::Error::new(
-                io::ErrorKind::InvalidInput,
-                format!("at most {MAX_OPEN_FILES} file handles may be open per connection"),
-            )
-        })?;
-        let file = open_file.await?.into_std().await;
-        #[cfg(target_os = "trueos")]
-        let file = Arc::new(Mutex::new(Box::new(file) as Box<dyn TrueosFileIo>));
-        #[cfg(not(target_os = "trueos"))]
-        let file = Arc::new(file);
-=======
     pub(crate) fn reserve(&self, handle_id: String) -> io::Result<FileOpenRegistration> {
->>>>>>> upstream/main
         let mut handles = self.lock_handles();
         let Entry::Vacant(entry) = handles.entry(handle_id.clone()) else {
             return Err(io::Error::new(
@@ -225,12 +200,16 @@ impl FileOpenRegistration {
         let slot = self.slot.upgrade().ok_or_else(|| self.closed_error())?;
         // Dropping this future would leave blocking I/O free to truncate a subsequent retry.
         let file = open_file.await?.into_std().await;
+        #[cfg(target_os = "trueos")]
+        let file = Arc::new(Mutex::new(Box::new(file) as Box<dyn TrueosFileIo>));
+        #[cfg(not(target_os = "trueos"))]
+        let file = Arc::new(file);
         let mut handles = self.manager.lock_handles();
         let entry = handles
             .get_mut(&self.handle_id)
             .filter(|entry| Arc::ptr_eq(&entry.slot, &slot))
             .ok_or_else(|| self.closed_error())?;
-        entry.file = Some(Arc::new(file));
+        entry.file = Some(file);
         // The table now owns the open file. Disarm cleanup before returning its ID.
         self.slot = Weak::new();
         Ok(std::mem::take(&mut self.handle_id))
@@ -260,14 +239,8 @@ impl Drop for FileOpenRegistration {
 }
 
 struct FileHandleEntry {
-<<<<<<< HEAD
-    file: Arc<ManagedFile>,
-    // Closing an entry releases capacity even if a read or write still holds the file.
-    _permit: OwnedSemaphorePermit,
-=======
     slot: Arc<OwnedSemaphorePermit>,
-    file: Option<Arc<File>>,
->>>>>>> upstream/main
+    file: Option<Arc<ManagedFile>>,
 }
 
 #[cfg(target_os = "trueos")]

@@ -30,7 +30,7 @@ codex-state = { workspace = true }
 codex-thread-store = { workspace = true }
 codex-tools = { workspace = true }
 codex-utils-string = { workspace = true }
-codex-websocket-client = { workspace = true }
+codex-transport = { workspace = true }
 futures = { workspace = true }
 http = { workspace = true }
 serde = { workspace = true }

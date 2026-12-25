@@ -19,12 +19,9 @@ pub(super) struct McpRefresh {
     // Kept separate from pending so prewarm cannot claim work reserved for a real turn.
     on_next_turn: AtomicBool,
     gate: Semaphore,
-<<<<<<< HEAD
     #[cfg(target_os = "trueos")]
     lico: tokio::sync::Mutex<Option<(tokio::time::Instant, bool)>>,
-=======
     gate_id: Uuid,
->>>>>>> upstream/main
     pub(super) apps_refreshes: TaskTracker,
 }
 

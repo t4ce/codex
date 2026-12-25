@@ -21,7 +21,7 @@ use crate::sidebar_file::Action;
 use crate::sidebar_file::LocalFile;
 use crate::tui::FrameRequester;
 use crate::tui::Tui;
-use codex_utils_path_uri::PathUri;
+use codex_utils_paths::path_uri::PathUri;
 use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;
 use crossterm::event::KeyEventKind;

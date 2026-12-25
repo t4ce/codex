@@ -503,7 +503,7 @@ async fn conflicting_image_selectors_return_tool_error() {
             prompt: "change the lighting".to_string(),
             transparent_background: false,
             referenced_image_paths: Some(vec![
-                codex_utils_path_uri::LegacyAppPathString::from_string("/tmp/image.png"),
+                codex_utils_paths::path_uri::LegacyAppPathString::from_string("/tmp/image.png"),
             ]),
             num_last_images_to_include: Some(1),
         },

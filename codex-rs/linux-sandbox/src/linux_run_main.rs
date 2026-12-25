@@ -672,7 +672,7 @@ impl fmt::Display for ResolvePermissionProfileError {
 #[derive(Clone, Debug, serde::Deserialize)]
 pub(crate) struct LinuxLaunchPermissions {
     #[serde(default, rename = "ambient_tmpdir")]
-    pub(crate) implicit_tmpdir_root: Option<codex_utils_absolute_path::AbsolutePathBuf>,
+    pub(crate) implicit_tmpdir_root: Option<codex_utils_paths::absolute_path::AbsolutePathBuf>,
     #[serde(flatten)]
     pub(crate) profile: PermissionProfile,
 }

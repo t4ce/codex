@@ -19,8 +19,8 @@ async fn prepared_turns_load_while_the_item_worker_is_busy() -> color_eyre::Resu
     .mount(&server)
     .await;
     let native = codex_cloud_client::Client::new(
-        &codex_http_client::HttpClientFactory::new(
-            codex_http_client::OutboundProxyPolicy::ReqwestDefault,
+        &codex_transport::http::HttpClientFactory::new(
+            codex_transport::http::OutboundProxyPolicy::ReqwestDefault,
         ),
         &server.uri(),
         codex_cloud_client::Credentials::new("synthetic-bearer", "synthetic-account")?,

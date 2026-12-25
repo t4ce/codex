@@ -4,12 +4,9 @@
 //! behavior easier to review without paging through the rest of `chatwidget.rs`.
 
 use super::*;
-<<<<<<< HEAD
-use crate::bottom_pane::status_line::StatusLine;
-=======
 use crate::app_server_session::user_message_submission::same_cloud_speed;
+use crate::bottom_pane::status_line::StatusLine;
 use crate::bottom_pane::status_line_from_segments;
->>>>>>> upstream/main
 use crate::branch_summary;
 use crate::branch_summary::PullRequestLookup;
 use crate::chatwidget::limit_label_for_window;
@@ -350,9 +347,12 @@ impl ChatWidget {
     /// Reports the displayed thread's actual state independently of terminal
     /// title/notification settings. Replays never produce an unseen result.
     pub(crate) fn desired_program_status(&self) -> ProgramStatus {
-<<<<<<< HEAD
+        let blocked = self.bottom_pane.program_status_blocked_kind().or_else(|| {
+            (!self.bottom_pane.is_task_running() && self.has_actionable_question())
+                .then_some(ProgramStatusKind::Question)
+        });
         program_status::desired_status(
-            self.bottom_pane.program_status_blocked_kind(),
+            blocked,
             self.bottom_pane.is_task_running() || self.is_user_turn_pending_or_running(),
             !self.unified_exec_processes.is_empty(),
             self.current_goal_status
@@ -361,23 +361,6 @@ impl ChatWidget {
             self.status_state.program_status_after_turn,
             cfg!(target_os = "trueos"),
         )
-=======
-        if let Some(kind) = self.bottom_pane.program_status_blocked_kind() {
-            ProgramStatus::Blocked(kind)
-        } else if !self.bottom_pane.is_task_running() && self.has_actionable_question() {
-            ProgramStatus::Blocked(ProgramStatusKind::Question)
-        } else if self.is_user_turn_pending_or_running()
-            || (self.status_state.program_status_after_turn == ProgramStatus::Done
-                && self
-                    .current_goal_status
-                    .as_ref()
-                    .is_some_and(GoalStatusState::is_active))
-        {
-            ProgramStatus::Working
-        } else {
-            self.status_state.program_status_after_turn
-        }
->>>>>>> upstream/main
     }
 
     pub(crate) fn acknowledge_program_status(&mut self) {
@@ -562,8 +545,8 @@ impl ChatWidget {
     pub(crate) fn has_preview_workspace(&self) -> bool {
         self.server_local_workspace().is_some_and(|path| {
             path.infer_path_convention().is_some_and(|style| {
-                style == codex_utils_path_uri::PathConvention::Posix
-                    || style == codex_utils_path_uri::PathConvention::native()
+                style == codex_utils_paths::path_uri::PathConvention::Posix
+                    || style == codex_utils_paths::path_uri::PathConvention::native()
             })
         })
     }

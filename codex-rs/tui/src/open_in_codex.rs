@@ -8,7 +8,7 @@ use crate::markdown_render::SourceLocation;
 use codex_app_server_client::AppServerPath;
 use codex_app_server_client::AppServerRequestHandle;
 use codex_protocol::ThreadId;
-use codex_utils_path_uri::PathUri;
+use codex_utils_paths::path_uri::PathUri;
 use rmcp::ErrorData as McpError;
 use rmcp::model::CallToolResult;
 use rmcp::model::Tool;

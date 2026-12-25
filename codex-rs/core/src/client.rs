@@ -49,42 +49,6 @@ use crate::PromptCacheKey;
 use crate::UsageAttributionPolicy;
 use crate::tools::ExecutedToolCalls;
 use async_channel::Sender;
-<<<<<<< HEAD
-=======
-use codex_api::AgentIdentityTelemetry;
-use codex_api::ApiError;
-use codex_api::AuthProvider;
-use codex_api::Compression;
-use codex_api::MemoriesClient as ApiMemoriesClient;
-use codex_api::MemorySummarizeInput as ApiMemorySummarizeInput;
-use codex_api::MemorySummarizeOutput as ApiMemorySummarizeOutput;
-use codex_api::Provider as ApiProvider;
-use codex_api::RESPONSES_PATH;
-use codex_api::RawMemory as ApiRawMemory;
-use codex_api::RealtimeCallClient as ApiRealtimeCallClient;
-use codex_api::RealtimeSessionConfig as ApiRealtimeSessionConfig;
-use codex_api::Reasoning;
-use codex_api::ReasoningContext;
-use codex_api::RequestTelemetry;
-use codex_api::ResponseCreateWsRequest;
-use codex_api::ResponsesApiRequest;
-use codex_api::ResponsesClient as ApiResponsesClient;
-use codex_api::ResponsesOptions as ApiResponsesOptions;
-use codex_api::ResponsesWebsocketClient as ApiWebSocketResponsesClient;
-use codex_api::ResponsesWebsocketConnection as ApiWebSocketConnection;
-use codex_api::ResponsesWsRequest;
-use codex_api::SharedAuthProvider;
-use codex_api::SseTelemetry;
-use codex_api::StreamOptions;
-use codex_api::TransportError;
-use codex_api::WebsocketTelemetry;
-pub use codex_api::X_CODEX_TURN_METADATA_HEADER;
-use codex_api::auth_header_telemetry;
-use codex_api::build_session_headers;
-use codex_api::create_text_param_for_request;
-use codex_api::response_create_client_metadata;
-use codex_http_client::HttpClientFactory;
->>>>>>> upstream/main
 use codex_login::AuthManager;
 use codex_login::CodexAuth;
 use codex_login::RefreshTokenError;
@@ -124,6 +88,7 @@ use codex_transport::api::SseTelemetry;
 use codex_transport::api::StreamOptions;
 use codex_transport::api::TransportError;
 use codex_transport::api::WebsocketTelemetry;
+pub use codex_transport::api::X_CODEX_TURN_METADATA_HEADER;
 use codex_transport::api::auth_header_telemetry;
 use codex_transport::api::build_session_headers;
 use codex_transport::api::create_text_param_for_request;
@@ -384,7 +349,7 @@ fn allows_tls_websocket_session_attribution(base_url: &str) -> bool {
     if url.scheme() == "wss" && url.set_scheme("https").is_err() {
         return false;
     }
-    codex_http_client::is_openai_api_url(url.as_str())
+        codex_transport::http::is_openai_api_url(url.as_str())
 }
 
 #[derive(Clone, Copy)]
@@ -861,7 +826,7 @@ impl ModelClient {
         &self,
         prompt: &Prompt,
         setup: &CurrentClientSetup,
-    ) -> Result<Option<codex_api::AccessPrograms>> {
+    ) -> Result<Option<codex_transport::api::AccessPrograms>> {
         if let Some(saved) = &prompt.saved_program
             && setup.auth_owner.as_ref() != Some(saved.validate()?)
         {
@@ -1798,13 +1763,8 @@ impl ModelClient {
         responses_metadata: &CodexResponsesMetadata,
         auth_context: AuthRequestTelemetryContext,
         request_route_telemetry: RequestRouteTelemetry,
-<<<<<<< HEAD
-        responses_headers: &ApiHeaderMap,
-        parent_routing_affinity: Option<&codex_transport::http::ChatGptRoutingAffinity>,
-=======
         mut headers: ApiHeaderMap,
-        parent_routing_affinity: Option<&codex_http_client::ChatGptRoutingAffinity>,
->>>>>>> upstream/main
+        parent_routing_affinity: Option<&codex_transport::http::ChatGptRoutingAffinity>,
         reauth: bool,
     ) -> std::result::Result<ApiWebSocketConnection, ApiError> {
         if auth_context.auth_header_attached {
@@ -3204,8 +3164,8 @@ impl ModelClientSession {
                     prompt,
                     model_info,
                     session_telemetry,
-                    effort,
-                    summary,
+                    sampling.reasoning_effort,
+                    sampling.reasoning_summary,
                     responses_metadata,
                     inference_trace,
                 )
@@ -3294,7 +3254,7 @@ fn stamp_ws_stream_request_start_ms(request: &mut ResponsesWsRequest<'_>) {
 pub(crate) fn guardian_replay_tools<'a>(
     declaration: &codex_tools::ResponsesApiNamespace,
     input: impl Iterator<Item = &'a ResponseItem> + Clone,
-) -> serde_json::Result<codex_api::ResponsesApiTools> {
+) -> serde_json::Result<codex_transport::api::ResponsesApiTools> {
     let mut namespace = declaration.clone();
     namespace.tools.retain(|entry| {
         let codex_tools::ResponsesApiNamespaceTool::Function(tool) = entry else {
@@ -3327,7 +3287,7 @@ fn add_responses_installation_id(
         if url.scheme() == "wss" {
             let _ = url.set_scheme("https");
         }
-        url.fragment().is_none() && codex_http_client::is_openai_api_url(url.as_str())
+        url.fragment().is_none() && codex_transport::http::is_openai_api_url(url.as_str())
     });
     if trusted
         && !metadata.installation_id.is_empty()
@@ -3397,23 +3357,15 @@ fn add_responses_lite_header(headers: &mut ApiHeaderMap, use_responses_lite: boo
 const RESPONSE_STREAM_CHANNEL_CAPACITY: usize = 1600;
 const STREAM_DROPPED_REASON: &str = "response stream dropped before provider terminal event";
 
-<<<<<<< HEAD
-fn map_response_stream(
-    mut api_stream: codex_transport::api::ResponseStream,
-    session_telemetry: SessionTelemetry,
-    inference_trace_attempt: InferenceTraceAttempt,
-    client: &ModelClientState,
-=======
 /// The transport has opened the provider stream. Its caller now chooses whether
 /// a synchronous post-hook must finish before Core can use the response.
 pub(crate) struct OpenedModelResponse {
-    stream: codex_api::ResponseStream,
+    stream: codex_transport::api::ResponseStream,
     /// Defer provisional events until this attempt has output to publish.
     pub(crate) wait_for_output: bool,
     telemetry: SessionTelemetry,
     trace: InferenceTraceAttempt,
     client: Arc<ModelClientState>,
->>>>>>> upstream/main
     interceptors: Vec<Box<dyn codex_extension_api::ModelResponseInterceptor>>,
     continuation: Option<oneshot::Sender<LastResponse>>,
     http_completed: Option<oneshot::Sender<()>>,

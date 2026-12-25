@@ -25,13 +25,9 @@ use codex_rmcp_client::McpOAuthRefreshMode;
 use codex_rmcp_client::McpProtocolMode;
 use codex_rmcp_client::StoredOAuthCredentialSnapshot;
 use codex_rmcp_client::StoredOAuthTokens;
-<<<<<<< HEAD
 use codex_transport::api::SharedAuthProvider;
 use codex_utils_paths::path_uri::PathUri;
-=======
-use codex_utils_path_uri::PathUri;
 use codex_utils_redacted_string::RedactedString;
->>>>>>> upstream/main
 use rmcp::model::ElicitationCapability;
 use tracing::warn;
 

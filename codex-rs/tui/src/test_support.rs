@@ -6,8 +6,8 @@ use codex_models_manager::bundled_models_response;
 use codex_protocol::openai_models::ModelAccessPrograms;
 use codex_protocol::openai_models::ModelPreset;
 use codex_protocol::turn_input::CyberAccessProgram;
-pub(crate) use codex_utils_absolute_path::test_support::PathBufExt;
-pub(crate) use codex_utils_absolute_path::test_support::test_path_buf;
+pub(crate) use codex_utils_paths::absolute_path::test_support::PathBufExt;
+pub(crate) use codex_utils_paths::absolute_path::test_support::test_path_buf;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -90,7 +90,7 @@ pub(crate) fn image_generation_cell(
     id: String,
     status: &str,
     revised_prompt: Option<String>,
-    saved_path: Option<codex_utils_absolute_path::AbsolutePathBuf>,
+    saved_path: Option<codex_utils_paths::absolute_path::AbsolutePathBuf>,
 ) -> crate::history_cell::ImageGenerationHistoryCell {
     let item = serde_json::from_value(serde_json::json!({
         "id": id, "status": status, "result": "",
@@ -99,6 +99,6 @@ pub(crate) fn image_generation_cell(
     .unwrap();
     crate::history_cell::new_image_generation_call(
         item,
-        Some(codex_utils_path_uri::PathConvention::native()),
+        Some(codex_utils_paths::path_uri::PathConvention::native()),
     )
 }

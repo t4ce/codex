@@ -6,7 +6,7 @@ use super::StatuslineState;
 use crate::bottom_pane::StatusLineItem;
 use crate::ui_tree::UI_EXTENSIONS_VERSION;
 use codex_protocol::protocol::RateLimitWindow;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use pretty_assertions::assert_eq;
 use std::fmt::Write as _;
 use std::path::Path;

@@ -18,31 +18,18 @@ use crate::http::OutboundProxyRoute;
 #[cfg(windows)]
 use crate::http::RouteFailureClass;
 #[cfg(windows)]
-<<<<<<< HEAD:codex-rs/transport/src/http/route_aware_client_pool/execution.rs
 use crate::http::client::TransportClient;
 use crate::http::client::apply_default_headers;
 use crate::http::request_draft::RequestDraft;
+use crate::http::request_draft::prevent_body_redirects;
 use crate::http::route_aware_redirect::MAX_REDIRECTS;
 use crate::http::route_aware_redirect::insert_referer;
 use crate::http::route_aware_redirect::is_redirect;
 use crate::http::route_aware_redirect::redirect_request;
 use crate::http::route_aware_redirect::redirect_url;
 use crate::http::route_aware_redirect::remove_sensitive_headers;
+use crate::http::route_aware_redirect::same_origin;
 use crate::http::tls_backend_fallback::should_retry_with_rustls;
-=======
-use crate::client::TransportClient;
-use crate::client::apply_default_headers;
-use crate::request_draft::RequestDraft;
-use crate::request_draft::prevent_body_redirects;
-use crate::route_aware_redirect::MAX_REDIRECTS;
-use crate::route_aware_redirect::insert_referer;
-use crate::route_aware_redirect::is_redirect;
-use crate::route_aware_redirect::redirect_request;
-use crate::route_aware_redirect::redirect_url;
-use crate::route_aware_redirect::remove_sensitive_headers;
-use crate::route_aware_redirect::same_origin;
-use crate::tls_backend_fallback::should_retry_with_rustls;
->>>>>>> upstream/main:codex-rs/http-client/src/route_aware_client_pool/execution.rs
 #[cfg(windows)]
 use crate::http::windows_proxy_auth::ProxyPipe;
 
@@ -242,7 +229,7 @@ impl RouteAwareClientPool {
                 return Err(RouteAwareRequestError::TooManyRedirects);
             }
             if draft.same_origin_redirects_only && !same_origin(&current_url, &next_request_url) {
-                return Err(crate::NetworkPolicyDenied::Destination.into());
+                return Err(crate::http::NetworkPolicyDenied::Destination.into());
             }
             remove_sensitive_headers(
                 next_request.headers_mut(),

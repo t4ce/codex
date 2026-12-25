@@ -35,13 +35,29 @@ use std::sync::PoisonError;
 use std::sync::RwLock;
 use std::time::Duration;
 
+pub use codex_transport::client::is_azure_provider_name;
+
 mod capabilities;
+#[cfg(feature = "deepseek")]
+mod deepseek;
 mod gateway_oauth;
 #[cfg(feature = "googleauth")]
 mod gemini;
 mod oauth_session;
 pub use capabilities::ModelProviderCapabilities;
 pub use capabilities::RemoteCompactionSupport;
+#[cfg(feature = "deepseek")]
+pub use deepseek::DEEPSEEK_API_KEY_ENV;
+#[cfg(feature = "deepseek")]
+pub use deepseek::DEEPSEEK_DEFAULT_BASE_URL;
+#[cfg(feature = "deepseek")]
+pub use deepseek::DEEPSEEK_FLASH_MODEL;
+#[cfg(feature = "deepseek")]
+pub use deepseek::DEEPSEEK_PRO_MODEL;
+#[cfg(feature = "deepseek")]
+pub use deepseek::DEEPSEEK_PROVIDER_ID;
+#[cfg(feature = "deepseek")]
+pub use deepseek::DEEPSEEK_PROVIDER_NAME;
 pub use gateway_oauth::GatewayOAuthConfig;
 pub use gateway_oauth::GatewayOAuthDelivery;
 pub use gateway_oauth::GatewayOAuthSettings;
@@ -382,7 +398,7 @@ other non-default provider fields are not supported"
             self.validate_gcp_credential_file()?;
         }
         if let Some(url) = &self.usage_url {
-            codex_http_client::validate_endpoint_url(url, "usage_url")?;
+            codex_transport::http::validate_endpoint_url(url, "usage_url")?;
             if uses_builtin_auth(&self.name) {
                 return Err("usage_url requires a custom provider".into());
             }
@@ -833,18 +849,28 @@ pub fn built_in_model_providers(
     .collect()
 }
 
-/// TRUEOS: Google Gemini is built in only with the `googleauth` feature.
-#[cfg(feature = "googleauth")]
-fn trueos_built_in_model_providers() -> Option<(&'static str, ModelProviderInfo)> {
-    Some((
+/// TRUEOS providers enabled in this build.
+#[cfg(any(feature = "deepseek", feature = "googleauth"))]
+fn trueos_built_in_model_providers() -> Vec<(&'static str, ModelProviderInfo)> {
+    let mut providers = Vec::new();
+
+    #[cfg(feature = "googleauth")]
+    providers.push((
         gemini::GEMINI_PROVIDER_ID,
         ModelProviderInfo::create_gemini_provider(),
-    ))
+    ));
+    #[cfg(feature = "deepseek")]
+    providers.push((
+        deepseek::DEEPSEEK_PROVIDER_ID,
+        ModelProviderInfo::create_deepseek_provider(),
+    ));
+
+    providers
 }
 
-#[cfg(not(feature = "googleauth"))]
-fn trueos_built_in_model_providers() -> Option<(&'static str, ModelProviderInfo)> {
-    None
+#[cfg(not(any(feature = "deepseek", feature = "googleauth")))]
+fn trueos_built_in_model_providers() -> Vec<(&'static str, ModelProviderInfo)> {
+    Vec::new()
 }
 
 /// Merge configured providers into the built-in provider catalog.
@@ -858,6 +884,14 @@ pub fn merge_configured_model_providers(
     configured_model_providers: HashMap<String, ModelProviderInfo>,
 ) -> Result<HashMap<String, ModelProviderInfo>, String> {
     for (key, mut provider) in configured_model_providers {
+        #[cfg(feature = "deepseek")]
+        if key == deepseek::DEEPSEEK_PROVIDER_ID {
+            // Preserve configurations written for DeepSeek's published Codex
+            // setup. Their explicit provider settings take precedence over the
+            // built-in defaults.
+            model_providers.insert(key, provider);
+            continue;
+        }
         if key == "openai" {
             // Keep the built-in identity, inference routing, and authentication.
             // Only catalog routing is configurable through this provider entry.

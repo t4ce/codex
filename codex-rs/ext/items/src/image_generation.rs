@@ -1,6 +1,6 @@
-use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_path_uri::EnvironmentPathUri;
-use codex_utils_path_uri::LegacyAppPathString;
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
+use codex_utils_paths::path_uri::EnvironmentPathUri;
+use codex_utils_paths::path_uri::LegacyAppPathString;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Serialize;

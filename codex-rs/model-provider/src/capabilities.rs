@@ -2,9 +2,7 @@
 
 use codex_model_provider_info::ModelProviderInfo;
 use codex_model_provider_info::RemoteCompactionSupport;
-<<<<<<< HEAD
 use codex_transport::api::is_azure_responses_provider;
-=======
 use codex_protocol::openai_models::ModelInfo;
 use codex_protocol::openai_models::ReasoningEffort;
 
@@ -17,7 +15,6 @@ pub(crate) fn remove_persistent_effort(model: &mut ModelInfo) {
         model.default_reasoning_level = None;
     }
 }
->>>>>>> upstream/main
 
 /// Optional provider-backed features that Codex may expose at runtime.
 ///

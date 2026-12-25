@@ -245,6 +245,7 @@ async fn bounded(action: Action, operation: impl std::future::Future<Output = Ou
         })
 }
 
+#[cfg(feature = "install-update")]
 async fn verified_daemon_session(
     endpoint: &std::path::Path,
     backend_id: BackendId,
@@ -303,6 +304,18 @@ async fn verified_daemon_session(
         .and_then(std::path::Path::parent)
         .ok_or_else(|| "Could not locate background server settings.".to_string())?;
     Ok((session, home.join("app-server-daemon/settings.json")))
+}
+
+#[cfg(not(feature = "install-update"))]
+async fn verified_daemon_session(
+    _endpoint: &std::path::Path,
+    _backend_id: BackendId,
+    _updates_allowed: bool,
+) -> Result<(AppServerSession, std::path::PathBuf), String> {
+    Err(
+        "Codex cannot verify that it manages the local background server in this build."
+            .to_string(),
+    )
 }
 
 async fn run(mut session: AppServerSession, action: Action) -> Outcome {

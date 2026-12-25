@@ -228,7 +228,7 @@ pub enum ResponseEvent {
         /// Effective program reported for the completed response.
         cyber_access_program: Option<CyberAccessProgram>,
         /// Engine measurements matched to this response by the stream reader.
-        engine_timing: Option<crate::ResponseEngineTiming>,
+        engine_timing: Option<crate::api::ResponseEngineTiming>,
         token_usage: Option<TokenUsage>,
         usage_metadata: Option<ResponseUsageMetadata>,
         /// Reported reasoning removals by bounded reason. Missing or non-array

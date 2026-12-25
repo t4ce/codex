@@ -31,12 +31,8 @@ use crate::windows_proxy_ingress::WindowsRouteService;
 use anyhow::Context;
 use anyhow::Result;
 use clap::Parser;
-<<<<<<< HEAD
 use codex_utils_paths::absolute_path::AbsolutePathBuf;
-=======
-use codex_utils_absolute_path::AbsolutePathBuf;
 use rama_tcp::server::TcpListener;
->>>>>>> upstream/main
 use serde::Deserialize;
 use serde::Serialize;
 use std::collections::HashMap;

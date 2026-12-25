@@ -1,10 +1,7 @@
-<<<<<<< HEAD:codex-rs/stdio-to-uds/src/lib.rs
+//! Relays bytes between the CLI's stdio and the app-server control socket.
+//!
 //! TRUEOS_SOCKET_PATH[stdio-relay]: socket_path addresses a socket endpoint
 //! used to relay stdin/stdout; inventory: docs/trueos-socket-paths.md.
-=======
-//! Relays bytes between the CLI's stdio and the app-server control socket.
-
->>>>>>> upstream/main:codex-rs/cli/src/app_server_proxy.rs
 #![deny(clippy::print_stdout)]
 
 use std::io;

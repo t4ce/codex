@@ -14,9 +14,9 @@ workspace = true
 
 [dependencies]
 codex-app-server-protocol = { workspace = true }
+codex-network-foundation = { workspace = true }
 codex-uds = { workspace = true }
-codex-utils-absolute-path = { workspace = true }
-codex-utils-rustls-provider = { workspace = true }
+codex-utils-paths = { workspace = true }
 futures = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

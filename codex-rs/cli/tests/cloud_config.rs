@@ -20,7 +20,7 @@ use codex_core_plugins::installed_marketplaces::marketplace_install_root;
 use codex_login::CodexAuth;
 use codex_login::test_support::transport_default_auth_route_config;
 use codex_protocol::account::PlanType;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use core_test_support::runtime_auth::PROBE_SERVER;
 use core_test_support::runtime_auth::run_harness_through_proxy;
 use pretty_assertions::assert_eq;

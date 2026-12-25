@@ -1,4 +1,5 @@
 //! Sidebar subagents follow the primary conversation's spawn tree and retain observed outcomes.
+use super::agent_navigation::AgentNavigationState;
 use super::sidebar::PaneFocus;
 use super::sidebar::SidebarContent;
 use super::*;

@@ -148,7 +148,7 @@ async fn document_preview_scenario() -> Result<()> {
     app.local_settings.tui.animations = false;
     let dir = tempfile::tempdir()?;
     app.config.cwd =
-        codex_utils_absolute_path::AbsolutePathBuf::try_from(dir.path().canonicalize()?)?;
+        codex_utils_paths::absolute_path::AbsolutePathBuf::try_from(dir.path().canonicalize()?)?;
     let mut server = Box::pin(crate::start_embedded_app_server_for_picker(&app.config)).await?;
     let session = server.start_thread(&app.config).await?.session;
     let parent = session.thread_id;

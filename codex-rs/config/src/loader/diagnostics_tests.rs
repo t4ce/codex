@@ -16,7 +16,7 @@ use crate::diagnostics::first_layer_config_error_from_entries;
 use crate::loader::test_support::TestFileSystem;
 use crate::loader::test_support::load_layers;
 use crate::state::ConfigLayerEntry;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use pretty_assertions::assert_eq;
 use tempfile::tempdir;
 use toml::Value as TomlValue;
@@ -101,7 +101,7 @@ collaboration_modes = "true""#;
     let config_path = tmp.path().join(CONFIG_TOML_FILE);
     std::fs::write(&config_path, contents).expect("write config");
 
-    let _guard = codex_utils_absolute_path::AbsolutePathBufGuard::new(tmp.path());
+    let _guard = codex_utils_paths::absolute_path::AbsolutePathBufGuard::new(tmp.path());
     let error = crate::config_error_from_typed_toml(&config_path, contents).expect("schema error");
 
     let value_line = contents.lines().nth(1).expect("value line");

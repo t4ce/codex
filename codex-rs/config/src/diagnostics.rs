@@ -9,7 +9,7 @@ use crate::config_toml::ConfigToml;
 use crate::format_config_layer_source;
 use crate::shell_environment_policy::ShellEnvironmentPolicyFilterConfigToml;
 use crate::strict_config::validate_toml_value;
-use codex_utils_absolute_path::AbsolutePathBufGuard;
+use codex_utils_paths::absolute_path::AbsolutePathBufGuard;
 use serde_path_to_error::Path as SerdePath;
 use serde_path_to_error::Segment as SerdeSegment;
 use std::fmt;
@@ -286,7 +286,9 @@ async fn first_layer_error<'a>(
 
 fn config_path_for_layer(layer: &ConfigLayerEntry, config_toml_file: &str) -> Option<PathBuf> {
     match &layer.name {
-        ConfigLayerSource::PackagedDefaults { file } => Some(file.to_path_buf()),
+        ConfigLayerSource::PackagedDefaults { file } => {
+            file.as_ref().map(|file| file.to_path_buf())
+        }
         ConfigLayerSource::System { file } => Some(file.to_path_buf()),
         ConfigLayerSource::User { file, .. } => Some(file.to_path_buf()),
         ConfigLayerSource::Project { dot_codex_folder } => {

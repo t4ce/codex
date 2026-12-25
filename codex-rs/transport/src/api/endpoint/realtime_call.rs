@@ -21,6 +21,7 @@ use serde_json::to_string;
 use serde_json::to_value;
 use std::sync::Arc;
 use tracing::instrument;
+use tracing::trace;
 
 const MULTIPART_BOUNDARY: &str = "codex-realtime-call-boundary";
 const MULTIPART_CONTENT_TYPE: &str = "multipart/form-data; boundary=codex-realtime-call-boundary";
@@ -139,10 +140,7 @@ impl<T: HttpTransport> RealtimeCallClient<T> {
         session_config: RealtimeSessionConfig,
         extra_headers: HeaderMap,
     ) -> Result<RealtimeCallResponse, ApiError> {
-<<<<<<< HEAD:codex-rs/transport/src/api/endpoint/realtime_call.rs
-        trace!(target: "codex_transport::api::realtime_websocket::wire", "realtime call request SDP: {sdp}");
-=======
->>>>>>> upstream/main:codex-rs/codex-api/src/endpoint/realtime_call.rs
+        trace!(target: "crate::api::realtime_websocket::wire", "realtime call request SDP: {sdp}");
         // WebRTC can begin inference as soon as the peer connection comes up, so the initial
         // session payload is sent with call creation. Legacy sidebands still send session.update
         // after joining; Frameless sidebands attach to the session that is already running.
@@ -421,11 +419,11 @@ mod tests {
 
     #[tokio::test(flavor = "current_thread")]
     async fn call_creation_keeps_offer_and_location_out_of_http_logs() {
-        use codex_http_client::ClientRouteClass;
-        use codex_http_client::HttpClientFactory;
-        use codex_http_client::OutboundProxyPolicy;
-        use codex_http_client::ReqwestTransport;
-        use codex_http_client::RouteAwareClientPool;
+        use crate::http::ClientRouteClass;
+        use crate::http::HttpClientFactory;
+        use crate::http::OutboundProxyPolicy;
+        use crate::http::ReqwestTransport;
+        use crate::http::RouteAwareClientPool;
         use tracing_subscriber::util::SubscriberInitExt;
 
         let server = wiremock::MockServer::start().await;

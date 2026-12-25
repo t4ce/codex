@@ -210,7 +210,6 @@ fn gemini_model_info(template: &ModelInfo, model: GeminiModel, priority: i32) ->
     info.tool_mode = Some(ToolMode::Direct);
     info.apply_patch_tool_type = None;
     info.supports_search_tool = false;
-    info.web_search_provider = None;
     info.supports_image_detail_original = false;
     if !model.thinking {
         info.supported_reasoning_levels = Vec::new();

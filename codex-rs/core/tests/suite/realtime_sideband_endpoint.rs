@@ -306,11 +306,11 @@ async fn observer_authentication_fails_closed(case: RejectedObserver) -> Result<
     skip_if_no_network!(Ok(()));
     let server = start_mock_server().await;
     let observer = start_websocket_server(vec![vec![]]).await;
-    let controller = codex_http_client::NetworkPolicyController::default();
+    let controller = codex_transport::http::NetworkPolicyController::default();
     let policy = controller.policy();
     controller.publish(
         policy.revision(),
-        codex_http_client::DestinationPolicy::Unrestricted,
+        codex_transport::http::DestinationPolicy::Unrestricted,
     );
     let auth = match case {
         RejectedObserver::ApiKey => CodexAuth::from_api_key("not-host-headers"),
@@ -333,7 +333,7 @@ async fn observer_authentication_fails_closed(case: RejectedObserver) -> Result<
     if matches!(case, RejectedObserver::NetworkPolicy) {
         controller.publish(
             controller.policy().revision(),
-            codex_http_client::DestinationPolicy::Restricted {
+            codex_transport::http::DestinationPolicy::Restricted {
                 allowed_hosts: Default::default(),
             },
         );

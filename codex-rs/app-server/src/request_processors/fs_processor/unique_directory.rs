@@ -8,9 +8,9 @@ use codex_app_server_protocol::JSONRPCErrorError;
 use codex_exec_server::CreateDirectoryOptions;
 use codex_exec_server::ExecutorFileSystem;
 use codex_exec_server::GetMetadataOptions;
-use codex_utils_path_uri::PathUri;
+use codex_utils_paths::path_uri::PathUri;
 #[cfg(windows)]
-use codex_utils_path_uri::is_windows_device_name;
+use codex_utils_paths::path_uri::is_windows_device_name;
 use std::io;
 use std::path::Path;
 use std::path::PathBuf;

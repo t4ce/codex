@@ -119,7 +119,7 @@ async fn app_hook_dispatch_follows_current_policy() -> anyhow::Result<()> {
 async fn search_mcp_hooks_cannot_bypass_managed_search() -> anyhow::Result<()> {
     skip_if_no_network!(Ok(()));
     let server = start_mock_server().await;
-    let connector = codex_api::SEARCH_MCP_CONNECTOR_ID;
+    let connector = codex_transport::api::SEARCH_MCP_CONNECTOR_ID;
     let resource_uri = format!("/{connector}/link_search/web_run");
     let apps = AppsTestServer::mount_with_tools(
         &server,

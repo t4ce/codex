@@ -20,9 +20,9 @@ use anyhow::Result;
 use anyhow::ensure;
 use codex_network_proxy::ManagedNetworkSandboxContext;
 use codex_protocol::models::PermissionProfile;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
 #[cfg(windows)]
-use codex_utils_absolute_path::AbsolutePathBufGuard;
+use codex_utils_paths::absolute_path::AbsolutePathBufGuard;
 use codex_windows_sandbox::environment_transport;
 use serde::Deserialize;
 use serde::Serialize;
@@ -130,11 +130,7 @@ pub fn is_available() -> bool {
 pub fn prepare_file_system_policy(
     policy: codex_protocol::permissions::FileSystemSandboxPolicy,
     env: &HashMap<String, String>,
-<<<<<<< HEAD
-    policy_cwd: &codex_utils_paths::absolute_path::AbsolutePathBuf,
-=======
     policy_cwd: &AbsolutePathBuf,
->>>>>>> upstream/main
     command_cwd: &Path,
 ) -> Result<codex_protocol::permissions::FileSystemSandboxPolicy> {
     use codex_utils_paths::path_uri::PathUri;

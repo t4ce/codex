@@ -1,8 +1,8 @@
 use crate::config::OtelTlsConfig;
 use crate::headers_helper::HeadersHelper;
-use codex_http_client::NetworkPolicy;
-use codex_http_client::NetworkPolicyDenied;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use codex_transport::http::NetworkPolicy;
+use codex_transport::http::NetworkPolicyDenied;
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use http::Uri;
 use opentelemetry_otlp::OTEL_EXPORTER_OTLP_TIMEOUT;
 use opentelemetry_otlp::OTEL_EXPORTER_OTLP_TIMEOUT_DEFAULT;
@@ -10,11 +10,11 @@ use opentelemetry_otlp::WithHttpConfig;
 use opentelemetry_otlp::tonic_types::transport::Certificate as TonicCertificate;
 use opentelemetry_otlp::tonic_types::transport::ClientTlsConfig;
 use opentelemetry_otlp::tonic_types::transport::Identity as TonicIdentity;
-use reqwest::Certificate as ReqwestCertificate;
-use reqwest::Identity as ReqwestIdentity;
-use reqwest::header::HeaderMap;
-use reqwest::header::HeaderName;
-use reqwest::header::HeaderValue;
+use otel_reqwest::Certificate as ReqwestCertificate;
+use otel_reqwest::Identity as ReqwestIdentity;
+use otel_reqwest::header::HeaderMap;
+use otel_reqwest::header::HeaderName;
+use otel_reqwest::header::HeaderValue;
 use std::env;
 use std::error::Error;
 use std::fs;
@@ -79,7 +79,7 @@ pub(crate) fn build_grpc_tls_config(
 pub(crate) fn build_http_client(
     tls: &OtelTlsConfig,
     timeout_var: &str,
-) -> Result<reqwest::blocking::Client, Box<dyn Error>> {
+) -> Result<otel_reqwest::blocking::Client, Box<dyn Error>> {
     if current_tokio_runtime_is_multi_thread() {
         tokio::task::block_in_place(|| build_http_client_inner(tls, timeout_var))
     } else if tokio::runtime::Handle::try_current().is_ok() {
@@ -106,9 +106,9 @@ pub(crate) fn current_tokio_runtime_is_multi_thread() -> bool {
 fn build_http_client_inner(
     tls: &OtelTlsConfig,
     timeout_var: &str,
-) -> Result<reqwest::blocking::Client, Box<dyn Error>> {
+) -> Result<otel_reqwest::blocking::Client, Box<dyn Error>> {
     let mut builder =
-        reqwest::blocking::Client::builder().timeout(resolve_otlp_timeout(timeout_var));
+        otel_reqwest::blocking::Client::builder().timeout(resolve_otlp_timeout(timeout_var));
 
     if let Some(path) = tls.ca_certificate.as_ref() {
         let (pem, location) = read_bytes(path)?;
@@ -160,7 +160,7 @@ pub(crate) enum HttpExporterTransport {
 /// Install the HTTP transport and return the outer guard, if the SDK still needs one.
 pub(crate) fn configure_http_exporter<B: WithHttpConfig>(
     mut builder: B,
-    factory: &codex_http_client::HttpClientFactory,
+    factory: &codex_transport::http::HttpClientFactory,
     tls: Option<&OtelTlsConfig>,
     timeout_var: &str,
     headers_helper: Option<Arc<HeadersHelper>>,
@@ -201,14 +201,14 @@ pub(crate) fn configure_http_exporter<B: WithHttpConfig>(
 }
 
 pub(crate) fn build_async_http_client(
-    factory: &codex_http_client::HttpClientFactory,
+    factory: &codex_transport::http::HttpClientFactory,
     tls: Option<&OtelTlsConfig>,
     timeout_var: &str,
     headers_helper: Option<Arc<HeadersHelper>>,
     auth: Option<Arc<crate::GatewayAuth>>,
     transport: HttpExporterTransport,
 ) -> Result<crate::network_policy::RuntimeHttpClient, Box<dyn Error>> {
-    let mut config = codex_http_client::HttpClientTlsConfig::default();
+    let mut config = codex_transport::http::HttpClientTlsConfig::default();
 
     if let Some(tls) = tls {
         if let Some(path) = tls.ca_certificate.as_ref() {
@@ -247,7 +247,7 @@ pub(crate) fn build_async_http_client(
         }
     }
 
-    let mut builder = codex_http_client::HttpClientBuilder::new().without_request_logging();
+    let mut builder = codex_transport::http::HttpClientBuilder::new().without_request_logging();
     if headers_helper.is_some() && auth.is_some() {
         return Err(config_error(
             "gateway OAuth cannot be combined with an OTLP headers helper",
@@ -257,7 +257,7 @@ pub(crate) fn build_async_http_client(
         // Custom credential headers must never follow a collector redirect.
         builder = builder.without_redirects();
     }
-    let route = codex_http_client::ClientRouteClass::Other;
+    let route = codex_transport::http::ClientRouteClass::Other;
     let (client, statsig_tls_warning) = match transport {
         #[cfg(target_os = "macos")]
         HttpExporterTransport::MacosRustls => (
@@ -317,8 +317,8 @@ fn config_error(message: impl Into<String>) -> Box<dyn Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codex_http_client::HttpClientFactory;
-    use codex_http_client::OutboundProxyPolicy;
+    use codex_transport::http::HttpClientFactory;
+    use codex_transport::http::OutboundProxyPolicy;
     use pretty_assertions::assert_eq;
     use rcgen::CertifiedKey;
     use rcgen::generate_simple_self_signed;

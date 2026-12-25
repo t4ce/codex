@@ -2,8 +2,11 @@
 
 use super::*;
 use crate::terminal_size_telemetry::LaunchTags;
+#[cfg(feature = "install-update")]
 use codex_app_server_daemon::LifecycleOutput;
+#[cfg(feature = "install-update")]
 use codex_app_server_daemon::LifecycleStatus;
+#[cfg(feature = "install-update")]
 use codex_app_server_daemon::telemetry::StartError;
 
 /// Record the connection mode or update handoff once. Other early exits are unconfirmed.
@@ -26,6 +29,7 @@ impl<F: FnOnce(&'static str) -> LaunchTags> Drop for Launch<F> {
     }
 }
 
+#[cfg(feature = "install-update")]
 pub(super) async fn record_attempt(
     metrics: &codex_otel::MetricsClient,
     codex_home: &std::path::Path,
@@ -55,6 +59,7 @@ pub(super) async fn record_attempt(
     let _ = metrics.counter("codex.daemon.start", /*inc*/ 1, &tags);
 }
 
+#[cfg(feature = "install-update")]
 pub(super) async fn record_start(config: &Config, result: &Result<LifecycleOutput, StartError>) {
     // Failure can happen before normal TUI telemetry is initialized. This short-lived
     // provider uses exactly the same consent and identity construction as TUI startup.

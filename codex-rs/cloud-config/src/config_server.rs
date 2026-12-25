@@ -18,11 +18,7 @@ use codex_config::CloudConfigBundleLoader;
 use codex_config::CloudConfigBundlePolicy;
 use codex_config::CloudConfigBundleSnapshot;
 use codex_config::ConfigServer;
-<<<<<<< HEAD
-=======
 use codex_config::ConfigServerResolution;
-use codex_http_client::HttpClientFactory;
->>>>>>> upstream/main
 use codex_keyring_store::DefaultKeyringStore;
 use codex_login::AuthRouteConfig;
 use codex_login::OAuthSessionConfig;

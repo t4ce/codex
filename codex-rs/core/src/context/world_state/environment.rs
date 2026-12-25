@@ -23,15 +23,11 @@ use codex_protocol::error::Result as CodexResult;
 use codex_protocol::models::ContentItem;
 use codex_protocol::models::ContentItemKind;
 use codex_protocol::models::input_text;
-<<<<<<< HEAD
-use codex_utils_paths::path_uri::PathUri;
-=======
 use codex_protocol::protocol::NetworkAccess;
 use codex_state::SessionModelIdMapping;
 use codex_utils_output_truncation::ErrorContextBudget;
-use codex_utils_path_uri::PathUri;
+use codex_utils_paths::path_uri::PathUri;
 use entries::Environments;
->>>>>>> upstream/main
 use serde::Deserialize;
 use serde::Serialize;
 use std::collections::BTreeMap;

@@ -3,7 +3,7 @@
 use crate::RemoteAppServerEndpoint;
 use crate::remote::websocket_url_supports_auth_token;
 use codex_core::config::find_codex_home;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use color_eyre::eyre::WrapErr;
 use url::Url;
 

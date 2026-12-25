@@ -835,7 +835,7 @@ async fn remote_command_approval_skips_attribution_for_a_read_denied_script(
         .await?;
     let mut policy = PermissionProfile::workspace_write().file_system_sandbox_policy();
     let deny_script = FileSystemSandboxEntry::new(
-        codex_utils_absolute_path::AbsolutePathBuf::try_from(script)?.into(),
+        codex_utils_paths::absolute_path::AbsolutePathBuf::try_from(script)?.into(),
         FileSystemAccessMode::Deny,
     );
     if grant_scope.is_none() {

@@ -18,17 +18,11 @@ use tokio::sync::Semaphore;
 
 use http::HeaderValue;
 
-<<<<<<< HEAD:codex-rs/transport/src/http/outbound_proxy.rs
+use crate::http::BuildCustomCaTransportError;
 use crate::http::NetworkPolicy;
 use crate::http::chatgpt_cloudflare_cookies::ChatGptCookieStore;
+use crate::http::client_builder::ProxyRouting;
 use crate::http::custom_ca::build_reqwest_client_with_custom_ca;
-=======
-use crate::NetworkPolicy;
-use crate::chatgpt_cloudflare_cookies::ChatGptCookieStore;
-use crate::client_builder::ProxyRouting;
-use crate::custom_ca::BuildCustomCaTransportError;
-use crate::custom_ca::build_reqwest_client_with_custom_ca;
->>>>>>> upstream/main:codex-rs/http-client/src/outbound_proxy.rs
 use sha2::Digest;
 use sha2::Sha256;
 
@@ -131,7 +125,7 @@ pub struct HttpClientFactory {
 #[derive(PartialEq, Eq)]
 pub struct HttpClientReuseKey {
     #[cfg(target_os = "macos")]
-    trust: crate::native_roots::PlatformTrust,
+    trust: crate::http::native_roots::PlatformTrust,
     pub(crate) proxy: ProxyRouting,
     pub(crate) fallback: OnceLock<()>,
 }
@@ -189,7 +183,7 @@ impl HttpClientFactory {
     /// macOS proxy and certificate lookups can block, even on a cache hit.
     pub async fn reuse_key(&self) -> Option<HttpClientReuseKey> {
         if self.outbound_proxy_policy != OutboundProxyPolicy::ReqwestDefault
-            || crate::custom_ca::has_custom_trust()
+            || crate::http::custom_ca::has_custom_trust()
         {
             return None;
         }
@@ -204,7 +198,7 @@ impl HttpClientFactory {
         #[cfg(target_os = "macos")]
         let (proxy, trust) = tokio::task::spawn_blocking(|| {
             let proxy = reusable_default_proxy(&ProcessEnv, macos::manual_proxies_disabled)?;
-            Some((proxy, crate::native_roots::platform_trust()?))
+            Some((proxy, crate::http::native_roots::platform_trust()?))
         })
         .await
         .ok()??;

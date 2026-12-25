@@ -106,14 +106,10 @@ impl App {
         tui: &mut tui::Tui,
         app_server: &mut AppServerSession,
         event: AppEvent,
-<<<<<<< HEAD
-    ) -> Result<AppRunControl> {
-        let Some(event) = self.normalize_session_skills_refresh(event) else {
-            return Ok(AppRunControl::Continue);
-        };
-=======
     ) -> Result<Dispatch> {
->>>>>>> upstream/main
+        let Some(event) = self.normalize_session_skills_refresh(event) else {
+            return Ok(Dispatch::Done(AppRunControl::Continue));
+        };
         let from_agents_overview = matches!(event, AppEvent::ForkAgentsOverviewThreadReady { .. });
         let event = if let AppEvent::ForkAgentsOverviewThreadReady { thread_id } = event {
             if self.current_displayed_thread_id() != Some(thread_id)
@@ -354,12 +350,9 @@ impl App {
             event => (event, None),
         };
         match event {
-<<<<<<< HEAD
             AppEvent::RefreshSessionSkills { .. } => {
                 unreachable!("session skills refresh was normalized before dispatch")
             }
-            AppEvent::OpenDaemonMenu => self.open_daemon_menu(),
-=======
             AppEvent::SystemSleep => {
                 if let Some(thread_id) = self.voice_owner_thread_id()
                     && let Some(owner) = self.voice_widget_for_thread(thread_id)
@@ -383,40 +376,19 @@ impl App {
                 }
             }
             AppEvent::RemoteControl(_) | AppEvent::RemoteControlForBackend { .. } | AppEvent::RemoteControlFinished { .. } => {}
->>>>>>> upstream/main
             AppEvent::ConfirmDaemonRestart => self.confirm_daemon_restart(),
             AppEvent::RunDaemonRestart => {
                 #[cfg(feature = "install-update")]
                 if self.chat_widget.remote_connection.as_ref().is_some_and(|connection| connection.is_managed_daemon)
                     && self.daemon_restart.is_none()
                 {
-                    self.daemon_restart = Some(tokio::spawn(async {
-                        codex_app_server_daemon::run(
-                            codex_app_server_daemon::LifecycleCommand::Restart {
-                                feature_overrides: Default::default(),
-                            },
-                        ).await.map(|_| ())
-                    }));
+                    self.daemon_restart = Some(tokio::spawn(codex_app_server_daemon::run(
+                        codex_app_server_daemon::LifecycleCommand::Restart {
+                            feature_overrides: Default::default(),
+                        },
+                    )));
                 }
             }
-<<<<<<< HEAD
-            AppEvent::ConfirmDaemonUpdate(source) => self.confirm_daemon_update(source),
-            AppEvent::RunDaemonUpdate(source) => {
-                if !cfg!(feature = "install-update") {
-                    return Ok(AppRunControl::Continue);
-                }
-                self.pending_update_action = Some(UpdateAction::Daemon(source));
-                return Ok(self.handle_exit_mode(app_server, ExitMode::Immediate).await);
-            }
-            AppEvent::UserVerificationApproved { thread_id, server_name, request_id } => {
-                Box::pin(self.start_user_verification(app_server, thread_id, server_name, request_id)).await?;
-            }
-            AppEvent::UserVerificationFinished { thread_id, server_name, request_id, attempt_id, result } => {
-                // Keep this RPC future out of the event loop's stack frame.
-                Box::pin(self.finish_user_verification(app_server, thread_id, server_name, request_id, attempt_id, result)).await?;
-            }
-=======
->>>>>>> upstream/main
             AppEvent::ReviewMisalignment(review) => {
                 self.open_misalignment_review(tui, review);
             }
@@ -545,23 +517,6 @@ impl App {
                     }
                 }
             }
-<<<<<<< HEAD
-            AppEvent::StartupThreadStarted { result, .. } => {
-                codex_arg0::startup_timing::mark("thread_start_event_received");
-                let result = codex_arg0::startup_timing::measure(
-                    "tui.thread_attach",
-                    self.handle_startup_thread_started(app_server, result),
-                )
-                .await;
-                codex_arg0::startup_timing::mark(if result.is_ok() {
-                    "thread_attach_done"
-                } else {
-                    "thread_attach_failed"
-                });
-                result?;
-            }
-=======
->>>>>>> upstream/main
             AppEvent::DynamicToolThreadStarted {
                 backend_id, thread,
                 task_tools_available,
@@ -984,14 +939,7 @@ impl App {
             AppEvent::PetSelected { pet_id } => {
                 self.handle_pet_selected(tui, pet_id);
             }
-<<<<<<< HEAD
             #[cfg(not(target_os = "trueos"))]
-            AppEvent::PetDisabled => {
-                self.handle_pet_disabled(tui).await;
-            }
-            #[cfg(not(target_os = "trueos"))]
-=======
->>>>>>> upstream/main
             AppEvent::PetPreviewRequested { pet_id } => {
                 self.chat_widget.start_pet_picker_preview(pet_id);
             }
@@ -999,20 +947,7 @@ impl App {
             AppEvent::PetPreviewLoaded { request_id, result } => {
                 self.handle_pet_preview_loaded(tui, request_id, result);
             }
-<<<<<<< HEAD
             #[cfg(not(target_os = "trueos"))]
-            AppEvent::PetSelectionLoaded {
-                request_id,
-                pet_id,
-                result,
-            } => {
-                return self
-                    .handle_pet_selection_loaded(tui, request_id, pet_id, result)
-                    .await;
-            }
-            #[cfg(not(target_os = "trueos"))]
-=======
->>>>>>> upstream/main
             AppEvent::ConfiguredPetLoaded {
                 generation,
                 pet_id,
@@ -2011,76 +1946,7 @@ impl App {
             AppEvent::UpdateRateLimitSwitchPromptHidden(hidden) => {
                 self.chat_widget.set_rate_limit_switch_prompt_hidden(hidden);
             }
-<<<<<<< HEAD
-            AppEvent::UpdatePlanModeReasoningEffort(effort) => {
-                self.on_update_plan_mode_reasoning_effort(effort);
-                self.sync_active_thread_plan_mode_reasoning_setting(app_server)
-                    .await;
-            }
-            AppEvent::PersistRateLimitSwitchPromptHidden => {
-                self.local_settings.notices.hide_rate_limit_model_nudge = Some(true);
-                if let Err(err) = ConfigEditsBuilder::for_config_path(self.local_settings.user_config_path.as_path())
-                    .set_hide_rate_limit_model_nudge(/*acknowledged*/ true)
-                    .apply()
-                    .await
-                {
-                    tracing::error!(
-                        error = %err,
-                        "failed to persist rate limit switch prompt preference"
-                    );
-                    self.chat_widget.add_error_message(format!(
-                        "Failed to save rate limit reminder preference: {err}"
-                    ));
-                }
-            }
-            AppEvent::PersistPlanModeReasoningEffort(effort) => {
-                self.app_event_tx.send(AppEvent::FollowTranscript);
-                let key_path = "plan_mode_reasoning_effort";
-                let edit = if let Some(effort) = effort {
-                    crate::config_update::replace_config_value(
-                        key_path,
-                        serde_json::json!(effort.to_string()),
-                    )
-                } else {
-                    crate::config_update::clear_config_value(key_path)
-                };
-                if let Err(err) = self.persist_model_defaults(
-                    app_server.request_handle(),
-                    vec![edit],
-                    "Plan mode reasoning effort",
-                )
-                .await
-                {
-                    tracing::error!(
-                        error = %err,
-                        "failed to persist plan mode reasoning effort"
-                    );
-                    self.chat_widget.add_error_message(format!(
-                        "Failed to save Plan mode reasoning effort: {err}"
-                    ));
-                }
-            }
-            AppEvent::PersistModelMigrationPromptAcknowledged {
-                from_model,
-                to_model,
-            } => {
-                if let Err(err) = ConfigEditsBuilder::for_config_path(self.local_settings.user_config_path.as_path())
-                    .record_model_migration_seen(from_model.as_str(), to_model.as_str())
-                    .apply()
-                    .await
-                {
-                    tracing::error!(
-                        error = %format!("{err:#}"),
-                        "failed to persist model migration prompt acknowledgement"
-                    );
-                    self.chat_widget.add_error_message(format!(
-                        "Failed to save model migration prompt preference: {err:#}"
-                    ));
-                }
-            }
-=======
             AppEvent::Dot(_) => unreachable!("Dot events have a separate dispatch path"),
->>>>>>> upstream/main
             AppEvent::OpenAgentsOverview => self.open_agents_overview(app_server),
             AppEvent::GuardAgentsTaskKey(key) => {
                 self.chat_widget.set_view_transition_key_guard(
@@ -2131,28 +1997,6 @@ impl App {
                     app_server, backend_id, request_id, thread_id, pinned, result,
                 );
             }
-<<<<<<< HEAD
-            AppEvent::SuggestThreadName {
-                thread_id,
-                request_id,
-            } => {
-                self.suggest_thread_name(app_server, thread_id, request_id)
-                    .await;
-            }
-            AppEvent::SuggestNextPrompt { thread_id, request_id } => {
-                self.suggest_next_prompt(app_server, thread_id, request_id).await;
-            }
-            AppEvent::DismissNextPrompt { request_id } => {
-                self.dismiss_next_prompt_request(request_id);
-            }
-            AppEvent::NextPromptStarted { thread_id, request_id, cancellation, prompt, effort, result } => {
-                self.on_next_prompt_started(app_server, thread_id, request_id, cancellation, prompt, effort, result);
-            }
-            AppEvent::GeneratedNextPrompt { thread_id, request_id, temporary_thread_id, cancellation, result } => {
-                self.on_generated_next_prompt(thread_id, request_id, temporary_thread_id, cancellation, result);
-            }
-=======
->>>>>>> upstream/main
             AppEvent::ThreadTitleStarted {
                 backend_id: _,
                 origin,
@@ -2562,6 +2406,15 @@ impl App {
             }
             // Existing waits only. A wildcard here would silently route new events to the
             // async driver. Keep guards above this list so partial matches still take priority.
+            #[cfg(not(target_os = "trueos"))]
+            AppEvent::PetDisabled | AppEvent::PetSelectionLoaded { .. } => {
+                return Ok(Dispatch::Legacy(Box::new(LegacyEvent {
+                    event,
+                    from_agents_overview,
+                    sparkle_model,
+                    verify_daemon,
+                })));
+            }
             AppEvent::OpenDaemonMenu
             | AppEvent::ConfirmDaemonUpdate(..)
             | AppEvent::RunDaemonUpdate(..)
@@ -2605,8 +2458,6 @@ impl App {
             | AppEvent::ThreadHistoryEntryResponse { .. }
             | AppEvent::OpenDiff { .. }
             | AppEvent::SidebarDiffLoaded { .. }
-            | AppEvent::PetDisabled
-            | AppEvent::PetSelectionLoaded { .. }
             | AppEvent::McpLoginStarted { .. }
             | AppEvent::StartFileSearch(..)
             | AppEvent::ApplyBackendBannerFallback { .. }
@@ -2666,6 +2517,10 @@ impl App {
             | AppEvent::AgentsOverviewWorktreeCreated(..)
             | AppEvent::ThreadNameSaved { .. }
             | AppEvent::SuggestThreadName { .. }
+            | AppEvent::SuggestNextPrompt { .. }
+            | AppEvent::DismissNextPrompt { .. }
+            | AppEvent::NextPromptStarted { .. }
+            | AppEvent::GeneratedNextPrompt { .. }
             | AppEvent::RunAgentsOverviewAction { .. }
             | AppEvent::StopAgentsOverviewThread { .. }
             | AppEvent::OpenAgentPicker

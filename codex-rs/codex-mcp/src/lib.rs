@@ -159,14 +159,11 @@ mod tool_catalog_cache;
 mod tool_request_meta;
 pub(crate) mod tools;
 mod trusted_access;
-<<<<<<< HEAD
 
 #[cfg(target_os = "trueos")]
 pub mod trueos_lico;
-=======
 pub use codex_rmcp_client::McpRequestEdits;
 pub use codex_rmcp_client::McpRequestHook;
 pub use codex_rmcp_client::McpRequestHookProvider;
 pub use codex_rmcp_client::McpRequestLike;
 pub use codex_rmcp_client::MetadataEdit;
->>>>>>> upstream/main

@@ -57,7 +57,6 @@ pub(super) async fn run_main_inner(
     mut explicit_remote_endpoint: Option<RemoteAppServerEndpoint>,
     motion_ready: impl std::future::Future<Output = std::io::Result<crate::motion::MotionMode>>,
 ) -> std::io::Result<AppExitInfo> {
-<<<<<<< HEAD
     codex_arg0::startup_timing::mark("tui_preflight_begin");
     #[cfg(not(feature = "install-update"))]
     if explicit_remote_endpoint.is_none() {
@@ -70,7 +69,7 @@ pub(super) async fn run_main_inner(
     }
     if cli.oss || cli.oss_provider.is_some() {
         codex_utils_oss::ensure_local_models_enabled()?;
-=======
+    }
     cli.cloud
         .validate(
             &cli.shared,
@@ -96,7 +95,6 @@ pub(super) async fn run_main_inner(
         return Err(std::io::Error::other(
             "--include-non-interactive is not supported with --cloud",
         ));
->>>>>>> upstream/main
     }
     if cli.no_daemon && explicit_remote_endpoint.is_some() {
         return Err(std::io::Error::other(
@@ -379,41 +377,12 @@ pub(super) async fn run_main_inner(
     }
 
     let reuse_implicit_local_daemon = daemon_exclusion.is_none();
-<<<<<<< HEAD
-    let search_forces_embedded = cli.web_search
-        && daemon_startup::config_exclusion(
-            &cli_kv_overrides[..overrides_before_search],
-            &launch_loader_overrides,
-            strict_config,
-            cli.bypass_hook_trust,
-        )
-        .is_none();
     let search_only_config_override = !workload_identity_selected
         && cli.web_search
         && startup_preflight::has_only_search_config_override(&cli_kv_overrides)
         && loader_overrides_are_default(&launch_loader_overrides)
         && !strict_config
         && !cli.bypass_hook_trust;
-=======
-    let initial_screen = if cli.resume_picker || cli.fork_picker || cli.agents_overview {
-        startup_draft::StartupDraftInitialScreen::SessionPicker
-    } else if !cli.cloud.enabled
-        && !cli.oss
-        && explicit_remote_endpoint.is_none()
-        && (reuse_implicit_local_daemon || embedded_search_preflight)
-        && launch_loader_overrides.packaged_defaults_path.is_none()
-        && startup_preflight::should_delay_startup_composer_for_first_login(
-            &codex_home,
-            codex_config::loader::system_config_toml_file(),
-            || codex_config::loader::has_local_managed_configuration(&codex_home),
-            |name| std::env::var_os(name),
-        )
-    {
-        startup_draft::StartupDraftInitialScreen::Onboarding
-    } else {
-        startup_draft::StartupDraftInitialScreen::Composer
-    };
->>>>>>> upstream/main
     let session_action = if cli.fork_picker || cli.fork_last || cli.fork_session_id.is_some() {
         startup_draft::StartupDraftSessionAction::Fork
     } else if cli.resume_picker || cli.resume_last || cli.resume_session_id.is_some() {
@@ -457,8 +426,8 @@ pub(super) async fn run_main_inner(
     )?;
     // Reuse the profile path resolved above; do not reconstruct profile precedence here.
     let mut loader_overrides = launch_loader_overrides;
-<<<<<<< HEAD
-    loader_overrides.ignore_login_requirements = presentation_target.uses_remote_workspace();
+    loader_overrides.ignore_login_requirements =
+        matches!(presentation_target, AppServerTarget::Remote { .. });
     codex_arg0::startup_timing::mark("presentation_config_begin");
     let presentation = codex_arg0::startup_timing::measure(
         "tui.presentation_config",
@@ -468,18 +437,8 @@ pub(super) async fn run_main_inner(
             loader_overrides.clone(),
             cli_kv_overrides.clone(),
             config_cwd,
+            motion_ready,
         ),
-=======
-    loader_overrides.ignore_login_requirements =
-        matches!(presentation_target, AppServerTarget::Remote { .. });
-    let presentation = startup_presentation::load(
-        &cli,
-        &codex_home,
-        loader_overrides.clone(),
-        cli_kv_overrides.clone(),
-        config_cwd,
-        motion_ready,
->>>>>>> upstream/main
     )
     .await
     .map_err(|err| {
@@ -495,7 +454,34 @@ pub(super) async fn run_main_inner(
             err
         }
     })?;
-<<<<<<< HEAD
+    // Without a chat panel we must print before the terminal redirects stderr.
+    // Only recommend a restart if we already know the OSS provider supports a daemon.
+    if cli.oss && hint_on_stderr {
+        let provider = resolve_oss_provider(
+            cli.oss_provider.as_deref(),
+            &presentation.bootstrap_config.config_toml,
+        );
+        finish_migration_hint(
+            may_reconnect
+                && provider
+                    .as_deref()
+                    .is_some_and(daemon_startup::is_builtin_oss_provider),
+        );
+    }
+    let bootstrap_auth = bootstrap_auth_config(&codex_home, &presentation.bootstrap_config)?;
+    let resolution = if interactive {
+        codex_cloud_config::ensure_config_server_login(
+            embedded_network_policy.bind_bootstrap_auth(bootstrap_auth.clone()),
+            presentation
+                .bootstrap_config
+                .config_layer_stack
+                .requirements_toml(),
+            device_login::config_server_login_method,
+        )
+        .await?
+    } else {
+        None
+    };
     let saved_account = if !cli.oss
         && explicit_remote_endpoint.is_none()
         && !workload_identity_selected
@@ -527,36 +513,6 @@ pub(super) async fn run_main_inner(
     };
     codex_arg0::startup_timing::mark("presentation_config_done");
     codex_arg0::startup_timing::mark("terminal_init_begin");
-=======
-    // Without a chat panel we must print before the terminal redirects stderr.
-    // Only recommend a restart if we already know the OSS provider supports a daemon.
-    if cli.oss && hint_on_stderr {
-        let provider = resolve_oss_provider(
-            cli.oss_provider.as_deref(),
-            &presentation.bootstrap_config.config_toml,
-        );
-        finish_migration_hint(
-            may_reconnect
-                && provider
-                    .as_deref()
-                    .is_some_and(daemon_startup::is_builtin_oss_provider),
-        );
-    }
-    let bootstrap_auth = bootstrap_auth_config(&codex_home, &presentation.bootstrap_config)?;
-    let resolution = if interactive {
-        codex_cloud_config::ensure_config_server_login(
-            embedded_network_policy.bind_bootstrap_auth(bootstrap_auth.clone()),
-            presentation
-                .bootstrap_config
-                .config_layer_stack
-                .requirements_toml(),
-            device_login::config_server_login_method,
-        )
-        .await?
-    } else {
-        None
-    };
->>>>>>> upstream/main
     // Keep normal terminal signals available until local configuration is ready. Once raw
     // mode begins, StartupDraft immediately takes ownership of input.
     let (initialized_terminal, terminal_restore_guard) =
@@ -591,7 +547,8 @@ pub(super) async fn run_main_inner(
         startup_draft::StartupDraftInitialScreen::SessionPicker
     } else if saved_account.is_some() {
         startup_draft::StartupDraftInitialScreen::AccountSelection
-    } else if !cli.oss
+    } else if !cli.cloud.enabled
+        && !cli.oss
         && explicit_remote_endpoint.is_none()
         && (reuse_implicit_local_daemon || search_only_config_override)
         && loader_overrides_are_default(&loader_overrides)
@@ -668,6 +625,7 @@ pub(super) async fn run_main_inner(
             embedded_network_policy
                 .bind_bootstrap_auth(bootstrap_auth_config(&codex_home, &bootstrap_config)?),
             bootstrap_config.config_layer_stack.requirements_toml(),
+            device_login::config_server_login_method,
         )
         .await?;
     }
@@ -712,7 +670,6 @@ pub(super) async fn run_main_inner(
     codex_arg0::startup_timing::mark("screen_reader_done");
     codex_arg0::startup_timing::mark("cloud_config_begin");
     let cloud_config_bundle = startup_draft
-<<<<<<< HEAD
         .run_until(codex_arg0::startup_timing::measure(
             "tui.cloud_config",
             cloud_config_bundle_for_app_server_target(
@@ -720,15 +677,8 @@ pub(super) async fn run_main_inner(
                 &bootstrap_config,
                 &codex_home,
                 &embedded_network_policy,
+                resolution.as_ref(),
             ),
-=======
-        .run_until(cloud_config_bundle_for_app_server_target(
-            &app_server_target,
-            &bootstrap_config,
-            &codex_home,
-            &embedded_network_policy,
-            resolution.as_ref(),
->>>>>>> upstream/main
         ))
         .await??;
     let bootstrap_config_toml = &bootstrap_config.config_toml;
@@ -863,53 +813,37 @@ pub(super) async fn run_main_inner(
             ),
         ))
         .await?;
-<<<<<<< HEAD
     codex_arg0::startup_timing::mark("full_config_done");
-    if app_server_target.uses_embedded_network_policy() {
-=======
     if app_server_target == AppServerTarget::Cloud {
         cloud_backend::validate_cli_config(&config).map_err(std::io::Error::other)?;
     }
     if app_server_target == AppServerTarget::Cloud
         || app_server_target.uses_embedded_network_policy()
     {
->>>>>>> upstream/main
         embedded_network_policy.activate(&mut config);
     }
     let mut local_settings =
         LocalSettings::from_layers(&config.codex_home, &config.config_layer_stack)?;
     startup_draft.apply_settings(&local_settings, config.cwd.as_path());
 
-<<<<<<< HEAD
     codex_arg0::startup_timing::mark("cloud_auth_storage_begin");
-=======
     // Workspace policy can change the backend for requests, but not its own discovery URL.
     let policy_auth = app_server_target.auth_config_for_cloud_loader(AuthConfig {
         chatgpt_base_url: bootstrap_auth.chatgpt_base_url,
         ..config.auth_config()
     });
->>>>>>> upstream/main
     let mut cloud_config_bundle = if workload_identity_selected {
         cloud_config_bundle
     } else {
         startup_draft
-<<<<<<< HEAD
             .run_until(codex_arg0::startup_timing::measure(
                 "tui.cloud_auth_storage",
                 managed_config_bundle_loader_for_storage(
-                    embedded_network_policy.bind_bootstrap_auth(
-                        app_server_target.auth_config_for_cloud_loader(config.auth_config()),
-                    ),
+                    embedded_network_policy.bind_bootstrap_auth(policy_auth.clone()),
                     config.config_layer_stack.requirements_toml(),
                     /*enable_codex_api_key_env*/ false,
+                    cloud_config_bundle.config_server_resolution(),
                 ),
-=======
-            .run_until(managed_config_bundle_loader_for_storage(
-                embedded_network_policy.bind_bootstrap_auth(policy_auth.clone()),
-                config.config_layer_stack.requirements_toml(),
-                /*enable_codex_api_key_env*/ false,
-                cloud_config_bundle.config_server_resolution(),
->>>>>>> upstream/main
             ))
             .await??
     };
@@ -1206,9 +1140,7 @@ pub(super) async fn run_main_inner(
                 Some("GCP sign-in") => "gcp_sign_in",
                 Some(daemon_startup::GATEWAY_SIGN_IN_EXCLUSION) => "gateway_sign_in",
                 Some(daemon_startup::WSL_DRVFS_EXCLUSION) => "wsl_drvfs",
-                Some("this Windows launcher") => {
-                    codex_app_server_daemon::telemetry::WINDOWS_DETACH_RESTRICTED
-                }
+                Some("this Windows launcher") => "windows_detach_restricted",
                 Some("daemon feature settings") => "daemon_compatibility",
                 None if selection_reason == "auto_start_disabled" => {
                     "auto_start_disabled_no_daemon"
@@ -1227,27 +1159,6 @@ pub(super) async fn run_main_inner(
         launch_tags
     };
     let launch_telemetry = daemon_telemetry::Launch(Some(launch_telemetry));
-<<<<<<< HEAD
-    codex_arg0::startup_timing::mark("state_db_begin");
-    let state_db = startup_draft
-        .run_until(codex_arg0::startup_timing::measure(
-            "tui.state_db",
-            init_state_db_for_app_server_target(&config, &app_server_target),
-        ))
-        .await??;
-    codex_arg0::startup_timing::mark("state_db_done");
-    let config_toml_log_dir_configured = config
-        .config_layer_stack
-        .effective_config()
-        .as_table()
-        .is_some_and(|table| table.contains_key("log_dir"))
-        || config
-            .config_layer_stack
-            .requirements_toml()
-            .log_dir
-            .is_some();
-=======
->>>>>>> upstream/main
 
     set_default_client_residency_requirement(config.enforce_residency.value());
 
@@ -1298,46 +1209,36 @@ pub(super) async fn run_main_inner(
         }
     }
 
-<<<<<<< HEAD
-    let (tui_file_layer, _tui_file_log_guard) = if config_toml_log_dir_configured {
-        let log_dir = config.log_dir.clone();
-        #[cfg(not(target_os = "trueos"))]
-        std::fs::create_dir_all(&log_dir)?;
-        #[cfg(not(target_os = "trueos"))]
-=======
     // An unavailable optional text log must not prevent the server from
     // recovering storage when the configured directories overlap.
     let text_log = local_settings.log_dir.as_deref().map(|log_dir| {
         crate::session_logs::create_log_root(log_dir)?;
->>>>>>> upstream/main
-        let mut log_file_opts = OpenOptions::new();
-        #[cfg(not(target_os = "trueos"))]
-        log_file_opts.create(true).append(true);
-
-        // Ensure the file is only readable and writable by the current user.
-        // Doing the equivalent to `chmod 600` on Windows is quite a bit more
-        // code and requires the Windows API crates.
-        #[cfg(all(unix, not(target_os = "trueos")))]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            log_file_opts.mode(0o600);
-        }
-
-<<<<<<< HEAD
         #[cfg(target_os = "trueos")]
-        let log_file =
-            codex_core::native_fs::open_private_log(&log_dir.join(TUI_LOG_FILE_NAME), true)?;
+        {
+            codex_core::native_fs::open_private_log(&log_dir.join(TUI_LOG_FILE_NAME), true)
+        }
         #[cfg(not(target_os = "trueos"))]
-        let log_file = log_file_opts.open(log_dir.join(TUI_LOG_FILE_NAME))?;
-=======
-        log_file_opts.open(log_dir.join(TUI_LOG_FILE_NAME))
+        {
+            let mut log_file_opts = OpenOptions::new();
+            log_file_opts.create(true).append(true);
+
+            // Ensure the file is only readable and writable by the current user.
+            // Doing the equivalent to `chmod 600` on Windows is quite a bit more
+            // code and requires the Windows API crates.
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                log_file_opts.mode(0o600);
+            }
+
+            log_file_opts.open(log_dir.join(TUI_LOG_FILE_NAME))
+        }
     });
     let (text_log, text_log_error) = match text_log.transpose() {
         Ok(file) => (file, None),
         Err(err) => (None, Some(err)),
     };
     let (tui_file_layer, _tui_file_log_guard) = if let Some(log_file) = text_log {
->>>>>>> upstream/main
         let (non_blocking, guard) = non_blocking(log_file);
         let env_filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {
             EnvFilter::new(

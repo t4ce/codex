@@ -20,7 +20,7 @@ use codex_core::exec_env::CODEX_APPLY_PATCH_PRESERVE_LINE_ENDINGS_ENV_VAR;
 use codex_exec_server::CODEX_EXEC_SERVER_URL_ENV_VAR;
 use codex_protocol::models::BUILT_IN_PERMISSION_PROFILE_READ_ONLY;
 use codex_protocol::shell_environment::OPENAI_FEDERATION_RULE_ID_ENV_VAR;
-use codex_utils_path_uri::LegacyAppPathString;
+use codex_utils_paths::path_uri::LegacyAppPathString;
 use pretty_assertions::assert_eq;
 use std::collections::HashMap;
 use std::path::Path;
@@ -668,7 +668,7 @@ async fn command_exec_permission_profile_project_roots_use_command_cwd(
         use codex_exec_server::ExecParams;
         use codex_exec_server::ExecProcessEvent;
         use codex_exec_server::FileSystemSandboxContext;
-        use codex_utils_path_uri::PathUri;
+        use codex_utils_paths::path_uri::PathUri;
 
         let config = ConfigBuilder::default()
             .codex_home(codex_home.path().to_path_buf())

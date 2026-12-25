@@ -18,12 +18,8 @@ use crate::exec_util::argv_to_cstrings;
 use crate::exec_util::make_files_inheritable;
 use crate::proxy_lifecycle::move_fd_above_stdio;
 use codex_install_context::InstallContext;
-<<<<<<< HEAD
 use codex_utils_paths::absolute_path::AbsolutePathBuf;
-=======
-use codex_utils_absolute_path::AbsolutePathBuf;
 use rustix::fs;
->>>>>>> upstream/main
 use sha2::Digest as _;
 use sha2::Sha256;
 

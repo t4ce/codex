@@ -264,20 +264,16 @@ impl Session {
     }
 
     /// Reconcile pending state under the session permit.
-<<<<<<< HEAD
-    async fn reconcile_mcp_runtime(self: &Arc<Self>) {
+    async fn reconcile_mcp_runtime(
+        self: &Arc<Self>,
+        captured_executor_discovery_v2: Option<&[ExecutorCapabilityDiscoveryV2Snapshot]>,
+    ) {
         #[cfg(target_os = "trueos")]
         if self.mcp_refresh.probe_lico().await
             && self.services.mcp_runtime.lico_needs_reconnect().await
         {
             self.mark_mcp_runtime_dirty(McpRefreshReason::LocalLicoAvailabilityChanged);
         }
-=======
-    async fn reconcile_mcp_runtime(
-        self: &Arc<Self>,
-        captured_executor_discovery_v2: Option<&[ExecutorCapabilityDiscoveryV2Snapshot]>,
-    ) {
->>>>>>> upstream/main
         loop {
             let environments = self.services.turn_environments.snapshot().await;
             let environment_selections = environments.all_selections();
@@ -602,21 +598,6 @@ impl Session {
                 .await;
         }
         self.wait_for_apps_tool_refresh().await;
-<<<<<<< HEAD
-        #[cfg(target_os = "trueos")]
-        let required_servers = {
-            let mut servers = required_servers.to_vec();
-            if self.services.mcp_runtime.has_current_lico() {
-                // Let a new Lico connection finish starting before capturing tools.
-                servers.push(codex_mcp::trueos_lico::SERVER.to_owned());
-            }
-            servers
-        };
-        #[cfg(target_os = "trueos")]
-        let required_servers = required_servers.as_slice();
-        if let Some(binding) = self
-            .services
-=======
         // Keep the binding and its final executor inventory projection together.
         let _refresh = self
             .mcp_refresh
@@ -640,8 +621,18 @@ impl Session {
             && turn_context.apps_enabled()
             && crate::search_mcp::check_web_run_policy(&turn_context.config).is_ok())
         .then_some(model);
+        #[cfg(target_os = "trueos")]
+        let required_servers = {
+            let mut servers = required_servers.to_vec();
+            if self.services.mcp_runtime.has_current_lico() {
+                // Let a new Lico connection finish starting before capturing tools.
+                servers.push(codex_mcp::trueos_lico::SERVER.to_owned());
+            }
+            servers
+        };
+        #[cfg(target_os = "trueos")]
+        let required_servers = required_servers.as_slice();
         self.services
->>>>>>> upstream/main
             .mcp_runtime
             .current_binding_with_requirements(
                 search_model,

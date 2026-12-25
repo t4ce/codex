@@ -5,7 +5,7 @@ use crate::mention_codec::HistoryMentionMode;
 use crate::task_mentions::apply_task_references;
 use codex_app_server_protocol::ImageReference;
 use codex_protocol::user_input::MAX_USER_INPUT_TEXT_CHARS;
-use codex_utils_path_uri::LegacyAppPathString;
+use codex_utils_paths::path_uri::LegacyAppPathString;
 use std::sync::Arc;
 
 impl ChatWidget {

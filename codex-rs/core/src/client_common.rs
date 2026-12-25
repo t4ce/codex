@@ -1,10 +1,7 @@
-<<<<<<< HEAD
-=======
 use crate::agent::helper_daybreak::turn::SavedProgramResolution;
-pub use codex_api::ResponseEvent;
+pub use codex_transport::api::ResponseEvent;
 use codex_model_provider_info::ModelProviderInfo;
 use codex_protocol::error::CodexErr;
->>>>>>> upstream/main
 use codex_protocol::error::Result;
 use codex_protocol::models::BaseInstructions;
 use codex_protocol::models::ContentItem;
@@ -14,7 +11,6 @@ use codex_protocol::models::ImageDetail;
 use codex_protocol::models::ResponseItem;
 use codex_protocol::openai_models::ModelInfo;
 use codex_tools::ToolSpec;
-pub use codex_transport::api::ResponseEvent;
 use futures::Stream;
 use serde_json::Value;
 use std::pin::Pin;
@@ -150,12 +146,6 @@ pub(crate) fn normalize_image_detail(detail: &mut Option<ImageDetail>, model_inf
     }
 }
 
-<<<<<<< HEAD
-pub struct ResponseStream {
-    pub(crate) routing_affinity: Option<codex_transport::http::ChatGptRoutingAffinity>,
-    pub(crate) rx_event: mpsc::Receiver<Result<ResponseEvent>>,
-    pub(crate) interrupt: Option<oneshot::Sender<codex_transport::api::ResponseInterrupt>>,
-=======
 /// Whether the producer has posted a response's bill and deferred a turn error.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) enum ChargePosting {
@@ -250,10 +240,9 @@ impl From<Result<ResponseEvent>> for SamplingEvent {
 /// A sampling consumer receives the hook outcome with the provider event it settles.
 pub(crate) struct SamplingStream {
     pub(crate) upstream_request_id: Option<String>,
-    pub(crate) routing_affinity: Option<codex_http_client::ChatGptRoutingAffinity>,
+    pub(crate) routing_affinity: Option<codex_transport::http::ChatGptRoutingAffinity>,
     pub(crate) rx_event: mpsc::Receiver<SamplingEvent>,
-    pub(crate) interrupt: Option<oneshot::Sender<codex_api::ResponseInterrupt>>,
->>>>>>> upstream/main
+    pub(crate) interrupt: Option<oneshot::Sender<codex_transport::api::ResponseInterrupt>>,
     /// Signals the mapper task that the consumer stopped polling before the
     /// provider stream reached its own terminal event.
     pub(crate) consumer_dropped: CancellationToken,

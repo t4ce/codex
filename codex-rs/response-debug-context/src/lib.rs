@@ -1,18 +1,7 @@
 use base64::Engine;
-<<<<<<< HEAD
 use codex_transport::api::ApiError;
 use codex_transport::api::TransportError;
-
-const REQUEST_ID_HEADER: &str = "x-request-id";
-const OAI_REQUEST_ID_HEADER: &str = "x-oai-request-id";
-const CF_RAY_HEADER: &str = "cf-ray";
-const AUTH_ERROR_HEADER: &str = "x-openai-authorization-error";
-const X_ERROR_JSON_HEADER: &str = "x-error-json";
-=======
-use codex_api::ApiError;
-use codex_api::TransportError;
-use codex_http_client::CodexHeaderMap;
->>>>>>> upstream/main
+use codex_transport::http::CodexHeaderMap;
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct ResponseDebugContext {
@@ -118,14 +107,9 @@ mod tests {
     use super::extract_response_debug_context_from_headers;
     use super::telemetry_api_error_message;
     use super::telemetry_transport_error_message;
-<<<<<<< HEAD
     use codex_transport::api::ApiError;
     use codex_transport::api::TransportError;
-=======
-    use codex_api::ApiError;
-    use codex_api::TransportError;
-    use codex_http_client::CodexHeaderMap;
->>>>>>> upstream/main
+    use codex_transport::http::CodexHeaderMap;
     use http::HeaderMap;
     use http::HeaderValue;
     use http::StatusCode;

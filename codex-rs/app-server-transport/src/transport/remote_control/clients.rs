@@ -10,7 +10,7 @@ use codex_app_server_protocol::RemoteControlClientsListParams;
 use codex_app_server_protocol::RemoteControlClientsListResponse;
 use codex_app_server_protocol::RemoteControlClientsRevokeParams;
 use codex_app_server_protocol::RemoteControlClientsRevokeResponse;
-use codex_http_client::CodexHeaderMap;
+use codex_transport::http::CodexHeaderMap;
 use serde::Deserialize;
 use std::io;
 use std::io::ErrorKind;

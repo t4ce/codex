@@ -1965,7 +1965,7 @@ async fn invalidated_root_survives_failed_unsubscribe_until_stream_replacement()
 
 #[tokio::test]
 async fn parked_image_links_use_the_originating_workspace() -> Result<()> {
-    use codex_utils_path_uri::LegacyAppPathString;
+    use codex_utils_paths::path_uri::LegacyAppPathString;
 
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("local.png");

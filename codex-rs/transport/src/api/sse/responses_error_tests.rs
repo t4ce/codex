@@ -2,11 +2,11 @@
 
 use super::process_responses_event;
 use super::spawn_response_stream;
-use crate::api_bridge::map_api_error;
-use crate::common::ResponseEvent;
+use crate::api::api_bridge::map_api_error;
+use crate::api::common::ResponseEvent;
+use crate::client::StreamResponse;
+use crate::http::RetryAfter;
 use bytes::Bytes;
-use codex_client::StreamResponse;
-use codex_http_client::RetryAfter;
 use codex_protocol::error::AudioInputErrorKind;
 use codex_protocol::error::CodexErrorDetails;
 use codex_protocol::error::CyberFallbackPolicy;
@@ -22,7 +22,7 @@ use pretty_assertions::assert_eq;
 use serde_json::json;
 use std::time::Duration;
 
-fn cyber_context(error: crate::error::ApiError) -> CyberPolicyContext {
+fn cyber_context(error: crate::api::error::ApiError) -> CyberPolicyContext {
     let error = map_api_error(error);
     assert_eq!(error.retry_delay(/*retry_count*/ 1), None);
     let CodexErrorDetails::CyberPolicy { context, .. } = error.details() else {
@@ -53,8 +53,8 @@ fn cyber_fallback_requires_an_exact_provider_hint_across_transports() {
         let mut error = hint;
         error["code"] = json!("cyber_policy");
         error["message"] = json!("daybreak_blue_v1");
-        let http = cyber_context(crate::error::ApiError::Transport(
-            crate::TransportError::Http {
+        let http = cyber_context(crate::api::error::ApiError::Transport(
+            crate::api::TransportError::Http {
                 status: StatusCode::BAD_REQUEST,
                 url: None,
                 headers: None,
@@ -164,7 +164,7 @@ async fn cyber_fallback_requires_the_matching_terminal_and_accounts_for_its_usag
         let result = keep_open_stream_error(vec![original.clone(), terminal]).await;
         if matches!(field, "id" | "status") {
             assert!(
-                matches!(&result, crate::ApiError::CyberPolicy { message, .. } if message == "original refusal")
+                matches!(&result, crate::api::ApiError::CyberPolicy { message, .. } if message == "original refusal")
             );
         }
         let context = cyber_context(result);
@@ -271,8 +271,8 @@ fn audio_validation_codes_map_to_non_retryable_audio_input_errors_on_all_transpo
         ("missing_audio_sample_rate", "Invalid recording.", Recording),
     ] {
         let detail = json!({"code": code, "message": message, "param": "input"});
-        let http_error = map_api_error(crate::error::ApiError::Transport(
-            crate::TransportError::Http {
+        let http_error = map_api_error(crate::api::error::ApiError::Transport(
+            crate::api::TransportError::Http {
                 status: StatusCode::BAD_REQUEST,
                 url: None,
                 headers: None,
@@ -547,14 +547,14 @@ async fn retry_header_does_not_override_terminal_errors() {
 }
 
 /// Exercise the SSE delivery path while the provider leaves its connection open.
-async fn keep_open_error(event: serde_json::Value) -> crate::ApiError {
+async fn keep_open_error(event: serde_json::Value) -> crate::api::ApiError {
     let started = tokio::time::Instant::now();
     let error = keep_open_stream_error(vec![event]).await;
     assert_eq!(started.elapsed(), Duration::ZERO);
     error
 }
 
-async fn keep_open_stream_error(events: Vec<serde_json::Value>) -> crate::ApiError {
+async fn keep_open_stream_error(events: Vec<serde_json::Value>) -> crate::api::ApiError {
     let bytes = stream::iter(
         events
             .into_iter()
@@ -613,7 +613,7 @@ async fn strong_session_required_ends_the_stream_with_sign_in_guidance() {
 
 #[tokio::test(start_paused = true)]
 async fn terminal_codes_exit_keep_open_sse_in_both_event_forms() {
-    use crate::ApiError;
+    use crate::api::ApiError;
     for code in [
         "audio_too_large",
         "audio_too_short",

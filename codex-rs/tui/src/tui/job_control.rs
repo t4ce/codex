@@ -235,12 +235,8 @@ impl PreparedResumeAction {
     }
 }
 
-<<<<<<< HEAD
-/// Deliver SIGTSTP after restoring terminal state, then re-applies terminal modes once resumed.
-#[cfg(not(target_os = "trueos"))]
-=======
 /// Release the terminal and suspend the job until it resumes in the foreground.
->>>>>>> upstream/main
+#[cfg(not(target_os = "trueos"))]
 fn suspend_process() -> Result<()> {
     static JOB_RESUMED: AtomicBool = AtomicBool::new(false);
     extern "C" fn record_job_resumed(_signal: libc::c_int) {

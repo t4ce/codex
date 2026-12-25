@@ -38,8 +38,8 @@ use codex_protocol::models::WebSearchAction;
 use codex_protocol::protocol::AskForApproval;
 use codex_protocol::protocol::SessionConfiguredEvent;
 use codex_protocol::protocol::TokenUsageInfo;
-use codex_utils_absolute_path::test_support::PathBufExt;
-use codex_utils_absolute_path::test_support::test_path_buf;
+use codex_utils_paths::absolute_path::test_support::PathBufExt;
+use codex_utils_paths::absolute_path::test_support::test_path_buf;
 use core_test_support::responses;
 use core_test_support::test_codex_exec::test_codex_exec;
 use pretty_assertions::assert_eq;
@@ -83,7 +83,7 @@ use codex_exec::TurnFailedEvent;
 use codex_exec::TurnStartedEvent;
 use codex_exec::Usage;
 use codex_exec::WebSearchItem;
-use codex_utils_path_uri::EnvironmentPathUri;
+use codex_utils_paths::path_uri::EnvironmentPathUri;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn json_reports_tool_attempts_without_thread_items() -> anyhow::Result<()> {

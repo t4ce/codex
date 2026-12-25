@@ -1355,7 +1355,7 @@ async fn handle_pending_thread_resume_request(
         model_provider: model_provider_id,
         service_tier,
         cwd,
-        runtime_workspace_roots: codex_utils_path_uri::LegacyAppPathString::from_abs_paths(
+        runtime_workspace_roots: codex_utils_paths::path_uri::LegacyAppPathString::from_abs_paths(
             &workspace_roots,
         ),
         instruction_sources,

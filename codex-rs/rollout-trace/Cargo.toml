@@ -24,7 +24,6 @@ sha2 = { workspace = true }
 tracing = { workspace = true }
 zstd = { workspace = true }
 uuid = { workspace = true, features = ["v4"] }
-zstd = { workspace = true }
 
 [dev-dependencies]
 pretty_assertions = { workspace = true }

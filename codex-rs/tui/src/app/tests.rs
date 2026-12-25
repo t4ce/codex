@@ -7154,7 +7154,7 @@ async fn active_thread_file_change_approval_recovers_buffered_changes() {
     app.bind_thread_view(Some(thread_id));
     app.bind_task_root(ThreadId::new());
     let mut session = test_thread_session(thread_id, test_path_buf("/tmp/project"));
-    session.cwd = codex_utils_path_uri::PathUri::parse("file:///C:/work/project").unwrap();
+    session.cwd = codex_utils_paths::path_uri::PathUri::parse("file:///C:/work/project").unwrap();
     app.chat_widget.handle_thread_session_quiet(session);
     app.threads
         .overview
@@ -7532,7 +7532,9 @@ async fn inactive_thread_started_notification_initializes_replay_session() -> Re
                 originator: None,
                 environments: Some(vec![codex_app_server_protocol::ThreadEnvironment {
                     environment_id: "remote".to_string(),
-                    cwd: codex_utils_path_uri::LegacyAppPathString::from_string("/executor/agent"),
+                    cwd: codex_utils_paths::path_uri::LegacyAppPathString::from_string(
+                        "/executor/agent",
+                    ),
                     runtime_workspace_roots: Vec::new(),
                 }]),
                 id: agent_thread_id.to_string(),

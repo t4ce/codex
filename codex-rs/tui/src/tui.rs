@@ -109,12 +109,8 @@ mod terminal_reentry;
 mod terminal_stderr;
 #[cfg(test)]
 pub(crate) mod test_support;
-<<<<<<< HEAD
-mod tmux;
 #[cfg(target_os = "trueos")]
 mod trueos_collapse;
-=======
->>>>>>> upstream/main
 #[cfg(any(windows, test))]
 mod windows_console;
 #[cfg(windows)]
@@ -275,8 +271,7 @@ mod tests {
     }
 }
 
-<<<<<<< HEAD
-pub(crate) fn set_modes() -> Result<tmux::Options> {
+fn set_modes() -> Result<terminal_capabilities::SessionCapabilities> {
     #[cfg(target_os = "trueos")]
     {
         // The first ANSI write must go to the terminal surface, not the
@@ -290,9 +285,6 @@ pub(crate) fn set_modes() -> Result<tmux::Options> {
         }
     }
 
-=======
-fn set_modes() -> Result<terminal_capabilities::SessionCapabilities> {
->>>>>>> upstream/main
     ensure_virtual_terminal_processing()?;
 
     execute!(stdout(), EnableBracketedPaste)?;
@@ -568,17 +560,12 @@ pub(crate) fn init() -> Result<InitializedTerminal> {
     if !stdout().is_terminal() {
         return Err(std::io::Error::other("stdout is not a terminal"));
     }
-<<<<<<< HEAD
     codex_arg0::startup_timing::mark("terminal_checks_done");
-    let mut restore_guard = TerminalInitializationGuard { active: true };
-    codex_arg0::startup_timing::mark("terminal_modes_begin");
-    let tmux_options = set_modes()?;
-    codex_arg0::startup_timing::mark("terminal_modes_done");
-=======
     custom_terminal::STDOUT_CURSOR_STYLED.store(false, Ordering::Relaxed);
     let mut restore_guard = TerminalInitializationGuard { active: true };
+    codex_arg0::startup_timing::mark("terminal_modes_begin");
     let session = set_modes()?;
->>>>>>> upstream/main
+    codex_arg0::startup_timing::mark("terminal_modes_done");
 
     set_panic_hook();
 
@@ -625,17 +612,8 @@ pub(crate) fn init() -> Result<InitializedTerminal> {
                     duration_ms = %started_at.elapsed().as_millis(),
                     "terminal startup probes failed: {err}"
                 );
-<<<<<<< HEAD
                 codex_arg0::startup_timing::mark("terminal_queries_done");
-                crate::terminal_probe::StartupProbe {
-                    cursor_position: None,
-                    default_colors: None,
-                    keyboard_enhancement_supported: None,
-                    terminal_app_over_ssh: None,
-                }
-=======
                 crate::terminal_probe::StartupProbe::default()
->>>>>>> upstream/main
             }
         }
     };
@@ -681,17 +659,6 @@ pub(crate) fn init() -> Result<InitializedTerminal> {
 
     codex_arg0::startup_timing::mark("ratatui_terminal_begin");
     let mut tui = CustomTerminal::with_options_and_cursor_position(backend, cursor_pos)?;
-<<<<<<< HEAD
-    if std::env::var_os("TMUX").is_some()
-        && !["ZELLIJ", "ZELLIJ_SESSION_NAME", "ZELLIJ_VERSION"]
-            .iter()
-            .any(|key| std::env::var_os(key).is_some())
-        && !crossterm::style::Colored::ansi_color_disabled_memoized()
-    {
-        tui.tmux_kitty_image_base = tmux_options.kitty_image_base;
-    }
-    codex_arg0::startup_timing::mark("ratatui_terminal_created");
-=======
     #[cfg(unix)]
     let implicit_bidi = startup_probe.implicit_bidi;
     #[cfg(not(unix))]
@@ -699,7 +666,7 @@ pub(crate) fn init() -> Result<InitializedTerminal> {
     tui.bidi_layout = terminal_capabilities::needs_bidi_layout(implicit_bidi);
     tui.ambiguous_width = terminal_capabilities::ambiguous_width();
     tui.virtual_image_base = session.virtual_image_base();
->>>>>>> upstream/main
+    codex_arg0::startup_timing::mark("ratatui_terminal_created");
     let stderr_guard = terminal_stderr::TerminalStderrGuard::install()?;
     codex_arg0::startup_timing::mark("terminal_stderr_guard_done");
     let initialized_terminal = InitializedTerminal {
@@ -1729,13 +1696,8 @@ impl Tui {
                 && screen_size == terminal.last_known_screen_size
                 && terminal.virtual_image_base.is_none();
             if retained_images.iter().any(|placement| {
-<<<<<<< HEAD
-                !preserves_direct_kitty
-                    || placement.image.protocol != crate::terminal_image::ImageProtocol::Kitty
-=======
                 !preserves_viewport
                     || !placement.image.survives_history_insertion
->>>>>>> upstream/main
                     || placement.area.intersection(viewport) != placement.area
             }) {
                 terminal.clear_frame_images(retained_images)?;

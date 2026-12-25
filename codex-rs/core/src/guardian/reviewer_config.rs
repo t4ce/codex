@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use codex_features::Feature;
 use codex_guardian_reviewer::reviewer_instructions;
-use codex_http_client::HttpClientFactory;
+use codex_transport::http::HttpClientFactory;
 use codex_login::AuthManager;
 use codex_model_provider::ProviderAuthContext;
 use codex_models_manager::ModelsManagerConfig;

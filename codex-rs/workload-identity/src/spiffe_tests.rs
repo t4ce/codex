@@ -325,9 +325,9 @@ async fn bounds_a_stalled_workload_api_connection() {
 
 #[tokio::test]
 async fn broker_revocation_cancels_pending_spiffe_before_wif() {
-    use codex_http_client::DestinationPolicy;
-    use codex_http_client::NetworkPolicyController;
-    use codex_http_client::NetworkPolicyDenied;
+    use codex_transport::http::DestinationPolicy;
+    use codex_transport::http::NetworkPolicyController;
+    use codex_transport::http::NetworkPolicyDenied;
 
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("agent.sock");

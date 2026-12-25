@@ -295,7 +295,7 @@ impl App {
 pub(super) fn apply_thread_settings_to_session(
     session: &mut ThreadSessionState,
     settings: &ThreadSettings,
-    cwd: &codex_utils_path_uri::PathUri,
+    cwd: &codex_utils_paths::path_uri::PathUri,
 ) {
     let permission_profile = match settings.sandbox_policy.permission_profile_for_cwd(cwd) {
         Ok(profile) => profile,

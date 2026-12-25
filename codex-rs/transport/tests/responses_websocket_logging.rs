@@ -9,16 +9,16 @@ use std::sync::OnceLock;
 use std::thread::ThreadId;
 use std::time::Duration;
 
+use crate::api::AuthProvider;
+use crate::api::Provider;
+use crate::api::ResponseCreateWsRequest;
+use crate::api::ResponseEvent;
+use crate::api::ResponsesWebsocketClient;
+use crate::api::ResponsesWsRequest;
+use crate::api::RetryConfig;
+use crate::http::HttpClientFactory;
+use crate::http::OutboundProxyPolicy;
 use anyhow::Result;
-use codex_api::AuthProvider;
-use codex_api::Provider;
-use codex_api::ResponseCreateWsRequest;
-use codex_api::ResponseEvent;
-use codex_api::ResponsesWebsocketClient;
-use codex_api::ResponsesWsRequest;
-use codex_api::RetryConfig;
-use codex_http_client::HttpClientFactory;
-use codex_http_client::OutboundProxyPolicy;
 use codex_protocol::models::ExecutedToolCall;
 use codex_protocol::models::ResponseItem;
 use codex_protocol::models::ToolResultBody;
@@ -31,7 +31,7 @@ use serde_json::json;
 struct NoAuth;
 
 impl AuthProvider for NoAuth {
-    fn add_auth_headers(&self, _headers: &mut HeaderMap) -> Result<(), codex_api::AuthError> {
+    fn add_auth_headers(&self, _headers: &mut HeaderMap) -> Result<(), crate::api::AuthError> {
         Ok(())
     }
 }
@@ -176,7 +176,7 @@ async fn connector_results_reach_websocket_without_payload_logs() -> Result<()> 
         while let Some(event) = events.next().await {
             completed |= matches!(event?, ResponseEvent::Completed { .. });
         }
-        Ok::<_, codex_api::ApiError>(completed)
+        Ok::<_, crate::api::ApiError>(completed)
     })
     .await??;
     assert!(completed, "native client must receive completion");

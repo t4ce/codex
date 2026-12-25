@@ -17,15 +17,10 @@ use codex_protocol::models::AdditionalPermissionProfile;
 use codex_protocol::models::PermissionProfile;
 use codex_protocol::sandbox::SandboxOverride;
 pub use codex_protocol::sandbox::SandboxType;
-<<<<<<< HEAD
 use codex_utils_paths::absolute_path::AbsolutePathBuf;
+use codex_utils_paths::path_uri::PathConvention;
 use codex_utils_paths::path_uri::PathUri;
-=======
-use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_path_uri::PathConvention;
-use codex_utils_path_uri::PathUri;
 use lru::LruCache;
->>>>>>> upstream/main
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::ffi::OsString;
@@ -727,17 +722,6 @@ pub(super) fn wrap_windows_file_system_helper(
     codex_home: &Path,
     sandbox_exe: Option<&Path>,
 ) -> Result<(), SandboxTransformError> {
-<<<<<<< HEAD
-    let owned_codex_home;
-    let codex_home = if let Some(codex_home) = codex_home {
-        codex_home
-    } else {
-        owned_codex_home = codex_utils_paths::home_dir::find_codex_home()
-            .map_err(|err| SandboxTransformError::WindowsSandboxPreparation(err.to_string()))?;
-        owned_codex_home.as_path()
-    };
-=======
->>>>>>> upstream/main
     let sandbox_exe = sandbox_exe.ok_or_else(|| {
         SandboxTransformError::WindowsSandboxPreparation(
             "missing Codex executable path".to_string(),

@@ -20,14 +20,14 @@ use crate::responses_metadata::CodexResponsesMetadata;
 use crate::test_support::TestCodexResponsesRequestKind;
 use crate::test_support::responses_metadata as test_responses_metadata;
 use base64::Engine;
-use codex_api::AgentIdentityTelemetry;
-use codex_api::ApiError;
-use codex_api::ResponseEvent;
-use codex_api::TransportError;
+use codex_transport::api::AgentIdentityTelemetry;
+use codex_transport::api::ApiError;
+use codex_transport::api::ResponseEvent;
+use codex_transport::api::TransportError;
 use codex_features::RuntimeAuthMode;
 use codex_history::HistoryInitialization;
-use codex_http_client::HttpClientFactory;
-use codex_http_client::OutboundProxyPolicy;
+use codex_transport::http::HttpClientFactory;
+use codex_transport::http::OutboundProxyPolicy;
 use codex_login::AuthManager;
 use codex_login::CodexAuth;
 use codex_login::auth::AgentIdentityAuthPolicy;
@@ -154,11 +154,11 @@ fn test_model_provider() -> SharedModelProvider {
 
 #[tokio::test]
 async fn responses_follow_proxy_and_network_policy_changes_within_a_turn() {
-    use codex_client::HttpTransport;
-    use codex_http_client::DestinationPolicy;
-    use codex_http_client::NetworkPolicyController;
-    use codex_http_client::NetworkPolicyDenied;
-    use codex_http_client::cache_system_proxy_route_for_test;
+    use codex_transport::client::HttpTransport;
+    use codex_transport::http::DestinationPolicy;
+    use codex_transport::http::NetworkPolicyController;
+    use codex_transport::http::NetworkPolicyDenied;
+    use codex_transport::http::cache_system_proxy_route_for_test;
 
     core_test_support::skip_if_no_network!();
     core_test_support::skip_if_sandbox!();
@@ -249,7 +249,7 @@ async fn responses_follow_proxy_and_network_policy_changes_within_a_turn() {
 async fn workspace_routed_http_rejects_redirects_without_a_routing_header(
     runtime_mode: Option<RuntimeAuthMode>,
 ) {
-    use codex_client::HttpTransport;
+    use codex_transport::client::HttpTransport;
     use codex_login::WorkspaceRouting;
     use codex_login::WorkspaceRoutingRequest;
     use codex_login::WorkspaceRoutingResolver;
@@ -409,7 +409,7 @@ impl ModelProvider for SetupRefreshProvider {
 
     fn api_provider(
         &self,
-    ) -> ModelProviderFuture<'_, codex_protocol::error::Result<codex_api::Provider>> {
+    ) -> ModelProviderFuture<'_, codex_protocol::error::Result<codex_transport::api::Provider>> {
         Box::pin(async move {
             self.setup_calls.fetch_add(1, Ordering::SeqCst);
             let manager = self.inner.auth_manager().expect("auth manager");
@@ -852,9 +852,9 @@ async fn responses_request_includes_internal_metadata_for_provider_grant_or_firs
                 responses_lite,
                 /*session_attribution_route_allowed*/ true,
             );
-            let ws_request = codex_api::ResponseCreateWsRequest {
+            let ws_request = codex_transport::api::ResponseCreateWsRequest {
                 client_metadata: Some(ws_client_metadata),
-                ..codex_api::ResponseCreateWsRequest::from(&request)
+                ..codex_transport::api::ResponseCreateWsRequest::from(&request)
             };
             let ws_request = serde_json::to_value(ws_request)?;
             assert_eq!(ws_request["input"], expected_wire_input);
@@ -2238,9 +2238,9 @@ fn build_ws_client_metadata_sends_client_session_to_supported_responses_routes()
             super::allows_tls_websocket_session_attribution(base_url),
         );
         let frame =
-            codex_api::ResponsesWsRequest::ResponseCreate(codex_api::ResponseCreateWsRequest {
+            codex_transport::api::ResponsesWsRequest::ResponseCreate(codex_transport::api::ResponseCreateWsRequest {
                 client_metadata: Some(ws_metadata),
-                ..codex_api::ResponseCreateWsRequest::from(&request)
+                ..codex_transport::api::ResponseCreateWsRequest::from(&request)
             });
         let frame = serde_json::to_value(frame)?;
         assert_eq!(
@@ -2393,7 +2393,7 @@ async fn incomplete_response_traces_attempted_call_without_streaming_it() -> any
     ] {
         let temp = TempDir::new()?;
         let attempt = started_inference_attempt(&temp)?;
-        let api_stream = futures::stream::iter([Err(codex_api::ApiError::ResponseIncomplete(
+        let api_stream = futures::stream::iter([Err(codex_transport::api::ApiError::ResponseIncomplete(
             Box::new(codex_protocol::error::ResponseIncompleteError {
                 reason: "invalid_recipient".to_string(),
                 response_id: Some("response".to_string()),
@@ -2961,8 +2961,8 @@ enum RealtimeCredentialChange {
 #[test_case::test_case(RealtimeCredentialChange::TokenDuringAttestation; "token changed before sideband setup")]
 #[tokio::test]
 async fn realtime_call_preserves_captured_account_binding(change: RealtimeCredentialChange) {
-    use codex_http_client::DestinationPolicy;
-    use codex_http_client::NetworkPolicyController;
+    use codex_transport::http::DestinationPolicy;
+    use codex_transport::http::NetworkPolicyController;
     use codex_login::AuthCredentialsStoreMode;
     use codex_login::AuthKeyringBackendKind;
     use codex_login::AuthRouteConfig;
@@ -3088,14 +3088,14 @@ async fn realtime_call_preserves_captured_account_binding(change: RealtimeCreden
     let result = model_client
         .create_realtime_call_with_headers(
             "offer-sdp".into(),
-            codex_api::RealtimeSessionConfig {
+            codex_transport::api::RealtimeSessionConfig {
                 instructions: "hi".into(),
                 initial_items: Vec::new(),
                 delegation_ack_filler: None,
                 model: Some("gpt-realtime".into()),
                 session_id: Some("account-bound".into()),
-                event_parser: codex_api::RealtimeEventParser::V1,
-                session_mode: codex_api::RealtimeSessionMode::Conversational,
+                event_parser: codex_transport::api::RealtimeEventParser::V1,
+                session_mode: codex_transport::api::RealtimeSessionMode::Conversational,
                 output_modality: codex_protocol::protocol::RealtimeOutputModality::Audio,
             },
             http::HeaderMap::new(),
@@ -3426,14 +3426,14 @@ async fn realtime_custom_call_keeps_selected_key_for_openai_sideband(mode: Runti
     let call = model_client
         .create_realtime_call_with_headers(
             "offer-sdp".into(),
-            codex_api::RealtimeSessionConfig {
+            codex_transport::api::RealtimeSessionConfig {
                 instructions: "hi".into(),
                 initial_items: Vec::new(),
                 delegation_ack_filler: None,
                 model: Some("gpt-realtime".into()),
                 session_id: Some("selected-key".into()),
-                event_parser: codex_api::RealtimeEventParser::V1,
-                session_mode: codex_api::RealtimeSessionMode::Conversational,
+                event_parser: codex_transport::api::RealtimeEventParser::V1,
+                session_mode: codex_transport::api::RealtimeSessionMode::Conversational,
                 output_modality: codex_protocol::protocol::RealtimeOutputModality::Audio,
             },
             http::HeaderMap::new(),
@@ -3572,7 +3572,7 @@ async fn intercepted_output_reaches_trace_and_websocket_bookkeeping() -> anyhow:
     let (last_response_tx, last_response_rx) = tokio::sync::oneshot::channel();
     let mut stream = super::OpenedModelResponse {
         wait_for_output: false,
-        stream: codex_api::ResponseStream {
+        stream: codex_transport::api::ResponseStream {
             routing_affinity: None,
             rx_event,
             upstream_request_id: None,

@@ -14,19 +14,17 @@ workspace = true
 
 [dependencies]
 chrono = { workspace = true }
-codex-api = { workspace = true }
 codex-app-server-protocol = { workspace = true }
 codex-config = { workspace = true }
 codex-core-plugin-common = { workspace = true }
 codex-features = { workspace = true }
-codex-http-client = { workspace = true }
 codex-login = { workspace = true }
 codex-model-provider = { workspace = true }
 codex-plugin = { workspace = true }
 codex-plugin-archive-verification = { workspace = true }
 codex-runtime-agent-instance = { workspace = true }
-codex-utils-absolute-path = { workspace = true }
-codex-utils-path-uri = { workspace = true }
+codex-transport = { workspace = true }
+codex-utils-paths = { workspace = true }
 codex-utils-plugins = { workspace = true }
 flate2 = { workspace = true }
 futures = { workspace = true }

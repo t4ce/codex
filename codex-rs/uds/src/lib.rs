@@ -235,7 +235,7 @@ mod platform {
     use std::task::ready;
 
     use async_io::Async;
-    use codex_utils_path::windows_private::prepare_private_directory;
+    use codex_utils_paths::path::windows_private::prepare_private_directory;
     use tokio::io::AsyncRead;
     use tokio::io::AsyncWrite;
     use tokio::io::ReadBuf;

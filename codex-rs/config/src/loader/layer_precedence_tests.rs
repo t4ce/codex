@@ -21,7 +21,7 @@ use crate::loader::test_support::TestFileSystem;
 use crate::loader::test_support::load_layers;
 use crate::merge::merge_toml_values;
 use crate::state::ConfigLoadOptions;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use pretty_assertions::assert_eq;
 use std::collections::BTreeMap;
 use std::io;

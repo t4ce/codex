@@ -1253,8 +1253,8 @@ async fn native_reply_events() -> Result<(Box<cloud::TranscriptEvent>, cloud::Ev
         .mount(&server)
         .await;
     let native = cloud::Client::new(
-        &codex_http_client::HttpClientFactory::new(
-            codex_http_client::OutboundProxyPolicy::ReqwestDefault,
+        &codex_transport::http::HttpClientFactory::new(
+            codex_transport::http::OutboundProxyPolicy::ReqwestDefault,
         ),
         &server.uri(),
         cloud::Credentials::new("synthetic-bearer", "synthetic-account")?,
@@ -1278,8 +1278,8 @@ async fn initial_voice_event_preserves_the_running_coding_snapshot() -> Result<(
     let home = tempfile::tempdir()?;
     let mut requests = requests::Requests {
         client: Arc::new(cloud::Client::new(
-            &codex_http_client::HttpClientFactory::new(
-                codex_http_client::OutboundProxyPolicy::ReqwestDefault,
+            &codex_transport::http::HttpClientFactory::new(
+                codex_transport::http::OutboundProxyPolicy::ReqwestDefault,
             ),
             &server.uri(),
             cloud::Credentials::new("synthetic-bearer", "synthetic-account")?,
@@ -1499,8 +1499,8 @@ async fn prepared_resume_classifies_only_the_requested_archived_thread() -> Resu
         .await;
     let mut requests = requests::Requests {
         client: Arc::new(cloud::Client::new(
-            &codex_http_client::HttpClientFactory::new(
-                codex_http_client::OutboundProxyPolicy::ReqwestDefault,
+            &codex_transport::http::HttpClientFactory::new(
+                codex_transport::http::OutboundProxyPolicy::ReqwestDefault,
             ),
             &server.uri(),
             cloud::Credentials::new("synthetic-bearer", "synthetic-account")?,
@@ -1632,8 +1632,8 @@ async fn selecting_a_parked_cloud_thread_restores_command_admission() -> Result<
         }
         Ok::<(), color_eyre::Report>(())
     });
-    let policy = codex_http_client::OutboundProxyPolicy::ReqwestDefault;
-    let http = codex_http_client::HttpClientFactory::new(policy);
+    let policy = codex_transport::http::OutboundProxyPolicy::ReqwestDefault;
+    let http = codex_transport::http::HttpClientFactory::new(policy);
     let home = tempfile::tempdir()?;
     let auth_path = home.path().join("auth.json");
     let login = preview::tests::saved_preview_catalog(home.path(), &endpoint)
@@ -1906,8 +1906,8 @@ async fn prepared_resume_keeps_the_previous_stream_until_handoff() -> Result<()>
         }))
     };
     let native = Arc::new(cloud::Client::new(
-        &codex_http_client::HttpClientFactory::new(
-            codex_http_client::OutboundProxyPolicy::ReqwestDefault,
+        &codex_transport::http::HttpClientFactory::new(
+            codex_transport::http::OutboundProxyPolicy::ReqwestDefault,
         ),
         &server.uri(),
         cloud::Credentials::new("synthetic-bearer", "synthetic-account")?,
@@ -2413,8 +2413,8 @@ async fn new_cloud_threads_reload_and_validate_device_model_defaults() -> Result
     let base = home.path().join("config.toml");
     let profile = home.path().join("work.config.toml");
     let client = cloud::Client::new(
-        &codex_http_client::HttpClientFactory::new(
-            codex_http_client::OutboundProxyPolicy::ReqwestDefault,
+        &codex_transport::http::HttpClientFactory::new(
+            codex_transport::http::OutboundProxyPolicy::ReqwestDefault,
         ),
         &server.uri(),
         cloud::Credentials::new("synthetic-bearer", "account")?,

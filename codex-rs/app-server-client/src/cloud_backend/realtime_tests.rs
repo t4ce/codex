@@ -3,8 +3,8 @@
 //! Verifies calls on the unsubscribed Cloud socket alongside native text Attach.
 
 use super::*;
-use codex_http_client::HttpClientFactory;
-use codex_http_client::OutboundProxyPolicy;
+use codex_transport::http::HttpClientFactory;
+use codex_transport::http::OutboundProxyPolicy;
 use futures::SinkExt;
 use pretty_assertions::assert_eq;
 use serde_json::json;
@@ -288,7 +288,7 @@ async fn accept_signaling(listener: &tokio::net::TcpListener) -> Result<Socket> 
             assert_eq!(request.uri().path(), "/");
             for (name, expected) in [
                 ("authorization", "Bearer token"),
-                (codex_http_client::CHATGPT_ACCOUNT_ID_HEADER, "account"),
+                (codex_transport::http::CHATGPT_ACCOUNT_ID_HEADER, "account"),
                 ("sec-websocket-protocol", "codex-app-server"),
             ] {
                 assert_eq!(request.headers()[name].to_str().unwrap(), expected);

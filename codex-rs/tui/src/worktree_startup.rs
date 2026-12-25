@@ -38,7 +38,7 @@ async fn project_is_untrusted(bootstrap: &ConfigTomlLoadResult, cwd: &AbsolutePa
     bootstrap
         .config_toml
         .get_active_project(
-            &codex_utils_path::normalize_for_native_workdir(cwd),
+            &codex_utils_paths::normalize_for_native_workdir(cwd),
             root.as_deref(),
         )
         .is_some_and(|project| project.is_untrusted())

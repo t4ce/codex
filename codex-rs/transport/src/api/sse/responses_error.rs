@@ -1,18 +1,11 @@
 //! Classifies failed Responses events and their retry advice.
 //! Only rate-limit codes derive retry delays from plaintext messages.
 
-<<<<<<< HEAD:codex-rs/transport/src/api/sse/responses_error.rs
 use crate::api::error::ApiError;
 use crate::api::error::parse_terminal_provider_error;
 use crate::api::responses_headers::json_headers_to_http_headers;
 use crate::http::RetryAfter;
 use codex_protocol::protocol::MisalignmentErrorDetails;
-=======
-use crate::error::ApiError;
-use crate::error::parse_terminal_provider_error;
-use crate::responses_headers::json_headers_to_http_headers;
-use codex_http_client::RetryAfter;
->>>>>>> upstream/main:codex-rs/codex-api/src/sse/responses_error.rs
 use serde::Deserialize;
 use serde_json::Value;
 use std::time::Duration;

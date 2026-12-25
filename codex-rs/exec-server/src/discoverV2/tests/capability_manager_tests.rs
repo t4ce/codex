@@ -6,7 +6,7 @@ use crate::discover_v2::capability_locations::tests::request;
 use crate::discover_v2::capability_locations::tests::write;
 use codex_plugin_materialization::reconcile::PreparedReconcile;
 use codex_protocol::models::PermissionProfile;
-use codex_utils_path_uri::PathUri;
+use codex_utils_paths::path_uri::PathUri;
 use futures::FutureExt;
 use pretty_assertions::assert_eq;
 
@@ -487,11 +487,11 @@ async fn prepare_plugins(
     home: std::path::PathBuf,
     plugins: &[serde_json::Value],
 ) -> anyhow::Result<PreparedReconcile> {
-    use codex_http_client::HttpClientFactory;
-    use codex_http_client::OutboundProxyPolicy;
     use codex_plugin_materialization::reconcile::BundleSelection;
     use codex_plugin_materialization::remote::RemotePluginServiceConfig;
     use codex_plugin_materialization::store::RemoteCacheGate;
+    use codex_transport::http::HttpClientFactory;
+    use codex_transport::http::OutboundProxyPolicy;
 
     let server = wiremock::MockServer::start().await;
     let inventory = serde_json::json!({"plugins": plugins, "pagination": {}});

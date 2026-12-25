@@ -23,7 +23,7 @@ use codex_protocol::user_input::TextElement;
 use codex_protocol::user_input::UserInput;
 use codex_utils_image::MAX_PROMPT_IMAGE_INPUT_BYTES;
 use codex_utils_image::data_url_from_bytes;
-use codex_utils_path_uri::PathUri;
+use codex_utils_paths::path_uri::PathUri;
 use futures::TryStreamExt;
 use serde::Deserialize;
 use serde::Serialize;

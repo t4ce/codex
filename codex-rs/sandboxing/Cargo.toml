@@ -42,7 +42,6 @@ codex-shell-command = { workspace = true }
 [target.'cfg(any(windows, target_os = "linux"))'.dependencies]
 codex-otel = { workspace = true }
 codex-utils-paths = { workspace = true }
-codex-utils-home-dir = { workspace = true }
 
 [dev-dependencies]
 anyhow = { workspace = true }

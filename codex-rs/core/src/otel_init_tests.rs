@@ -5,7 +5,7 @@
 use codex_config::CloudConfigBundleLoader;
 use codex_config::ConfigServer;
 use codex_config::ConfigServerResolution;
-use codex_http_client::OutboundProxyPolicy;
+use codex_transport::http::OutboundProxyPolicy;
 use codex_model_provider_info::GatewayOAuthDelivery;
 use codex_otel::OtelExporter;
 use pretty_assertions::assert_eq;

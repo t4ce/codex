@@ -7,18 +7,6 @@ use crate::types::RateLimitStatusPayload;
 use crate::types::TokenUsageProfile;
 use anyhow::Result;
 use codex_features::RuntimeAuthMode;
-<<<<<<< HEAD
-=======
-use codex_http_client::CHATGPT_ACCOUNT_ID_HEADER;
-use codex_http_client::ClientRouteClass;
-use codex_http_client::HttpClientFactory;
-use codex_http_client::HttpError;
-use codex_http_client::HttpResponse;
-use codex_http_client::OutboundProxyPolicy;
-use codex_http_client::RequestBuilder;
-use codex_http_client::RouteAwareClientPool;
-use codex_http_client::RouteAwareRequestError;
->>>>>>> upstream/main
 use codex_login::CodexAuth;
 use codex_login::default_client::get_codex_user_agent;
 use codex_model_provider::ClientAuth;
@@ -35,6 +23,8 @@ use codex_transport::api::SharedAuthProvider;
 use codex_transport::http::CHATGPT_ACCOUNT_ID_HEADER;
 use codex_transport::http::ClientRouteClass;
 use codex_transport::http::HttpClientFactory;
+use codex_transport::http::HttpError;
+use codex_transport::http::HttpResponse;
 use codex_transport::http::OutboundProxyPolicy;
 use codex_transport::http::RequestBuilder;
 use codex_transport::http::RouteAwareClientPool;
@@ -553,7 +543,7 @@ impl Client {
             text: String,
         }
         const MAX_RESPONSE_BYTES: usize = 64 * 1024;
-        let body = codex_http_client::bounded_response_bytes(response, MAX_RESPONSE_BYTES).await?;
+        let body = codex_transport::http::bounded_response_bytes(response, MAX_RESPONSE_BYTES).await?;
         Ok(serde_json::from_slice::<Transcript>(&body)?.text)
     }
 
@@ -629,7 +619,7 @@ impl Client {
         // An independently configured regional endpoint can also pass the URL checks.
         anyhow::ensure!(
             request.redirect_policy == ClientRedirectPolicy::Reject
-                && codex_http_client::is_openai_api_url(model.as_str())
+                && codex_transport::http::is_openai_api_url(model.as_str())
                 && model.path().ends_with("/backend-api/codex")
                 && model.query().is_none()
                 && model.fragment().is_none()

@@ -3,7 +3,7 @@
 
 use super::Action;
 use super::LocalFile;
-use codex_utils_path_uri::PathUri;
+use codex_utils_paths::path_uri::PathUri;
 use futures::StreamExt;
 use std::collections::HashMap;
 use std::fs::File;

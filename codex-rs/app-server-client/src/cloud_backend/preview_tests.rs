@@ -84,8 +84,8 @@ async fn preview_reads_recent_items_while_the_conversation_worker_is_busy() -> c
     .mount(&server)
     .await;
     let native = codex_cloud_client::Client::new(
-        &codex_http_client::HttpClientFactory::new(
-            codex_http_client::OutboundProxyPolicy::ReqwestDefault,
+        &codex_transport::http::HttpClientFactory::new(
+            codex_transport::http::OutboundProxyPolicy::ReqwestDefault,
         ),
         &server.uri(),
         codex_cloud_client::Credentials::new("e30.e30.sig", "synthetic-account")?,
@@ -168,8 +168,8 @@ async fn saved_login_changes_while_loading_do_not_publish_history() -> color_eyr
     .mount(&server)
     .await;
     let native = codex_cloud_client::Client::new(
-        &codex_http_client::HttpClientFactory::new(
-            codex_http_client::OutboundProxyPolicy::ReqwestDefault,
+        &codex_transport::http::HttpClientFactory::new(
+            codex_transport::http::OutboundProxyPolicy::ReqwestDefault,
         ),
         &server.uri(),
         codex_cloud_client::Credentials::new("e30.e30.sig", "synthetic-account")?,
@@ -233,8 +233,8 @@ async fn preview_scans_past_items_that_cannot_be_displayed() -> color_eyre::Resu
     .mount(&server)
     .await;
     let client = codex_cloud_client::Client::new(
-        &codex_http_client::HttpClientFactory::new(
-            codex_http_client::OutboundProxyPolicy::ReqwestDefault,
+        &codex_transport::http::HttpClientFactory::new(
+            codex_transport::http::OutboundProxyPolicy::ReqwestDefault,
         ),
         &server.uri(),
         codex_cloud_client::Credentials::new("e30.e30.sig", "synthetic-account")?,
@@ -279,8 +279,8 @@ async fn preview_scan_is_bounded_when_every_page_is_unrenderable() -> color_eyre
             .await;
     }
     let client = codex_cloud_client::Client::new(
-        &codex_http_client::HttpClientFactory::new(
-            codex_http_client::OutboundProxyPolicy::ReqwestDefault,
+        &codex_transport::http::HttpClientFactory::new(
+            codex_transport::http::OutboundProxyPolicy::ReqwestDefault,
         ),
         &server.uri(),
         codex_cloud_client::Credentials::new("e30.e30.sig", "synthetic-account")?,

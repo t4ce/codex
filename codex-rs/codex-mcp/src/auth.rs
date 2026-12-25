@@ -3,14 +3,9 @@
 use std::fmt;
 use std::sync::Arc;
 
-<<<<<<< HEAD
 use codex_transport::api::AuthError;
+use codex_transport::api::AuthProvider;
 use codex_transport::api::SharedAuthProvider;
-=======
-use codex_api::AuthError;
-use codex_api::AuthProvider;
-use codex_api::SharedAuthProvider;
->>>>>>> upstream/main
 use codex_exec_server::RouteAwareHttpClient;
 use codex_features::RuntimeAuthMode;
 use codex_transport::http::HttpClientFactory;

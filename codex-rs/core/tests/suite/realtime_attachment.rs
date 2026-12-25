@@ -1,7 +1,7 @@
 //! Exercises attachment races through Core submissions and real sideband sockets.
 
 use anyhow::Result;
-use codex_api::RealtimeEvent;
+use codex_transport::api::RealtimeEvent;
 use codex_features::Feature;
 use codex_protocol::protocol::ConversationStartParams;
 use codex_protocol::protocol::ConversationStartTransport;

@@ -8,7 +8,7 @@ use std::os::windows::io::OwnedHandle;
 use std::os::windows::io::RawSocket;
 use std::ptr;
 
-use codex_utils_path::windows_private::tokens_have_same_user;
+use codex_utils_paths::path::windows_private::tokens_have_same_user;
 use windows_sys::Win32::Networking::WinSock::SIO_AF_UNIX_GETPEERPID;
 use windows_sys::Win32::Networking::WinSock::SOCKET_ERROR;
 use windows_sys::Win32::Networking::WinSock::WSAGetLastError;

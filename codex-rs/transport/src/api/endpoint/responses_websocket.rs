@@ -1,64 +1,35 @@
-<<<<<<< HEAD:codex-rs/transport/src/api/endpoint/responses_websocket.rs
 use crate::api::RESPONSES_PATH;
 use crate::api::auth::SharedAuthProvider;
+use crate::api::common::CYBER_FALLBACK_CLIENT_METADATA_KEY;
 use crate::api::common::ResponseEvent;
 use crate::api::common::ResponseInterrupt;
 use crate::api::common::ResponseStream;
 use crate::api::common::ResponsesWsRequest;
 use crate::api::common::SafetyBufferingTreatment;
 use crate::api::common::WS_REQUEST_HEADER_TRACEPARENT_CLIENT_METADATA_KEY;
+use crate::api::common::with_tool_results;
 use crate::api::endpoint::responses_websocket_probe::ResponsesWebsocketClose;
 use crate::api::endpoint::responses_websocket_probe::ResponsesWebsocketProbe;
 use crate::api::endpoint::responses_websocket_probe::ResponsesWebsocketProbeError;
 use crate::api::endpoint::responses_websocket_probe::ResponsesWebsocketProbeFailureStage;
+use crate::api::engine_timing::ResponseEngineTimingTracker;
 use crate::api::error::ApiError;
+use crate::api::error::parse_http_provider_error;
 use crate::api::provider::Provider;
 use crate::api::rate_limits::parse_rate_limit_event;
 use crate::api::responses_headers::json_headers_to_http_headers;
 use crate::api::safety_buffering::treatment_from_headers;
 use crate::api::sse::ResponsesStreamEvent;
 use crate::api::sse::process_responses_event;
+use crate::api::sse::responses::CyberRefusal;
 use crate::api::telemetry::WebsocketTelemetry;
 use crate::client::TransportError;
+use crate::http::CodexHeaderMap;
 use crate::http::HttpClientFactory;
 use crate::http::RetryAfter;
 use crate::websocket::WebSocketConnection;
 use crate::websocket::WebSocketConnector;
 use bytes::Bytes;
-=======
-use crate::RESPONSES_PATH;
-use crate::auth::SharedAuthProvider;
-use crate::common::CYBER_FALLBACK_CLIENT_METADATA_KEY;
-use crate::common::ResponseEvent;
-use crate::common::ResponseInterrupt;
-use crate::common::ResponseStream;
-use crate::common::ResponsesWsRequest;
-use crate::common::SafetyBufferingTreatment;
-use crate::common::WS_REQUEST_HEADER_TRACEPARENT_CLIENT_METADATA_KEY;
-use crate::common::with_tool_results;
-use crate::endpoint::responses_websocket_probe::ResponsesWebsocketClose;
-use crate::endpoint::responses_websocket_probe::ResponsesWebsocketProbe;
-use crate::endpoint::responses_websocket_probe::ResponsesWebsocketProbeError;
-use crate::endpoint::responses_websocket_probe::ResponsesWebsocketProbeFailureStage;
-use crate::engine_timing::ResponseEngineTimingTracker;
-use crate::error::ApiError;
-use crate::error::parse_http_provider_error;
-use crate::provider::Provider;
-use crate::rate_limits::parse_rate_limit_event;
-use crate::responses_headers::json_headers_to_http_headers;
-use crate::safety_buffering::treatment_from_headers;
-use crate::sse::ResponsesStreamEvent;
-use crate::sse::process_responses_event;
-use crate::sse::responses::CyberRefusal;
-use crate::telemetry::WebsocketTelemetry;
-use bytes::Bytes;
-use codex_client::TransportError;
-use codex_http_client::CodexHeaderMap;
-use codex_http_client::HttpClientFactory;
-use codex_http_client::RetryAfter;
-use codex_websocket_client::WebSocketConnection;
-use codex_websocket_client::WebSocketConnector;
->>>>>>> upstream/main:codex-rs/codex-api/src/endpoint/responses_websocket.rs
 use futures::FutureExt;
 use futures::Sink;
 use futures::SinkExt;
@@ -107,12 +78,8 @@ use url::Url;
 
 struct WsStream {
     max_message_bytes: Option<usize>,
-<<<<<<< HEAD:codex-rs/transport/src/api/endpoint/responses_websocket.rs
     routing_affinity: Option<crate::http::ChatGptRoutingAffinity>,
-=======
-    routing_affinity: Option<codex_http_client::ChatGptRoutingAffinity>,
     handshake_models_etag: Option<String>,
->>>>>>> upstream/main:codex-rs/codex-api/src/endpoint/responses_websocket.rs
     tx_command: mpsc::Sender<WsCommand>,
     rx_message: mpsc::UnboundedReceiver<Result<Message, WsError>>,
     pump_task: tokio::task::JoinHandle<()>,
@@ -240,8 +207,7 @@ where
                         Poll::Ready(Ok(())) => self.queued_pongs = 0,
                         Poll::Ready(Err(error))
                             if !recovering
-                                || codex_websocket_client::network_policy_denial(&error)
-                                    .is_some() =>
+                                || crate::websocket::network_policy_denial(&error).is_some() =>
                         {
                             return Poll::Ready(Err(error));
                         }
@@ -285,14 +251,14 @@ where
 
     async fn recover(&mut self, error: WsError, deadline: Instant) -> WsError {
         if matches!(error, WsError::ConnectionClosed)
-            || codex_websocket_client::network_policy_denial(&error).is_some()
+            || crate::websocket::network_policy_denial(&error).is_some()
         {
             return error;
         }
         // Drain immediately readable replies until the socket would block.
         let replies = poll_fn(|cx| self.poll_incoming(cx, /*recovering*/ true));
         if let Ok(Err(read_error)) = tokio::time::timeout_at(deadline, replies).await
-            && codex_websocket_client::network_policy_denial(&read_error).is_some()
+            && crate::websocket::network_policy_denial(&read_error).is_some()
         {
             return read_error;
         }
@@ -385,7 +351,7 @@ impl WsStream {
         + Unpin
         + 'static,
         max_message_bytes: Option<usize>,
-        routing_affinity: Option<codex_http_client::ChatGptRoutingAffinity>,
+        routing_affinity: Option<crate::http::ChatGptRoutingAffinity>,
     ) -> Self {
         let (tx_command, rx_command) = mpsc::channel::<WsCommand>(32);
         let (tx_message, rx_message) = mpsc::unbounded_channel();
@@ -482,8 +448,7 @@ const PREVIOUS_RESPONSE_NOT_FOUND_CODE: &str = "previous_response_not_found";
 const PREVIOUS_RESPONSE_NOT_FOUND_MESSAGE: &str =
     "Previous response was not found. Retrying the full request.";
 const RESPONSES_WEBSOCKET_TIMING_KIND: &str = "responsesapi.websocket_timing";
-const RESPONSES_WEBSOCKET_TIMING_EVENT_TARGET: &str =
-    "codex_transport::api::responses_websocket_timing";
+const RESPONSES_WEBSOCKET_TIMING_EVENT_TARGET: &str = "crate::api::responses_websocket_timing";
 const SESSION_ID_CLIENT_METADATA_KEY: &str = "session_id";
 const THREAD_ID_CLIENT_METADATA_KEY: &str = "thread_id";
 const TURN_ID_CLIENT_METADATA_KEY: &str = "turn_id";
@@ -518,13 +483,8 @@ impl WsStreamSlot {
 }
 
 pub struct ResponsesWebsocketConnection {
-<<<<<<< HEAD:codex-rs/transport/src/api/endpoint/responses_websocket.rs
     routing_affinity: Option<crate::http::ChatGptRoutingAffinity>,
-    stream: Arc<Mutex<Option<WsStream>>>,
-=======
-    routing_affinity: Option<codex_http_client::ChatGptRoutingAffinity>,
     stream: Arc<WsStreamSlot>,
->>>>>>> upstream/main:codex-rs/codex-api/src/endpoint/responses_websocket.rs
     // TODO (pakrym): is this the right place for timeout?
     idle_timeout: Duration,
     server_reasoning_included: bool,
@@ -1345,7 +1305,7 @@ async fn run_websocket_response_stream(
                 );
                 if event.kind() == "codex.response.metadata"
                     && let Some(headers) = event.headers.as_ref().and_then(Value::as_object)
-                    && let Some(hint) = crate::responses_headers::model_refresh_hint(
+                    && let Some(hint) = crate::api::responses_headers::model_refresh_hint(
                         &json_headers_to_http_headers(headers),
                     )
                 {
@@ -1798,7 +1758,7 @@ mod tests {
                     ..
                 })
             ));
-            let error = crate::api_bridge::map_api_error(api_error);
+            let error = crate::api::api_bridge::map_api_error(api_error);
             assert_eq!(error.subreason(), subreason);
             assert_eq!(
                 serde_json::to_value(error.to_error_event(/*message_prefix*/ None)).unwrap(),

@@ -9,15 +9,10 @@ use super::spawn_webrtc_sideband_input_task;
 use crate::client::ModelClient;
 use async_channel::Sender;
 use codex_async_utils::OrCancelExt;
-<<<<<<< HEAD
-=======
-use codex_http_client::HttpClientFactory;
 use codex_login::CodexAuth;
->>>>>>> upstream/main
 use codex_login::default_client::default_headers;
 use codex_protocol::error::CodexErr;
 use codex_protocol::error::Result as CodexResult;
-<<<<<<< HEAD
 use codex_transport::api::RealtimeEvent;
 use codex_transport::api::RealtimeEventParser;
 use codex_transport::api::RealtimeSessionConfig;
@@ -25,9 +20,7 @@ use codex_transport::api::RealtimeTranscriptState;
 use codex_transport::api::RealtimeWebsocketClient;
 use codex_transport::api::map_api_error;
 use codex_transport::http::HttpClientFactory;
-=======
 use codex_protocol::protocol::RealtimeExistingCallAuth;
->>>>>>> upstream/main
 use http::HeaderMap;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;

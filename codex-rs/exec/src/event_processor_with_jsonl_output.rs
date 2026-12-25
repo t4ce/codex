@@ -24,7 +24,7 @@ use codex_protocol::models::ResponseItem;
 use codex_protocol::models::VIEW_IMAGE_TOOL_NAME;
 use codex_protocol::models::WebSearchAction;
 use codex_protocol::protocol::SessionConfiguredEvent;
-use codex_utils_path_uri::PathUri;
+use codex_utils_paths::path_uri::PathUri;
 use serde_json::json;
 
 pub use crate::event_processor::CodexStatus;

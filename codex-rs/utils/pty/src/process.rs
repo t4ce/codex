@@ -1,12 +1,8 @@
 use core::fmt;
 use std::io;
-<<<<<<< HEAD
 #[cfg(all(unix, not(target_os = "trueos")))]
-=======
-#[cfg(unix)]
 use std::os::fd::AsRawFd;
-#[cfg(unix)]
->>>>>>> upstream/main
+#[cfg(all(unix, not(target_os = "trueos")))]
 use std::os::fd::RawFd;
 use std::process::ExitStatus;
 use std::sync::Arc;
@@ -14,19 +10,11 @@ use std::sync::Mutex as StdMutex;
 use std::sync::OnceLock;
 
 use anyhow::anyhow;
-<<<<<<< HEAD
-#[cfg(not(target_os = "trueos"))]
-=======
 #[cfg(not(unix))]
->>>>>>> upstream/main
 use portable_pty::MasterPty;
 #[cfg(not(target_os = "trueos"))]
 use portable_pty::PtySize;
-<<<<<<< HEAD
-#[cfg(not(target_os = "trueos"))]
-=======
 #[cfg(windows)]
->>>>>>> upstream/main
 use portable_pty::SlavePty;
 use tokio::sync::Semaphore;
 use tokio::sync::broadcast;
@@ -103,29 +91,6 @@ impl From<TerminalSize> for PtySize {
     }
 }
 
-<<<<<<< HEAD
-#[cfg(all(unix, not(target_os = "trueos")))]
-pub(crate) trait PtyHandleKeepAlive: Send {}
-
-#[cfg(all(unix, not(target_os = "trueos")))]
-impl<T: Send + ?Sized> PtyHandleKeepAlive for T {}
-
-#[cfg(not(target_os = "trueos"))]
-pub(crate) enum PtyMasterHandle {
-    Resizable(Box<dyn MasterPty + Send>),
-    #[cfg(all(unix, not(target_os = "trueos")))]
-    Opaque {
-        raw_fd: RawFd,
-        _handle: Box<dyn PtyHandleKeepAlive>,
-    },
-}
-
-pub struct PtyHandles {
-    #[cfg(not(target_os = "trueos"))]
-    pub _slave: Option<Box<dyn SlavePty + Send>>,
-    #[cfg(not(target_os = "trueos"))]
-    pub(crate) _master: PtyMasterHandle,
-=======
 pub struct PtyHandles {
     #[cfg(windows)]
     pub _slave: Box<dyn SlavePty + Send>,
@@ -133,7 +98,6 @@ pub struct PtyHandles {
     pub master: Box<dyn MasterPty + Send>,
     #[cfg(unix)]
     pub master: std::fs::File,
->>>>>>> upstream/main
 }
 
 impl fmt::Debug for PtyHandles {
@@ -237,18 +201,10 @@ impl ProcessHandle {
                 .lock()
                 .map_err(|_| anyhow!("failed to lock PTY handles"))?;
             if let Some(handles) = handles.as_ref() {
-<<<<<<< HEAD
-                return match &handles._master {
-                    PtyMasterHandle::Resizable(master) => master.resize(size.into()),
-                    #[cfg(all(unix, not(target_os = "trueos")))]
-                    PtyMasterHandle::Opaque { raw_fd, .. } => resize_raw_pty(*raw_fd, size),
-                };
-=======
                 #[cfg(unix)]
                 return resize_raw_pty(handles.master.as_raw_fd(), size);
                 #[cfg(not(unix))]
                 return handles.master.resize(size.into());
->>>>>>> upstream/main
             }
         }
 

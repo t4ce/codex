@@ -8,10 +8,6 @@ use codex_protocol::error::Result;
 use codex_protocol::error::SandboxErr;
 use codex_protocol::protocol::FileSystemSandboxPolicy;
 use codex_protocol::protocol::NetworkSandboxPolicy;
-<<<<<<< HEAD
-use codex_utils_paths::absolute_path::AbsolutePathBuf;
-=======
->>>>>>> upstream/main
 
 use seccompiler::BpfProgram;
 use seccompiler::SeccompAction;

@@ -127,11 +127,8 @@ pub(crate) use async_questions::QuestionState;
 pub(crate) use mcp_server_elicitation::McpServerElicitationFormRequest;
 pub(crate) use mcp_server_elicitation::McpServerElicitationOverlay;
 pub(crate) use request_user_input::RequestUserInputOverlay;
-<<<<<<< HEAD
-pub(crate) use status_line_style::STATUS_LINE_SEPARATOR;
-=======
 pub(crate) use request_user_input::UserInputRequest;
->>>>>>> upstream/main
+pub(crate) use status_line_style::STATUS_LINE_SEPARATOR;
 pub(crate) use status_line_style::StatusLineAccent;
 pub(crate) use status_line_style::status_line_from_segments;
 pub(crate) use voice_strip::VoiceStripPhase;
@@ -1267,7 +1264,6 @@ impl BottomPane {
         self.request_redraw();
     }
 
-<<<<<<< HEAD
     #[cfg(any(target_os = "trueos", test))]
     pub(crate) fn attach_file_references(&mut self, paths: &[String]) -> bool {
         if !self.completion_can_yield_focus() || !self.composer.attach_file_references(paths) {
@@ -1276,10 +1272,10 @@ impl BottomPane {
         self.record_composer_activity_at(Instant::now());
         self.request_redraw();
         true
-=======
+    }
+
     pub(crate) fn set_composer_restricted_input_mode(&mut self, mode: Option<RestrictedInputMode>) {
         self.composer.set_restricted_input_mode(mode);
->>>>>>> upstream/main
     }
 
     pub(crate) fn pre_draw_tick(&mut self) {
@@ -1564,15 +1560,11 @@ impl BottomPane {
         self.status_widget().is_some()
     }
 
-<<<<<<< HEAD
-    pub(crate) fn status_line_content(&self) -> Option<&status_line::StatusLine> {
-=======
     pub(crate) fn status_line_area(&self) -> ratatui::layout::Rect {
         self.composer.status_line_area()
     }
 
     pub(crate) fn status_line_content(&self) -> Option<&StatusLine> {
->>>>>>> upstream/main
         self.composer.status_line_content()
     }
 
@@ -2029,7 +2021,6 @@ impl BottomPane {
         self.composer.is_empty()
     }
 
-<<<<<<< HEAD
     pub(crate) fn begin_next_prompt(&mut self) -> Option<uuid::Uuid> {
         if !self.no_modal_or_popup_active() {
             return None;
@@ -2053,10 +2044,10 @@ impl BottomPane {
     pub(crate) fn dismiss_next_prompt(&mut self) {
         self.composer.dismiss_next_prompt();
         self.request_redraw();
-=======
+    }
+
     pub(crate) fn accepts_reconnect_shortcut(&self) -> bool {
         self.composer.accepts_reconnect_shortcut()
->>>>>>> upstream/main
     }
 
     pub(crate) fn composer_is_vim_enabled(&self) -> bool {

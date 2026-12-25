@@ -48,8 +48,8 @@ fn spawn_with_interval(
             let Some(model_catalog) = model_catalog.upgrade() else {
                 break;
             };
-<<<<<<< HEAD
-            let refresh = model_catalog.list_models(RefreshStrategy::Online);
+            let refresh = CatalogLookupPurpose::Maintenance
+                .scope(model_catalog.list_models(RefreshStrategy::Online));
             let result = if initial_refresh {
                 initial_refresh = false;
                 codex_startup_timing::measure("app_server.initial_model_refresh", refresh).await
@@ -57,12 +57,6 @@ fn spawn_with_interval(
                 refresh.await
             };
             if let Err(err) = result {
-=======
-            if let Err(err) = CatalogLookupPurpose::Maintenance
-                .scope(model_catalog.list_models(RefreshStrategy::Online))
-                .await
-            {
->>>>>>> upstream/main
                 // Parser diagnostics can include provider credentials from the source TOML.
                 tracing::warn!(error_kind = ?err.kind(), "model catalog refresh blocked by provider requirements");
             }

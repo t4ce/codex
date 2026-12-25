@@ -958,7 +958,7 @@ async fn exec_resume_adds_only_requested_roots_to_saved_workspace() -> anyhow::R
     let server = responses::start_sse_server().await;
     let _mock = mount_exec_responses(&server, /*count*/ 3).await;
     let cwd =
-        codex_utils_absolute_path::canonicalize_existing_preserving_symlinks(test.cwd_path())?;
+        codex_utils_paths::absolute_path::canonicalize_existing_preserving_symlinks(test.cwd_path())?;
     let scratch = cwd.join("scratch");
     let extra = cwd.join("extra");
     std::fs::create_dir(&scratch)?;

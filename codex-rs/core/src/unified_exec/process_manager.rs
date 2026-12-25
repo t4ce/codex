@@ -1122,14 +1122,9 @@ impl UnifiedExecProcessManager {
 
         let remote_exited =
             process.has_exited() && output.drain_policy == OutputDrainPolicy::WaitForOutputClosure;
-<<<<<<< HEAD
         // A write racing with remote exit still collects the final output.
         if !request.input.is_empty() && !remote_exited {
             if !process.stdin_open() {
-=======
-        if has_input && !remote_exited {
-            if !tty {
->>>>>>> upstream/main
                 if request.input == INTERRUPT {
                     process.interrupt().await?;
                 } else {
@@ -1507,18 +1502,7 @@ impl UnifiedExecProcessManager {
                 unified_exec_process_id = process_id,
                 process.id = params.process_id.as_str(),
             );
-<<<<<<< HEAD
             let stdin_open = params.tty || params.pipe_stdin;
-            let started = match network_policy_decider {
-                Some(decider) => {
-                    backend
-                        .start_with_network_policy_decider(params, decider)
-                        .await
-                }
-                None => backend.start(params).await,
-            }
-            .map_err(|err| UnifiedExecError::create_process(err.to_string()))?;
-=======
             let started = backend
                 .start_with_options(params, start_options)
                 .await
@@ -1528,25 +1512,17 @@ impl UnifiedExecProcessManager {
                     }
                     err => UnifiedExecError::create_process(err.to_string()),
                 })?;
->>>>>>> upstream/main
             let output_drain_policy = if environment.is_remote() {
                 OutputDrainPolicy::WaitForOutputClosure
             } else {
                 OutputDrainPolicy::BoundedAfterExit
             };
-<<<<<<< HEAD
             return UnifiedExecProcess::from_exec_server_started(
                 started,
                 output_drain_policy,
                 stdin_open,
             )
             .await;
-=======
-            return Ok(UnifiedExecProcess::from_exec_server_started(
-                started,
-                output_drain_policy,
-            ));
->>>>>>> upstream/main
         }
 
         // TODO(anp): Keep PathUri through the local PTY/process launch boundary.
@@ -1601,15 +1577,8 @@ impl UnifiedExecProcessManager {
                     network_proxy_restricting_sid: network_proxy_restricting_sid.as_deref(),
                     proxy_settings_mode: windows_sandbox_proxy_settings_mode,
                     filesystem_overrides: request.windows_sandbox_filesystem_overrides.as_ref(),
-<<<<<<< HEAD
-                })
-            } else {
-                None
-            };
-        let stdin_open = tty;
-=======
                 });
->>>>>>> upstream/main
+        let stdin_open = tty;
         let spawn_result = codex_sandboxing::spawn_process(codex_sandboxing::SpawnRequest {
             program,
             args,
@@ -1619,22 +1588,13 @@ impl UnifiedExecProcessManager {
             sandbox: request.sandbox(),
             windows_sandbox,
             tty,
-<<<<<<< HEAD
             stdin_open,
-            inherited_fds: codex_utils_pty::ChildFds::Inherited(&[]),
-=======
-            stdin_open: tty,
             inherited_fds: codex_utils_pty::ChildFds::Attached(request.attachments()),
->>>>>>> upstream/main
         })
         .await;
         let spawned =
             spawn_result.map_err(|err| UnifiedExecError::create_process(err.to_string()))?;
-<<<<<<< HEAD
-        UnifiedExecProcess::from_spawned(spawned, request.sandbox, stdin_open).await
-=======
-        Ok(UnifiedExecProcess::from_spawned(spawned, request.sandbox()))
->>>>>>> upstream/main
+        UnifiedExecProcess::from_spawned(spawned, request.sandbox(), stdin_open).await
     }
 
     #[tracing::instrument(

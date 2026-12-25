@@ -55,13 +55,9 @@ use codex_utils_pty::ProcessMode;
 use codex_utils_pty::process_group::kill_process_group;
 #[cfg(all(unix, not(target_os = "trueos")))]
 use codex_utils_pty::process_group::terminate_process_group;
-<<<<<<< HEAD
-#[cfg(all(unix, not(target_os = "trueos")))]
-=======
 #[cfg(target_os = "linux")]
 use codex_utils_pty::process_group::try_terminate_process_group_via_pidfd;
-#[cfg(unix)]
->>>>>>> upstream/main
+#[cfg(all(unix, not(target_os = "trueos")))]
 use codex_utils_pty::process_group::wait_for_process_group_exit;
 use futures::FutureExt;
 use futures::future::BoxFuture;
@@ -401,35 +397,19 @@ const RESTART_DRAIN_GRACE_PERIOD: Duration = Duration::from_millis(250);
 // escaped descendant prevents the pipe from reaching EOF.
 const STDERR_READER_DRAIN_GRACE_PERIOD: Duration = Duration::from_millis(250);
 
-<<<<<<< HEAD
 #[cfg(all(unix, not(target_os = "trueos")))]
-enum LocalProcessTerminator {
-    ProcessGroup(u32),
-    // The SDK may drop the failed transport before the caller can decide whether to restart it.
-    DiscoveryLeader {
-        leader: Mutex<Option<Box<Child>>>,
-        runtime: Handle,
-    },
-=======
-#[cfg(unix)]
 struct LocalProcessTerminator {
     // Reserve the group ID until the final signal or until a pidfd can address the group.
     leader: Mutex<Option<Box<Child>>>,
     runtime: Handle,
->>>>>>> upstream/main
 }
 
 #[cfg(all(unix, not(target_os = "trueos")))]
 #[derive(Clone)]
 struct KillProcessGroupOnDrop(Arc<Mutex<Option<Box<Child>>>>);
 
-<<<<<<< HEAD
 #[cfg(all(unix, not(target_os = "trueos")))]
-impl KillDiscoveryGroupOnDrop {
-=======
-#[cfg(unix)]
 impl KillProcessGroupOnDrop {
->>>>>>> upstream/main
     fn new(child: Box<Child>) -> Self {
         Self(Arc::new(Mutex::new(Some(child))))
     }
@@ -451,27 +431,13 @@ impl KillProcessGroupOnDrop {
     }
 }
 
-<<<<<<< HEAD
 #[cfg(all(unix, not(target_os = "trueos")))]
-impl Drop for KillDiscoveryGroupOnDrop {
-=======
-#[cfg(unix)]
 impl Drop for KillProcessGroupOnDrop {
->>>>>>> upstream/main
     fn drop(&mut self) {
         let _ = self.kill();
     }
 }
 
-<<<<<<< HEAD
-#[cfg(all(unix, not(target_os = "trueos")))]
-fn kill_process_group_and_warn(pid: u32) -> io::Result<()> {
-    kill_process_group(pid)
-        .inspect_err(|error| warn!("Failed to kill MCP process group {pid}: {error}"))
-}
-
-=======
->>>>>>> upstream/main
 #[cfg(windows)]
 enum LocalProcessTerminator {
     Job {
@@ -763,18 +729,9 @@ impl LocalStdioServerLauncher {
 
 #[cfg(not(target_os = "trueos"))]
 impl LocalProcessTerminator {
-<<<<<<< HEAD
-    #[cfg(all(unix, not(target_os = "trueos")))]
-    fn terminate_discovery(&self, reason: StdioTermination) -> io::Result<()> {
-        let Self::DiscoveryLeader { leader, .. } = self else {
-            return Err(io::Error::other("missing Unix MCP discovery leader"));
-        };
-        let child = leader
-=======
     #[cfg(unix)]
     fn take_leader(&self) -> Option<Box<Child>> {
         self.leader
->>>>>>> upstream/main
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take()
@@ -916,9 +873,8 @@ impl StdioServerProcessHandle {
         true
     }
 
-<<<<<<< HEAD
     #[cfg(target_os = "trueos")]
-    fn terminate_discovery(&self, _reason: StdioTermination) -> io::Result<()> {
+    fn terminate_and_wait(&self, _reason: StdioTermination) -> io::Result<()> {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "native MCP uses VMX lifecycle instead of local process-group discovery",
@@ -926,10 +882,7 @@ impl StdioServerProcessHandle {
     }
 
     #[cfg(not(target_os = "trueos"))]
-    fn terminate_discovery(&self, reason: StdioTermination) -> io::Result<()> {
-=======
     fn terminate_and_wait(&self, reason: StdioTermination) -> io::Result<()> {
->>>>>>> upstream/main
         if !self.begin_termination() {
             return Err(io::Error::new(
                 io::ErrorKind::Interrupted,

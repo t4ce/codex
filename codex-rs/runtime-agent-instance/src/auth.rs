@@ -10,16 +10,11 @@ use codex_transport::api::AuthHeaderTelemetry;
 use codex_transport::api::AuthHeadersFuture;
 use codex_transport::api::AuthProvider;
 use codex_features::RuntimeAuthMode;
-<<<<<<< HEAD
 use codex_transport::http::CHATGPT_ACCOUNT_ID_HEADER;
 use codex_transport::http::HttpClientFactory;
-=======
-use codex_http_client::CHATGPT_ACCOUNT_ID_HEADER;
-use codex_http_client::HttpClientFactory;
-use codex_http_client::OPENAI_AGENT_ASSERTION_HEADER;
-use codex_http_client::OPENAI_FEDRAMP_HEADER;
-use codex_http_client::RUNTIME_AUTH_HEADERS;
->>>>>>> upstream/main
+use codex_transport::http::OPENAI_AGENT_ASSERTION_HEADER;
+use codex_transport::http::OPENAI_FEDRAMP_HEADER;
+use codex_transport::http::RUNTIME_AUTH_HEADERS;
 use codex_login::AuthChangeState;
 use codex_login::AuthOwner;
 use codex_login::CodexAuth;

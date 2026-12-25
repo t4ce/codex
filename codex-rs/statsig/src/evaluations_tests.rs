@@ -26,9 +26,9 @@ use super::telemetry::classify_failure;
 
 #[test]
 fn wrapped_errors_keep_their_category_and_status() {
-    let denied = codex_http_client::NetworkPolicyDenied::Destination;
+    let denied = codex_transport::http::NetworkPolicyDenied::Destination;
     for error in [
-        anyhow::Error::new(codex_api::AuthError::Policy(denied)).context("auth"),
+        anyhow::Error::new(codex_transport::api::AuthError::Policy(denied)).context("auth"),
         anyhow::Error::new(codex_backend_client::RequestError::Policy(denied)).context("http"),
     ] {
         assert_eq!(classify_failure(&error), ("policy", None));

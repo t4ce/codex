@@ -473,7 +473,7 @@ async fn fetch_chatgpt_skills(
 }
 
 async fn read_skill_response(
-    request: codex_http_client::RequestBuilder,
+    request: codex_transport::http::RequestBuilder,
     url: &str,
     limit: usize,
 ) -> Result<Vec<u8>, RemotePluginCatalogError> {

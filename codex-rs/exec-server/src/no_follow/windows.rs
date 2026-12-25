@@ -1,4 +1,4 @@
-use codex_utils_path::validate_regular_file;
+use codex_utils_paths::path::validate_regular_file;
 use std::ffi::OsStr;
 use std::ffi::c_void;
 use std::io;

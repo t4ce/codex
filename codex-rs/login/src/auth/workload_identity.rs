@@ -13,13 +13,10 @@ use codex_protocol::shell_environment::OPENAI_IDENTITY_TOKEN_SOURCE_ENV_VAR;
 use codex_protocol::shell_environment::OPENAI_SPIFFE_AUDIENCE_ENV_VAR;
 use codex_protocol::shell_environment::OPENAI_SPIFFE_ID_ENV_VAR;
 use codex_protocol::shell_environment::OPENAI_WORKLOAD_IDENTITY_CONTEXT_ENV_VAR;
-<<<<<<< HEAD
 use codex_transport::http::HttpClientFactory;
-=======
 use codex_protocol::shell_environment::SPIFFE_ENDPOINT_SOCKET_ENV_VAR;
 use codex_workload_identity::AssertionSource;
 use codex_workload_identity::SpiffeWorkloadApi;
->>>>>>> upstream/main
 use codex_workload_identity::WorkloadIdentityConfig;
 use codex_workload_identity::WorkloadIdentityError;
 use codex_workload_identity::WorkloadIdentityExchange;

@@ -24,14 +24,8 @@ use crate::parser::Hunk;
 use crate::parser::ParseError;
 use crate::parser::parse_patch;
 use crate::unified_diff_from_chunks;
-<<<<<<< HEAD
 use codex_utils_paths::path_uri::PathConvention;
 use codex_utils_paths::path_uri::PathUri;
-use std::str::Utf8Error;
-=======
-use codex_utils_path_uri::PathConvention;
-use codex_utils_path_uri::PathUri;
->>>>>>> upstream/main
 use tree_sitter::LanguageError;
 
 const APPLY_PATCH_COMMANDS: [&str; 2] = ["apply_patch", "applypatch"];

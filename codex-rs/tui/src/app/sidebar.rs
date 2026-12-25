@@ -103,7 +103,7 @@ pub(super) struct SidebarPane {
     pub(super) creation: Option<SideCreation>,
     pub(super) close: Option<super::sidebar_close::Confirmation>,
     pub(super) files: Option<super::sidebar_files::Files>,
-    pub(super) opened_files: Vec<codex_utils_path_uri::PathUri>,
+    pub(super) opened_files: Vec<codex_utils_paths::path_uri::PathUri>,
     pub(super) documents: HashMap<uuid::Uuid, super::sidebar_document::Document>,
     pub(super) pending_documents: HashMap<
         crate::backend_id::BackendId,

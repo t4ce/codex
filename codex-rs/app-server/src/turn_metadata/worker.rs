@@ -15,7 +15,7 @@ use codex_state::SqliteConfig;
 use codex_thread_store::LocalThreadStore;
 use codex_thread_store::ThreadStore;
 use codex_thread_store::TurnChange;
-use codex_utils_path_uri::LegacyAppPathString;
+use codex_utils_paths::path_uri::LegacyAppPathString;
 use tokio::sync::mpsc;
 
 use super::Contribution;

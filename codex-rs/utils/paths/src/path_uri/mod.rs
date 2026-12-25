@@ -2,12 +2,9 @@
 //!
 //! See [`PathUri`] for scheme, normalization, and serialization behavior.
 
-<<<<<<< HEAD:codex-rs/utils/paths/src/path_uri/mod.rs
 use crate::absolute_path::AbsolutePathBuf;
 use crate::absolute_path::normalize_windows_device_path;
-=======
 use crate::PathUriParseError::InvalidReference;
->>>>>>> upstream/main:codex-rs/utils/path-uri/src/lib.rs
 use base64::Engine;
 use schemars::JsonSchema;
 use serde::Deserialize;

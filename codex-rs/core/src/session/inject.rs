@@ -180,7 +180,11 @@ impl Session {
             let step = self
                 .capture_step_context(Arc::clone(&turn), &CancellationToken::new())
                 .await?;
-            self.try_publish_initial_context(step.as_ref(), /*with_input*/ false)
+            let timing = super::step_phase_timing::Capture::new(
+                &step.session_telemetry,
+                &CancellationToken::new(),
+            );
+            self.try_publish_initial_context(step.as_ref(), /*with_input*/ false, &timing)
                 .await?;
         }
         Ok(turn)

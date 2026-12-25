@@ -60,7 +60,7 @@ impl App {
             return;
         }
         self.cancel_next_prompt();
-        let Some(channel) = self.thread_event_channels.get(&thread_id) else {
+        let Some(channel) = self.threads.thread_event_channels.get(&thread_id) else {
             self.chat_widget
                 .apply_next_prompt(thread_id, request_id, None);
             return;
@@ -173,7 +173,7 @@ impl App {
             return;
         };
         let (sender, receiver) = mpsc::unbounded_channel();
-        self.temporary_structured_requests.insert(
+        self.threads.temporary_structured_requests.insert(
             temporary_thread_id,
             (TemporaryThreadKind::NextPrompt, sender),
         );
@@ -217,7 +217,8 @@ impl App {
         cancellation: CancellationToken,
         result: Result<String, String>,
     ) {
-        self.temporary_structured_requests
+        self.threads
+            .temporary_structured_requests
             .remove(&temporary_thread_id);
         if cancellation.is_cancelled() {
             return;

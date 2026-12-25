@@ -8,17 +8,11 @@ use crate::manifest::ManifestCache;
 use crate::manifest::PluginManifestFormat;
 use crate::manifest::load_plugin_manifest_with_format;
 use crate::manifest::parse_plugin_manifest;
-<<<<<<< HEAD:codex-rs/core-plugins/src/store.rs
-use codex_plugin::PluginId;
-use codex_plugin::validate_plugin_segment;
-use codex_utils_paths::absolute_path::AbsolutePathBuf;
-=======
 use crate::remote::is_valid_remote_plugin_id;
 use codex_core_plugin_common::installed::active_plugin_version;
 use codex_core_plugin_common::plugin_id::PluginId;
 use codex_core_plugin_common::plugin_id::validate_plugin_segment;
-use codex_utils_absolute_path::AbsolutePathBuf;
->>>>>>> upstream/main:codex-rs/plugin-materialization/src/store.rs
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use codex_utils_plugins::AgentPluginSchemaStatus;
 use codex_utils_plugins::agent_plugin_schema_status;
 use codex_utils_plugins::find_plugin_manifest_path;

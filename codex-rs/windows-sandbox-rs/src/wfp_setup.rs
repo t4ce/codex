@@ -43,31 +43,12 @@ fn build_wfp_metrics_provider(
     // depends on this crate, so the parent process passes only the resolved
     // Statsig environment in the elevation payload. Other exporters are
     // intentionally omitted from this helper path.
-<<<<<<< HEAD
-    OtelProvider::try_new(&OtelSettings {
-        headers_helper: None,
-        http_client_factory: codex_transport::http::HttpClientFactory::new(
-            codex_transport::http::OutboundProxyPolicy::ReqwestDefault,
-        ),
-        environment: otel.environment.clone(),
-        service_name: WFP_SETUP_SERVICE_NAME.to_string(),
-        service_version: env!("CARGO_PKG_VERSION").to_string(),
-        codex_home: codex_home.to_path_buf(),
-        exporter: OtelExporter::None,
-        trace_exporter: OtelExporter::None,
-        metrics_exporter: OtelExporter::Statsig,
-        runtime_metrics: false,
-        span_attributes: HashMap::new(),
-        tracestate: BTreeMap::new(),
-    })
-=======
     BlockingHttpService {
         environment: &otel.environment,
         name: WFP_SETUP_SERVICE_NAME,
         version: env!("CARGO_PKG_VERSION"),
     }
     .metrics(BlockingMetricsDestination::Statsig)
->>>>>>> upstream/main
     .map_err(|err| anyhow::anyhow!("failed to initialize WFP setup metrics provider: {err}"))
 }
 

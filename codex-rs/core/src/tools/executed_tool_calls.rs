@@ -503,8 +503,8 @@ impl ExecutedToolCalls {
                 )
                 .any(|(name, _static_value)| {
                     !Self::is_result_body_provider_header(name)
-                        && !name.eq_ignore_ascii_case(codex_client::OPENAI_ORGANIZATION_HEADER)
-                        && !name.eq_ignore_ascii_case(codex_client::OPENAI_PROJECT_HEADER)
+                        && !name.eq_ignore_ascii_case(codex_transport::client::OPENAI_ORGANIZATION_HEADER)
+                        && !name.eq_ignore_ascii_case(codex_transport::client::OPENAI_PROJECT_HEADER)
                 })
         {
             return None;

@@ -70,7 +70,7 @@ use codex_rmcp_client::McpAuthState;
 use codex_rmcp_client::McpLoginRequirement;
 use codex_rmcp_client::McpOAuthRefreshMode;
 use codex_rmcp_client::RmcpClient;
-use codex_utils_path_uri::PathUri;
+use codex_utils_paths::path_uri::PathUri;
 use futures::FutureExt;
 use futures::future::BoxFuture;
 use pretty_assertions::assert_eq;
@@ -3318,7 +3318,7 @@ async fn capture_binding_exposes_cached_tools_before_startup() {
     )
     .with_discovery_model("initial");
     let mut cached_tool = create_test_tool(CODEX_APPS_MCP_SERVER_NAME, "shared_cached_tool");
-    cached_tool.connector_id = Some(codex_api::SEARCH_MCP_CONNECTOR_ID.into());
+    cached_tool.connector_id = Some(codex_transport::api::SEARCH_MCP_CONNECTOR_ID.into());
     cached_tool.tool.annotations = Some(
         rmcp::model::ToolAnnotations::new()
             .read_only(true)

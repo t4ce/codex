@@ -30,13 +30,13 @@ use codex_app_server_protocol::GetAuthStatusParams;
 use codex_app_server_protocol::GetAuthStatusResponse;
 use codex_app_server_protocol::RequestId;
 use codex_backend_client::AccountsCheckResponse;
-use codex_http_client::ClientRouteClass;
-use codex_http_client::RequestBuilder;
-use codex_http_client::RouteAwareClientPool;
 use codex_login::CodexAuth;
 use codex_login::TokenData;
 use codex_login::token_data::parse_chatgpt_account_user_id;
 use codex_login::token_data::parse_chatgpt_jwt_claims;
+use codex_transport::http::ClientRouteClass;
+use codex_transport::http::RequestBuilder;
+use codex_transport::http::RouteAwareClientPool;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::json;
@@ -285,7 +285,7 @@ enum Viewer {
 
 #[derive(Clone)]
 pub(crate) struct Client {
-    pub(super) connector: codex_websocket_client::WebSocketConnector,
+    pub(super) connector: codex_transport::websocket::WebSocketConnector,
     http: RouteAwareClientPool,
     downloads: RouteAwareClientPool,
     base: String,
@@ -342,7 +342,7 @@ impl Client {
             bail!("Dot conversation requires a local ChatGPT login");
         }
         let client = Self {
-            connector:codex_websocket_client::WebSocketConnector::new(&config.http_client_factory())?,
+            connector:codex_transport::websocket::WebSocketConnector::new(&config.http_client_factory())?,
             http: RouteAwareClientPool::with_chatgpt_cloudflare_cookies_without_redirects_or_request_logging(
                 config.http_client_factory(), ClientRouteClass::Api),
             downloads: RouteAwareClientPool::new_without_redirects_or_request_logging(
@@ -499,7 +499,7 @@ impl Client {
     async fn authenticated(
         &self,
         request: RequestBuilder,
-    ) -> Result<codex_http_client::HttpResponse> {
+    ) -> Result<codex_transport::http::HttpResponse> {
         let response = self.send_authenticated(request).await?;
         let status = response.status();
         ensure!(status.is_success(), ResponseError(status));
@@ -509,7 +509,7 @@ impl Client {
     async fn send_authenticated(
         &self,
         request: RequestBuilder,
-    ) -> Result<codex_http_client::HttpResponse> {
+    ) -> Result<codex_transport::http::HttpResponse> {
         let response = request
             .headers(self.auth_headers().await?)
             .header(
@@ -529,7 +529,7 @@ impl Client {
     pub(super) async fn presence(
         &self,
         room: &str,
-    ) -> Result<(String, codex_http_client::HttpResponse)> {
+    ) -> Result<(String, codex_transport::http::HttpResponse)> {
         let mut response = self
             .authenticated(
                 self.http

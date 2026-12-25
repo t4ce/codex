@@ -2306,6 +2306,7 @@ pub const FEATURES: &[FeatureSpec] = &[
     },
     FeatureSpec {
         id: Feature::NextPromptSuggestions,
+        audience: Audience::General,
         key: "next_prompt_suggestions",
         stage: Stage::Stable,
         default_enabled: true,

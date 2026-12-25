@@ -2,9 +2,9 @@
 //! Checks that HTTP body cleanup cannot delay or change the result of a Responses stream.
 
 use super::spawn_response_stream;
-use crate::common::ResponseEvent;
+use crate::api::common::ResponseEvent;
+use crate::client::StreamResponse;
 use bytes::Bytes;
-use codex_client::StreamResponse;
 use futures::StreamExt;
 use futures::TryStreamExt;
 use futures::stream;

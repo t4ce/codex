@@ -445,20 +445,16 @@ impl AnalyticsEventsClient {
         });
         let destination = AnalyticsEventsDestination::from_base_url(base_url, api_key_headers);
         Self {
-<<<<<<< HEAD
             queue: (cfg!(feature = "external-reporting") && analytics_enabled != Some(false)).then(
-                || AnalyticsEventsQueue::new(Arc::clone(&auth_manager), destination, runtime_auth),
+                || {
+                    AnalyticsEventsQueue::new(
+                        Arc::clone(&auth_manager),
+                        destination,
+                        runtime_auth,
+                        /*event_transport*/ None,
+                    )
+                },
             ),
-=======
-            queue: (analytics_enabled != Some(false)).then(|| {
-                AnalyticsEventsQueue::new(
-                    Arc::clone(&auth_manager),
-                    destination,
-                    runtime_auth,
-                    /*event_transport*/ None,
-                )
-            }),
->>>>>>> upstream/main
         }
     }
 

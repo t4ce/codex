@@ -28,7 +28,7 @@ use codex_config::types::PluginsConfigToml;
 use codex_core_plugin_common::installed::MAX_REMOTE_PLUGIN_ID_BYTES;
 use codex_core_plugin_common::plugin_id::PluginId;
 use codex_login::CodexAuth;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use futures::future::join_all;
 use sha2::Digest;
 use sha2::Sha256;

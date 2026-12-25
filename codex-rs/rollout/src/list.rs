@@ -1,11 +1,7 @@
 #![allow(warnings, clippy::all)]
 
-<<<<<<< HEAD
 use codex_utils_paths::path as path_utils;
-=======
-use codex_utils_path as path_utils;
 use memchr::memmem::Finder;
->>>>>>> upstream/main
 use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::ffi::OsStr;

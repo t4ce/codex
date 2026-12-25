@@ -53,17 +53,12 @@ use codex_protocol::protocol::TurnEnvironmentRequests;
 use codex_protocol::protocol::TurnEnvironmentSelections;
 use codex_sandboxing::SandboxType;
 use codex_skills::SkillError;
-<<<<<<< HEAD
 use codex_transport::http::ClientRouteClass;
 use codex_transport::http::RouteAwareClientPool;
 use codex_utils_git_discovery::GitRootDiscovery;
 use codex_utils_paths::path::replace_path_and_deduplicate;
-=======
 use codex_thread_context_ids::ThreadContextIds;
-use codex_utils_git_discovery::GitRootDiscovery;
-use codex_utils_path::replace_path_and_deduplicate;
 use futures::FutureExt;
->>>>>>> upstream/main
 use std::sync::OnceLock;
 use tokio::sync::Semaphore;
 use tokio_util::task::TaskTracker;
@@ -1755,20 +1750,8 @@ impl Session {
                 "session_init.thread_name_lookup",
                 otel.name = "session_init.thread_name_lookup",
             ));
-<<<<<<< HEAD
             #[cfg(target_os = "trueos")]
             tracing::info!(target: "codex_startup", phase = "core_extensions_begin", "fresh thread startup");
-            let (instruction_refresh, plugin_skill_errors, thread_name) = tokio::join!(
-                agents_md_manager.refresh(config.as_ref(), &resolved_environments),
-                plugin_skill_warmup,
-                thread_name_lookup,
-            );
-            #[cfg(target_os = "trueos")]
-            tracing::info!(target: "codex_startup", phase = "core_extensions_done", "fresh thread startup");
-            let (agents_md_result, instruction_warnings) = instruction_refresh;
-            // TODO(anp): Present AGENTS.md discovery errors more clearly to the user.
-            agents_md_result?;
-=======
             // A stalled instruction read can also block skill discovery on the same executor.
             let (instruction_warnings, plugin_skill_errors, thread_name) = tokio::try_join!(
                 // TODO(anp): Present AGENTS.md discovery errors more clearly to the user.
@@ -1778,7 +1761,8 @@ impl Session {
                 plugin_skill_warmup.map(Ok),
                 thread_name_lookup.map(Ok),
             )?;
->>>>>>> upstream/main
+            #[cfg(target_os = "trueos")]
+            tracing::info!(target: "codex_startup", phase = "core_extensions_done", "fresh thread startup");
             post_session_configured_events.extend(instruction_warnings.into_iter().map(
                 |message| Event {
                     id: INITIAL_SUBMIT_ID.to_owned(),
@@ -2388,19 +2372,9 @@ impl Session {
             #[cfg(target_os = "trueos")]
             tracing::info!(target: "codex_startup", phase = "core_mcp_runtime_done", "fresh thread startup");
             sess.start_mcp_prewarm_worker(mcp_prewarm_rx, mcp_auth_changes);
-<<<<<<< HEAD
-            sess.follow_inherited_environment_configurations(
-                &inherited_environments,
-                &session_configuration.environments,
-            );
+            sess.follow_inherited_environment_configurations();
             #[cfg(target_os = "trueos")]
             tracing::info!(target: "codex_startup", phase = "core_prewarm_schedule_begin", "fresh thread startup");
-            sess.schedule_initial_prewarm(super::startup_prewarm::PrewarmInput::Base)
-                .await;
-            #[cfg(target_os = "trueos")]
-            tracing::info!(target: "codex_startup", phase = "core_prewarm_schedule_done", "fresh thread startup");
-=======
-            sess.follow_inherited_environment_configurations();
             let (input, history_ready) = if sess.features().enabled(Feature::RestoredHistoryPrewarm)
                 && matches!(&initial_history, InitialHistory::Resumed(saved) if !saved.history.is_empty())
             {
@@ -2409,8 +2383,9 @@ impl Session {
             } else {
                 (super::startup_prewarm::PrewarmInput::Base, None)
             };
-            sess.schedule_startup_prewarm(input).await;
->>>>>>> upstream/main
+            sess.schedule_initial_prewarm(input).await;
+            #[cfg(target_os = "trueos")]
+            tracing::info!(target: "codex_startup", phase = "core_prewarm_schedule_done", "fresh thread startup");
             let session_start_source = match &initial_history {
                 InitialHistory::Forked(_) if forked_from_id.is_some() => {
                     codex_hooks::SessionStartSource::Fork

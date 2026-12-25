@@ -8,12 +8,8 @@ use codex_protocol::models::ResponseItem;
 use codex_protocol::protocol::EventMsg;
 use codex_utils_output_truncation::TruncationPolicy;
 use codex_utils_output_truncation::with_serialization_allowance;
-<<<<<<< HEAD
 use codex_utils_paths::path_uri::PathUri;
-=======
-use codex_utils_path_uri::LegacyAppPathString;
-use codex_utils_path_uri::PathUri;
->>>>>>> upstream/main
+use codex_utils_paths::path_uri::LegacyAppPathString;
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;

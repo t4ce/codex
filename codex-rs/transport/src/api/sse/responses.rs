@@ -1,6 +1,5 @@
 use super::responses_error::parse_error_event;
 use super::responses_error::parse_failed_response;
-<<<<<<< HEAD:codex-rs/transport/src/api/sse/responses.rs
 use crate::api::common::ReasoningRemovalReason;
 use crate::api::common::ResponseEvent;
 use crate::api::common::ResponseStream;
@@ -14,21 +13,7 @@ use crate::api::safety_buffering::treatment_from_headers;
 use crate::api::telemetry::SseTelemetry;
 use crate::client::ByteStream;
 use crate::client::StreamResponse;
-=======
-use crate::common::ReasoningRemovalReason;
-use crate::common::ResponseEvent;
-use crate::common::ResponseStream;
-use crate::common::SafetyBuffering;
-use crate::common::SafetyBufferingTreatment;
-use crate::error::ApiError;
-use crate::guardian_assessment::parse_guardian_assessment;
-use crate::rate_limits::parse_all_rate_limits;
-use crate::safety_buffering::treatment_from_headers;
-use crate::telemetry::SseTelemetry;
-use codex_client::ByteStream;
-use codex_client::StreamResponse;
-use codex_http_client::CodexHeaderMap;
->>>>>>> upstream/main:codex-rs/codex-api/src/sse/responses.rs
+use crate::http::CodexHeaderMap;
 use codex_protocol::ResponseUsageMetadata;
 use codex_protocol::error::ResponseIncompleteError;
 use codex_protocol::models::ResponseItem;
@@ -69,7 +54,7 @@ pub fn spawn_response_stream(
     turn_state: Option<Arc<OnceLock<String>>>,
 ) -> ResponseStream {
     let rate_limit_snapshots = parse_all_rate_limits(&stream_response.headers);
-    let refresh_hint = crate::responses_headers::model_refresh_hint(&stream_response.headers);
+    let refresh_hint = crate::api::responses_headers::model_refresh_hint(&stream_response.headers);
     let server_model = stream_response
         .headers
         .get(OPENAI_MODEL_HEADER)
@@ -278,11 +263,11 @@ impl ResponsesStreamEvent {
         .collect()
     }
 
-    pub(crate) fn engine_timing(&self) -> Option<crate::ResponseEngineTiming> {
+    pub(crate) fn engine_timing(&self) -> Option<crate::api::ResponseEngineTiming> {
         if self.kind() != "responsesapi.websocket_timing" {
             return None;
         }
-        crate::engine_timing::parse(self.timing_metrics.as_ref()?)
+        crate::api::engine_timing::parse(self.timing_metrics.as_ref()?)
     }
 
     pub(crate) fn model_verifications(&self) -> Option<Vec<ModelVerification>> {

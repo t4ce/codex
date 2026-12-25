@@ -17,8 +17,8 @@ use codex_execpolicy_rules::Decision;
 use codex_execpolicy_rules::Evaluation;
 use codex_execpolicy_rules::RuleMatch;
 use codex_protocol::permissions::NetworkSandboxPolicy;
-use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_absolute_path::AbsolutePathBufGuard;
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
+use codex_utils_paths::absolute_path::AbsolutePathBufGuard;
 use pretty_assertions::assert_eq;
 use toml::from_str;
 

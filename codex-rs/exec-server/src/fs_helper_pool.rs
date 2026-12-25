@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use codex_protocol::permissions::FileSystemPath;
 use codex_sandboxing::SandboxExecRequest;
 use codex_sandboxing::SandboxType;
-use codex_utils_path_uri::PathUri;
+use codex_utils_paths::path_uri::PathUri;
 use codex_utils_pty::Child;
 use codex_utils_pty::ChildStdin;
 use lru::LruCache;

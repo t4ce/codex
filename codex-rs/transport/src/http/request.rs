@@ -169,10 +169,6 @@ impl Request {
             self.body,
             Some(RequestBody::Json(_) | RequestBody::EncodedJson(_))
         );
-<<<<<<< HEAD:codex-rs/transport/src/http/request.rs
-        let trace_bytes = if self.compression != RequestCompression::None
-            && tracing::enabled!(target: "codex_transport::http::transport", tracing::Level::TRACE)
-=======
         let omit_from_logs =
             matches!(&self.body, Some(RequestBody::EncodedJson(body)) if body.omit_from_logs);
         let private_trace = match &self.body {
@@ -184,8 +180,7 @@ impl Request {
             private_trace
         } else if !omit_from_logs
             && self.compression != RequestCompression::None
-            && tracing::enabled!(target: "codex_http_client::transport", tracing::Level::TRACE)
->>>>>>> upstream/main:codex-rs/http-client/src/request.rs
+            && tracing::enabled!(target: "crate::http::transport", tracing::Level::TRACE)
         {
             match self.body.as_ref() {
                 Some(RequestBody::Json(body)) => Some(Bytes::from(

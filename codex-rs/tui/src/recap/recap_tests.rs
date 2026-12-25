@@ -10,7 +10,7 @@ use crate::chatwidget::tests::make_chatwidget_manual_with_sender;
 use crate::chatwidget::tests::render_bottom_popup;
 use codex_protocol::ThreadId;
 use codex_thread_store::LocalHistoryAccount;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use crossterm::event::KeyCode;
 use pretty_assertions::assert_eq;
 use serde_json::json;

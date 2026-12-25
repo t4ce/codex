@@ -6,7 +6,7 @@ use super::FileSystemSandboxKind;
 use super::FileSystemSandboxPolicy;
 use super::FileSystemSandboxPolicyContext;
 use super::ProtectedMetadata;
-use codex_utils_path_uri::PathUri;
+use codex_utils_paths::path_uri::PathUri;
 use std::borrow::Cow;
 use std::sync::OnceLock;
 
@@ -159,7 +159,7 @@ impl FileSystemSandboxPolicy {
         denied: &std::path::Path,
         requested: FileSystemAccessMode,
     ) -> bool {
-        let Ok(denied) = codex_utils_absolute_path::AbsolutePathBuf::from_absolute_path(denied)
+        let Ok(denied) = codex_utils_paths::absolute_path::AbsolutePathBuf::from_absolute_path(denied)
         else {
             return false;
         };

@@ -7,7 +7,7 @@ use std::time::UNIX_EPOCH;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use codex_http_client::HttpClientFactory;
+use codex_transport::http::HttpClientFactory;
 use serde::Deserialize;
 use serde::Serialize;
 use url::Url;
@@ -186,7 +186,7 @@ impl WorkloadIdentityExchange {
 
         // Holding the broker permit across WIF lets revocation stop an in-flight request.
         if !self.network_policy.is_managed() || !broker_factory.network_policy().is_managed() {
-            return Err(codex_http_client::NetworkPolicyDenied::Unavailable.into());
+            return Err(codex_transport::http::NetworkPolicyDenied::Unavailable.into());
         }
         let permit = broker_factory.network_policy().acquire(&endpoint)?;
         let first: GrantResponse = permit

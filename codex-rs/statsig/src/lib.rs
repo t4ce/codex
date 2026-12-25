@@ -13,8 +13,8 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use bytes::BytesMut;
-use codex_http_client::HttpError;
-use codex_http_client::RouteAwareClientPool;
+use codex_transport::http::HttpError;
+use codex_transport::http::RouteAwareClientPool;
 use http::HeaderValue;
 use http::Request;
 use http::header::ACCEPT_ENCODING;

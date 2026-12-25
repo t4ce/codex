@@ -84,7 +84,7 @@ mod tests {
         };
 
         let error = snapshot
-            .upload_feedback(options, &())
+            .upload_feedback(options, &(), |_| {})
             .await
             .expect_err("disabled reporting should return an error");
         assert!(error.to_string().contains("disabled"));

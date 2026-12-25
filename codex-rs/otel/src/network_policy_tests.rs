@@ -23,8 +23,8 @@ async fn gateway_export_fails_closed_before_network_io() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let endpoint = format!("http://{}/v1/logs", listener.local_addr().unwrap());
-    let factory = codex_http_client::HttpClientFactory::new(
-        codex_http_client::OutboundProxyPolicy::ReqwestDefault,
+    let factory = codex_transport::http::HttpClientFactory::new(
+        codex_transport::http::OutboundProxyPolicy::ReqwestDefault,
     );
     let client = crate::otlp::build_async_http_client(
         &factory,

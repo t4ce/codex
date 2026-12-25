@@ -49,9 +49,9 @@ fn sidebar_files_chooser_matches_the_grouped_file_inventory() -> color_eyre::eyr
     let workspace = tempfile::tempdir()?;
     std::fs::create_dir(workspace.path().join("folder.with-dot"))?;
     std::fs::write(workspace.path().join("Makefile"), "")?;
-    let cwd = PathUri::from_abs_path(&codex_utils_absolute_path::AbsolutePathBuf::try_from(
-        workspace.path(),
-    )?);
+    let cwd = PathUri::from_abs_path(
+        &codex_utils_paths::absolute_path::AbsolutePathBuf::try_from(workspace.path())?,
+    );
     let mut entries = Vec::new();
     item_entries(
         Some(&cwd),
@@ -556,9 +556,9 @@ fn sidebar_files_skip_local_directories_and_keep_extensionless_files()
     let workspace = tempfile::tempdir()?;
     std::fs::create_dir(workspace.path().join("folder.with-dot"))?;
     std::fs::write(workspace.path().join("Makefile"), "")?;
-    let cwd = PathUri::from_abs_path(&codex_utils_absolute_path::AbsolutePathBuf::try_from(
-        workspace.path(),
-    )?);
+    let cwd = PathUri::from_abs_path(
+        &codex_utils_paths::absolute_path::AbsolutePathBuf::try_from(workspace.path())?,
+    );
     let mut entries = Vec::new();
     item_entries(
         Some(&cwd),

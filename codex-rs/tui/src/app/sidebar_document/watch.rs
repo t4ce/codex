@@ -122,7 +122,7 @@ impl Document {
 // needs a retry even if the metadata has not changed.
 #[cfg(windows)]
 pub(super) async fn poll_windows_file<F>(
-    path: &codex_utils_path_uri::PathUri,
+    path: &codex_utils_paths::path_uri::PathUri,
     changes: &mut watch::Receiver<()>,
     preview: &WindowsPreview,
     load: impl Fn() -> F,

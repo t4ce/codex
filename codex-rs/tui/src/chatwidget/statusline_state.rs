@@ -90,7 +90,7 @@ struct StatuslineStateThread {
 )]
 struct StatuslineStateWorkspace {
     #[cfg_attr(test, ts(inline))]
-    cwd: codex_utils_path_uri::LegacyAppPathString,
+    cwd: codex_utils_paths::path_uri::LegacyAppPathString,
 }
 
 #[derive(Serialize)]
@@ -380,7 +380,7 @@ impl ChatWidget {
                 model,
                 usage: self.into(),
                 workspace: StatuslineStateWorkspace {
-                    cwd: codex_utils_path_uri::LegacyAppPathString::from_path(
+                    cwd: codex_utils_paths::path_uri::LegacyAppPathString::from_path(
                         &self.status_line_workspace_cwd(),
                     ),
                 },

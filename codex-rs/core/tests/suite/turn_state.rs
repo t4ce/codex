@@ -154,8 +154,8 @@ async fn responses_turn_state_persists_within_turn_and_resets_after() -> Result<
         #[cfg(target_os = "macos")]
         "default" => {
             // A system proxy or unavailable trust settings require a fresh client.
-            let factory = codex_http_client::HttpClientFactory::new(
-                codex_http_client::OutboundProxyPolicy::ReqwestDefault,
+            let factory = codex_transport::http::HttpClientFactory::new(
+                codex_transport::http::OutboundProxyPolicy::ReqwestDefault,
             );
             if factory.reuse_key().await.is_some() {
                 1

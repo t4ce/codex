@@ -38,11 +38,8 @@ use axum::http::HeaderValue;
 use base64::Engine;
 use codex_app_server_protocol::RemoteControlConnectionStatus;
 use codex_app_server_protocol::RemoteControlStatusChangedNotification;
-<<<<<<< HEAD
+use codex_transport::http::CodexHeaderMap;
 use codex_network_foundation::ensure_rustls_crypto_provider;
-=======
-use codex_http_client::CodexHeaderMap;
->>>>>>> upstream/main
 use codex_state::StateRuntime;
 use futures::SinkExt;
 use futures::StreamExt;

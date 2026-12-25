@@ -730,18 +730,13 @@ impl ChatWidget {
             }
             self.finalize_completed_assistant_message(&message, item.phase.clone());
         }
-<<<<<<< HEAD
-        self.transcript.last_flushed_agent_message = None;
-        #[cfg(target_os = "trueos")]
-        self.present_native_reply_images(&parsed.visible_markdown, turn_id, &item.id, from_replay);
-        if !parsed.visible_markdown.is_empty() {
-=======
         if self.transcript.last_flushed_agent_message.as_ref() == Some(&key) {
             self.transcript.last_flushed_agent_message = None;
         }
         let committed_response = self.transcript.committed_turn_response.take();
+        #[cfg(target_os = "trueos")]
+        self.present_native_reply_images(&parsed.visible_markdown, turn_id, &item.id, from_replay);
         if !parsed.visible_markdown.is_empty() && current_copy {
->>>>>>> upstream/main
             self.transcript
                 .record_agent_markdown(parsed.visible_markdown.clone(), message);
             self.transcript.last_agent_copy_item = Some(key);

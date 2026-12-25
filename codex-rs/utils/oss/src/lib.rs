@@ -1,16 +1,11 @@
 //! OSS provider utilities shared between TUI and exec.
 
-<<<<<<< HEAD
-use codex_core::config::Config;
 #[cfg(any(feature = "local-models", test))]
-use codex_model_provider_info::LMSTUDIO_OSS_PROVIDER_ID;
-#[cfg(any(feature = "local-models", test))]
-=======
-use codex_http_client::HttpClientFactory;
 use codex_model_provider_info::LMSTUDIO_OSS_PROVIDER_ID;
 use codex_model_provider_info::ModelProviderInfo;
->>>>>>> upstream/main
+#[cfg(any(feature = "local-models", test))]
 use codex_model_provider_info::OLLAMA_OSS_PROVIDER_ID;
+use codex_transport::http::HttpClientFactory;
 use std::io;
 
 /// Returns the default model for a given OSS provider.
@@ -42,83 +37,62 @@ pub fn ensure_local_models_enabled() -> Result<(), std::io::Error> {
 /// Ensures the specified OSS provider is ready (models downloaded, service reachable).
 pub async fn ensure_oss_provider_ready(
     provider_id: &str,
-<<<<<<< HEAD
-    config: &Config,
-) -> Result<(), std::io::Error> {
-    #[cfg(not(feature = "local-models"))]
-    {
-        let _ = (provider_id, config);
-        ensure_local_models_enabled()
-    }
-    #[cfg(feature = "local-models")]
-    {
-        match provider_id {
-            LMSTUDIO_OSS_PROVIDER_ID => {
-                codex_lmstudio::ensure_oss_ready(config)
-                    .await
-                    .map_err(|e| std::io::Error::other(format!("OSS setup failed: {e}")))?;
-            }
-            OLLAMA_OSS_PROVIDER_ID => {
-                let client = codex_ollama::OllamaClient::try_from_oss_provider(config).await?;
-                codex_ollama::ensure_responses_supported(&client).await?;
-                codex_ollama::ensure_oss_ready(config, &client)
-                    .await
-                    .map_err(|e| std::io::Error::other(format!("OSS setup failed: {e}")))?;
-            }
-            _ => {
-                // Unknown provider, skip setup
-            }
-        }
-        Ok(())
-    }
-=======
     provider: Option<&ModelProviderInfo>,
     model: Option<&str>,
     http_client_factory: HttpClientFactory,
 ) -> io::Result<()> {
-    let base_url = || {
-        let provider = provider.ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::NotFound,
-                format!("Built-in provider {provider_id} not found"),
-            )
-        })?;
-        provider.base_url.as_deref().ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::InvalidData,
-                "oss provider must have a base_url",
-            )
-        })
-    };
-    let setup_error = |err: io::Error| io::Error::other(format!("OSS setup failed: {err}"));
-    match provider_id {
-        LMSTUDIO_OSS_PROVIDER_ID => {
-            codex_lmstudio::ensure_oss_ready(
-                model,
-                base_url().map_err(setup_error)?,
-                http_client_factory,
-            )
-            .await
-        }
-        OLLAMA_OSS_PROVIDER_ID => {
-            // Ollama connection and version errors are reported before model setup.
-            let client =
-                codex_ollama::OllamaClient::connect(base_url()?, http_client_factory).await?;
-            codex_ollama::ensure_responses_supported(&client).await?;
-            codex_ollama::ensure_oss_ready(model, &client).await
-        }
-        _ => Ok(()),
+    #[cfg(not(feature = "local-models"))]
+    {
+        let _ = (provider_id, provider, model, http_client_factory);
+        ensure_local_models_enabled()
     }
-    .map_err(setup_error)
->>>>>>> upstream/main
+    #[cfg(feature = "local-models")]
+    {
+        let base_url = || {
+            let provider = provider.ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::NotFound,
+                    format!("Built-in provider {provider_id} not found"),
+                )
+            })?;
+            provider.base_url.as_deref().ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "oss provider must have a base_url",
+                )
+            })
+        };
+        let setup_error = |err: io::Error| io::Error::other(format!("OSS setup failed: {err}"));
+        match provider_id {
+            LMSTUDIO_OSS_PROVIDER_ID => {
+                codex_lmstudio::ensure_oss_ready(
+                    model,
+                    base_url().map_err(setup_error)?,
+                    http_client_factory,
+                )
+                .await
+            }
+            OLLAMA_OSS_PROVIDER_ID => {
+                // Ollama connection and version errors are reported before model setup.
+                let client =
+                    codex_ollama::OllamaClient::connect(base_url()?, http_client_factory).await?;
+                codex_ollama::ensure_responses_supported(&client).await?;
+                codex_ollama::ensure_oss_ready(model, &client).await
+            }
+            _ => Ok(()),
+        }
+        .map_err(setup_error)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use codex_http_client::OutboundProxyPolicy;
+    #[cfg(feature = "local-models")]
+    use codex_transport::http::OutboundProxyPolicy;
     use pretty_assertions::assert_eq;
 
+    #[cfg(feature = "local-models")]
     #[tokio::test]
     async fn missing_base_url_preserves_provider_errors() {
         let provider = ModelProviderInfo::default();

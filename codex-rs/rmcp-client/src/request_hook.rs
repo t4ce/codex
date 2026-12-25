@@ -2,8 +2,8 @@
 
 use crate::rmcp_client::READ_ONLY_TOOLS_META_KEY;
 use anyhow::Context;
-use codex_api::X_CODEX_TURN_METADATA_HEADER;
-use codex_http_client::RUNTIME_AUTH_HEADERS;
+use codex_transport::api::X_CODEX_TURN_METADATA_HEADER;
+use codex_transport::http::RUNTIME_AUTH_HEADERS;
 use futures::future::BoxFuture;
 use http::HeaderMap;
 use rmcp::model::RequestMetaObject;

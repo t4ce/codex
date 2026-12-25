@@ -1890,11 +1890,9 @@ fn precompute_new_rollout_path(
     Ok((path, timestamp))
 }
 
-<<<<<<< HEAD
 // Timestamps are an optional sorting hint on filesystems that expose logical
 // revisions. Keep unsupported timestamp updates from discarding transcript data;
 // permission, capacity and actual I/O failures still propagate.
-=======
 #[cfg(unix)]
 fn rollout_directories_to_sync(path: &Path) -> std::io::Result<Vec<PathBuf>> {
     // Creating the file changes its parent. Creating a date directory changes its parent too.
@@ -1910,7 +1908,6 @@ fn rollout_directories_to_sync(path: &Path) -> std::io::Result<Vec<PathBuf>> {
     Ok(directories)
 }
 
->>>>>>> upstream/main
 fn open_log_file(path: &Path) -> std::io::Result<File> {
     let refresh_modified_time = !compression::plain_rollout_path(path).try_exists()?;
     let path = compression::materialize_rollout_for_append_blocking(path)?;

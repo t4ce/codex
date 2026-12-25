@@ -11,14 +11,10 @@ use crate::context::ContextualUserFragment;
 use crate::session::session::Session;
 use crate::session::step_context::StepContext;
 use crate::session::turn_context::TurnContext;
-<<<<<<< HEAD
-=======
 use chrono::DurationRound;
 use chrono::TimeDelta;
 use chrono::Utc;
 use codex_analytics::CompactionPhase;
-use codex_client::RetryOperation;
->>>>>>> upstream/main
 use codex_features::Feature;
 use codex_protocol::error::CodexErr;
 use codex_protocol::error::CodexErrKind;
@@ -27,12 +23,9 @@ use codex_protocol::protocol::ErrorEvent;
 use codex_protocol::protocol::EventMsg;
 use codex_protocol::protocol::StreamErrorEvent;
 use codex_protocol::protocol::WarningEvent;
-<<<<<<< HEAD
 use codex_transport::client::RetryOperation;
 use codex_transport::http::RetryAfter;
-=======
 use http::StatusCode;
->>>>>>> upstream/main
 use tokio::time::Instant;
 use tracing::warn;
 

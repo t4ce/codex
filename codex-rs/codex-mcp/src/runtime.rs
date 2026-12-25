@@ -215,7 +215,6 @@ fn ensure_host_owned_apps_registration(
 }
 
 impl PublishedMcpRuntime {
-<<<<<<< HEAD
     #[cfg(target_os = "trueos")]
     fn expects_lico(&self) -> bool {
         self.config
@@ -227,7 +226,9 @@ impl PublishedMcpRuntime {
             })
             .is_some_and(|server| {
                 server.config().enabled && crate::trueos_lico::is_builtin_endpoint(server.config())
-=======
+            })
+    }
+
     fn environments_match(
         &self,
         selections: &[TurnEnvironmentSelection],
@@ -240,7 +241,6 @@ impl PublishedMcpRuntime {
                 self.ready_environments
                     .get(id)
                     .is_some_and(|published| Arc::ptr_eq(published, environment))
->>>>>>> upstream/main
             })
     }
 
@@ -822,7 +822,6 @@ impl McpRuntime {
             .await
     }
 
-<<<<<<< HEAD
     #[cfg(target_os = "trueos")]
     pub async fn lico_needs_reconnect(&self) -> bool {
         let current = self.current.load_full();
@@ -840,7 +839,8 @@ impl McpRuntime {
             && current
                 .connections
                 .contains_server(crate::trueos_lico::SERVER)
-=======
+    }
+
     /// Prepares one host-owned App hook from its client's current catalog, including hidden tools.
     /// Callable names are normalized for this call without capturing the model's global binding.
     /// Callers must validate connector identity and current approval policy before dispatch.
@@ -855,7 +855,6 @@ impl McpRuntime {
             .connections
             .prepare_app_hook_call(Arc::clone(config), tool)
             .await
->>>>>>> upstream/main
     }
 
     /// Captures the current runtime after its selected server has finished startup.

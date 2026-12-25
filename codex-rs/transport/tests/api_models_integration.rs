@@ -1,3 +1,8 @@
+use crate::api::AuthProvider;
+use crate::api::ModelsClient;
+use crate::api::Provider;
+use crate::api::RetryConfig;
+use crate::http::HttpClientBuilder;
 use codex_protocol::config_types::ReasoningSummary;
 use codex_protocol::openai_models::ConfigShellToolType;
 use codex_protocol::openai_models::ModelInfo;
@@ -7,12 +12,7 @@ use codex_protocol::openai_models::ReasoningEffort;
 use codex_protocol::openai_models::ReasoningEffortPreset;
 use codex_protocol::openai_models::TruncationPolicyConfig;
 use codex_protocol::openai_models::default_input_modalities;
-use codex_transport::api::AuthProvider;
-use codex_transport::api::ModelsClient;
-use codex_transport::api::Provider;
-use codex_transport::api::RetryConfig;
 use codex_transport::client::ReqwestTransport;
-use codex_transport::http::HttpClientBuilder;
 use http::HeaderMap;
 use http::Method;
 use pretty_assertions::assert_eq;
@@ -30,10 +30,7 @@ use wiremock::matchers::path;
 struct DummyAuth;
 
 impl AuthProvider for DummyAuth {
-    fn add_auth_headers(
-        &self,
-        _headers: &mut HeaderMap,
-    ) -> Result<(), codex_transport::api::AuthError> {
+    fn add_auth_headers(&self, _headers: &mut HeaderMap) -> Result<(), crate::api::AuthError> {
         Ok(())
     }
 }
@@ -236,7 +233,7 @@ async fn models_client_hits_models_endpoint() {
 #[derive(Default)]
 struct Dispatches(AtomicUsize);
 
-impl codex_api::RequestTelemetry for Dispatches {
+impl crate::api::RequestTelemetry for Dispatches {
     fn on_dispatch(&self) {
         self.0.fetch_add(/*val*/ 1, Ordering::Relaxed);
     }
@@ -245,7 +242,7 @@ impl codex_api::RequestTelemetry for Dispatches {
         &self,
         _attempt: u64,
         _status: Option<http::StatusCode>,
-        _error: Option<&codex_api::TransportError>,
+        _error: Option<&crate::api::TransportError>,
         _duration: std::time::Duration,
     ) {
     }
@@ -283,8 +280,8 @@ async fn dispatch_telemetry_counts_retried_models_requests() {
 async fn auth_failure_before_transport_does_not_count_as_a_models_get_attempt() {
     struct FailingAuth;
     impl AuthProvider for FailingAuth {
-        fn add_auth_headers(&self, _headers: &mut HeaderMap) -> Result<(), codex_api::AuthError> {
-            Err(codex_api::AuthError::Build(
+        fn add_auth_headers(&self, _headers: &mut HeaderMap) -> Result<(), crate::api::AuthError> {
+            Err(crate::api::AuthError::Build(
                 "cannot authenticate".to_owned(),
             ))
         }
@@ -309,7 +306,7 @@ async fn auth_failure_before_transport_does_not_count_as_a_models_get_attempt() 
 
     assert!(matches!(
         error,
-        codex_api::ApiError::Transport(codex_api::TransportError::Build(_))
+        crate::api::ApiError::Transport(crate::api::TransportError::Build(_))
     ));
     assert_eq!(dispatches.0.load(Ordering::Relaxed), 0);
     assert!(server.received_requests().await.unwrap().is_empty());

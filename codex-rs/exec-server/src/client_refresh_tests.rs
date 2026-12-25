@@ -29,8 +29,8 @@ use crate::noise_relay::stream_handler::NoiseStreamHandler;
 use crate::relay::HarnessKeyValidator;
 use crate::relay::run_multiplexed_environment;
 use crate::server::ConnectionProcessor;
-use codex_http_client::HttpClientFactory;
-use codex_http_client::OutboundProxyPolicy;
+use codex_transport::http::HttpClientFactory;
+use codex_transport::http::OutboundProxyPolicy;
 
 // These tests exercise real sockets, not keepalive deadlines. The shared unit-test
 // Pong timeout is only 100 ms and can expire during Noise handshakes under load.
@@ -351,7 +351,7 @@ async fn refresh_retires_a_still_connected_old_executor() -> Result<()> {
     let cache = crate::ExecutorCapabilityDiscoveryV2Cache::default();
     let request = crate::DiscoverV2CapabilitiesRequest {
         force_reload: false,
-        cwd: codex_utils_path_uri::PathUri::from_host_native_path(&root)?,
+        cwd: codex_utils_paths::path_uri::PathUri::from_host_native_path(&root)?,
         sandbox: None,
     };
     let inventory = cache
@@ -467,7 +467,7 @@ async fn registration_renewal_recovers_the_session_and_running_process() -> Resu
             "-c".to_owned(),
             "IFS= read line; printf 'from-stdin:%s\\n' \"$line\"".to_owned(),
         ],
-        cwd: codex_utils_path_uri::PathUri::from_host_native_path(std::env::current_dir()?)?,
+        cwd: codex_utils_paths::path_uri::PathUri::from_host_native_path(std::env::current_dir()?)?,
         shell_snapshot: None,
         env_policy: None,
         env: Default::default(),
@@ -935,7 +935,7 @@ async fn repeated_ready_preserves_mcp_inputs_and_refreshes_policy() -> Result<()
     };
     let environment = report_ready()?.expect("provisioned environment");
     let info = environment.info().await?;
-    let cwd = codex_utils_path_uri::PathUri::parse("file:///workspace")?;
+    let cwd = codex_utils_paths::path_uri::PathUri::parse("file:///workspace")?;
     let read = || {
         environment.read_policy_inputs(
             &cwd,
@@ -1369,7 +1369,7 @@ async fn application_policy_registry_denial_does_not_poison_later_noise_startup(
         .expect(1)
         .mount(&registry)
         .await;
-    let controller = codex_http_client::NetworkPolicyController::default();
+    let controller = codex_transport::http::NetworkPolicyController::default();
     let policy = controller.policy();
     let factory = HttpClientFactory::new(OutboundProxyPolicy::ReqwestDefault)
         .with_network_policy(policy.clone());
@@ -1390,13 +1390,13 @@ async fn application_policy_registry_denial_does_not_poison_later_noise_startup(
     let error = client.get().await.err().unwrap();
     assert_eq!(
         error.application_network_policy_denial(),
-        Some(codex_http_client::NetworkPolicyDenied::Unavailable)
+        Some(codex_transport::http::NetworkPolicyDenied::Unavailable)
     );
     assert!(!crate::client::is_retryable_recovery_error(&error));
     assert!(registry.received_requests().await.unwrap().is_empty());
     controller.publish(
         policy.revision(),
-        codex_http_client::DestinationPolicy::Unrestricted,
+        codex_transport::http::DestinationPolicy::Unrestricted,
     );
     client.get().await?;
     Ok(())

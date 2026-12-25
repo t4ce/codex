@@ -97,31 +97,6 @@ fn main() -> anyhow::Result<()> {
 }
 
 fn build_trace_provider(endpoint: &str) -> anyhow::Result<OtelProvider> {
-<<<<<<< HEAD
-    OtelProvider::try_new(&OtelSettings {
-        headers_helper: None,
-        http_client_factory: codex_transport::http::HttpClientFactory::new(
-            codex_transport::http::OutboundProxyPolicy::ReqwestDefault,
-        ),
-        environment: "code-mode-host".to_string(),
-        service_name: "codex-code-mode-host".to_string(),
-        service_version: env!("CARGO_PKG_VERSION").to_string(),
-        codex_home: PathBuf::from("/tmp"),
-        exporter: OtelExporter::None,
-        trace_exporter: OtelExporter::OtlpHttp {
-            endpoint: endpoint.to_string(),
-            headers: HashMap::new(),
-            protocol: OtelHttpProtocol::Json,
-            tls: None,
-        },
-        metrics_exporter: OtelExporter::None,
-        runtime_metrics: false,
-        span_attributes: HashMap::new(),
-        tracestate: BTreeMap::new(),
-    })
-    .map_err(|error| anyhow::anyhow!("failed to build code-mode host OTEL provider: {error}"))?
-    .context("code-mode host OTEL trace provider was unexpectedly disabled")
-=======
     BlockingHttpService {
         environment: "code-mode-host",
         name: "codex-code-mode-host",
@@ -129,5 +104,4 @@ fn build_trace_provider(endpoint: &str) -> anyhow::Result<OtelProvider> {
     }
     .traces(endpoint)
     .map_err(|error| anyhow::anyhow!("failed to build code-mode host OTEL provider: {error}"))
->>>>>>> upstream/main
 }

@@ -16,7 +16,7 @@ workspace = true
 
 [dependencies]
 caseless = { workspace = true }
-codex-utils-absolute-path = { workspace = true }
+codex-utils-paths = { workspace = true }
 multimap = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 shlex = { workspace = true }

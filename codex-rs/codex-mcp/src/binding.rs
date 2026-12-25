@@ -14,14 +14,10 @@ use codex_exec_server::FileSystemSandboxContext;
 use codex_protocol::auth::AuthMode;
 use codex_protocol::mcp::CallToolResult;
 use codex_protocol::models::PermissionProfile;
-<<<<<<< HEAD
 use codex_utils_paths::absolute_path::AbsolutePathBuf;
-=======
 use codex_rmcp_client::TaskProgress;
 use codex_rmcp_client::ToolCallOptions;
 use codex_rmcp_client::ToolCallTimeout;
-use codex_utils_absolute_path::AbsolutePathBuf;
->>>>>>> upstream/main
 use rmcp::model::ListResourceTemplatesResult;
 use rmcp::model::ListResourcesResult;
 use rmcp::model::PaginatedRequestParams;

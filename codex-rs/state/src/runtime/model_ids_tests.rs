@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::SqliteConfig;
-use codex_utils_absolute_path::test_support::PathExt;
+use codex_utils_paths::absolute_path::test_support::PathExt;
 use pretty_assertions::assert_eq;
 
 /// Concurrent writers reserve a key once, and an independent connection observes the winner.

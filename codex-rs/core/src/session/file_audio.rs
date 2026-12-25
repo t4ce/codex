@@ -8,11 +8,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-<<<<<<< HEAD
-use crate::audio_utils::estimate_file_audio_tokens;
-=======
 use codex_attachment_store::AttachmentStore;
->>>>>>> upstream/main
 use codex_attachment_store::FormatSpecificMetadata;
 use codex_attachment_store::ResolveRequest;
 use codex_attachment_store::UploadContent;
@@ -22,15 +18,12 @@ use codex_history::ResponseItemEnvelope;
 use codex_protocol::models::AudioReference;
 use codex_protocol::models::FunctionCallOutputContentItem;
 use codex_protocol::models::ResponseItem;
-<<<<<<< HEAD
-=======
 use codex_utils_audio::PreparedAudio;
 use codex_utils_audio::RESPONSES_SAMPLE_RATE;
 use codex_utils_audio::estimate_file_audio_tokens;
 use codex_utils_output_truncation::TruncationPolicy;
 use codex_utils_output_truncation::approx_token_count;
 use codex_utils_output_truncation::truncate_measured_tool_output_with_metadata;
->>>>>>> upstream/main
 use futures::StreamExt;
 use futures::stream;
 

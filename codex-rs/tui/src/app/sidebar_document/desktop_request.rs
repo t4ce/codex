@@ -8,7 +8,7 @@ use crate::tui::FrameRequester;
 use crate::tui::Tui;
 use codex_app_server_client::AppServerPath;
 use codex_protocol::ThreadId;
-use codex_utils_path_uri::PathUri;
+use codex_utils_paths::path_uri::PathUri;
 use std::time::Duration;
 use std::time::Instant;
 use tokio::sync::oneshot;

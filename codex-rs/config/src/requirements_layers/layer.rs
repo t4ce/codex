@@ -169,7 +169,7 @@ impl ComposableRequirementsLayer {
                     crate::path_context::convention,
                     ConfigPathContext::convention,
                 );
-                if codex_utils_path_uri::PathUri::resolve_config_path_uri(
+                if codex_utils_paths::path_uri::PathUri::resolve_config_path_uri(
                     command, convention, /*base*/ None, /*user_home_dir*/ None,
                 )
                 .is_err()

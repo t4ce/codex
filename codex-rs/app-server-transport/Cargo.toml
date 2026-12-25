@@ -32,9 +32,6 @@ codex-state = { workspace = true }
 codex-uds = { workspace = true }
 codex-utils-paths = { workspace = true }
 codex-network-foundation = { workspace = true }
-codex-utils-home-dir = { workspace = true }
-codex-utils-path = { workspace = true }
-codex-utils-rustls-provider = { workspace = true }
 codex-websocket-auth = { workspace = true }
 futures = { workspace = true }
 gethostname = { workspace = true }

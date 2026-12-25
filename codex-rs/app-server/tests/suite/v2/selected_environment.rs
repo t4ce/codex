@@ -1,4 +1,4 @@
-use codex_utils_path_uri::LegacyAppPathString;
+use codex_utils_paths::path_uri::LegacyAppPathString;
 use std::path::Path;
 use std::time::Duration;
 

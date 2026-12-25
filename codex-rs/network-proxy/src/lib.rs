@@ -49,12 +49,8 @@ pub use aws_sigv4::ProxySecretSource;
 pub use certs::CHILD_ONLY_CA_ENV_KEYS;
 pub use certs::CUSTOM_CA_ENV_KEYS;
 pub use certs::is_managed_mitm_ca_trust_bundle_path;
-<<<<<<< HEAD
-pub use codex_utils_paths::path_uri::Platform;
-=======
 pub use codex_network_policy_types::EnvironmentNetworkPolicy;
-pub use codex_utils_path_uri::Platform;
->>>>>>> upstream/main
+pub use codex_utils_paths::path_uri::Platform;
 pub use config::NetworkDomainPermission;
 pub use config::NetworkDomainPermissionEntry;
 pub use config::NetworkDomainPermissions;

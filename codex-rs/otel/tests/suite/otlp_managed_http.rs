@@ -1,16 +1,16 @@
 //! Exercise production OTLP exporters against a local TLS receiver and a denied listener.
 
-use codex_http_client::DestinationPolicy;
-use codex_http_client::HttpClientFactory;
-use codex_http_client::NetworkPolicy;
-use codex_http_client::NetworkPolicyController;
-use codex_http_client::OutboundProxyPolicy;
+use codex_transport::http::DestinationPolicy;
+use codex_transport::http::HttpClientFactory;
+use codex_transport::http::NetworkPolicy;
+use codex_transport::http::NetworkPolicyController;
+use codex_transport::http::OutboundProxyPolicy;
 use codex_otel::OtelExporter;
 use codex_otel::OtelHttpProtocol;
 use codex_otel::OtelProvider;
 use codex_otel::OtelSettings;
 use codex_otel::OtelTlsConfig;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use pretty_assertions::assert_eq;
 use std::io;
 use std::io::Write as _;

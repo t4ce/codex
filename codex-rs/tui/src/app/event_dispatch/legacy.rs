@@ -5,6 +5,19 @@
 
 use super::*;
 
+async fn ensure_daemon_updates_allowed() -> Result<(), String> {
+    #[cfg(feature = "install-update")]
+    {
+        codex_app_server_daemon::ensure_updates_allowed()
+            .await
+            .map_err(|error| error.to_string())
+    }
+    #[cfg(not(feature = "install-update"))]
+    {
+        Err("Daemon updates are unavailable in this build".to_string())
+    }
+}
+
 impl App {
     #[rustfmt::skip]
     pub(super) async fn run_legacy_event(
@@ -22,20 +35,20 @@ impl App {
                 let policy_error = if self.daemon_cli_executable.is_some()
                     && !matches!(self.app_server_target, AppServerTarget::Remote { .. } | AppServerTarget::Cloud)
                 {
-                    codex_app_server_daemon::ensure_updates_allowed().await.err().map(|error| error.to_string())
+                    ensure_daemon_updates_allowed().await.err()
                 } else {
                     None
                 };
                 self.open_daemon_menu(policy_error.as_deref());
             }
             AppEvent::ConfirmDaemonUpdate(source) => {
-                match codex_app_server_daemon::ensure_updates_allowed().await {
+                match ensure_daemon_updates_allowed().await {
                     Ok(()) => self.confirm_daemon_update(source),
                     Err(error) => self.chat_widget.add_error_message(error.to_string()),
                 }
             }
             AppEvent::RunDaemonUpdate(source) => {
-                if let Err(error) = codex_app_server_daemon::ensure_updates_allowed().await {
+                if let Err(error) = ensure_daemon_updates_allowed().await {
                     self.chat_widget.add_error_message(error.to_string());
                     return Ok(AppRunControl::Continue);
                 }
@@ -106,7 +119,18 @@ impl App {
             }
             AppEvent::StartupThreadStarted { result, cloud_environment, .. } => {
                 let thread_id = result.as_ref().ok().map(|started| started.session.thread_id);
-                self.handle_startup_thread_started(app_server, result).await?;
+                codex_arg0::startup_timing::mark("thread_start_event_received");
+                let result = codex_arg0::startup_timing::measure(
+                    "tui.thread_attach",
+                    self.handle_startup_thread_started(app_server, result),
+                )
+                .await;
+                codex_arg0::startup_timing::mark(if result.is_ok() {
+                    "thread_attach_done"
+                } else {
+                    "thread_attach_failed"
+                });
+                result?;
                 if let Some(thread_id) = thread_id
                     && self.thread_views.current_key() == Some(app_server.backend_id().thread(thread_id))
                     && let Some(environment) = cloud_environment
@@ -979,9 +1003,11 @@ impl App {
             AppEvent::SidebarDiffLoaded { request, text } => {
                 self.finish_sidebar_diff(tui, app_server.backend_id(), request, text).await;
             }
+            #[cfg(not(target_os = "trueos"))]
             AppEvent::PetDisabled => {
                 self.handle_pet_disabled(tui).await;
             }
+            #[cfg(not(target_os = "trueos"))]
             AppEvent::PetSelectionLoaded {
                 request_id,
                 pet_id,
@@ -1991,6 +2017,18 @@ impl App {
             } => {
                 self.suggest_thread_name(app_server, thread_id, request_id)
                     .await;
+            }
+            AppEvent::SuggestNextPrompt { thread_id, request_id } => {
+                self.suggest_next_prompt(app_server, thread_id, request_id).await;
+            }
+            AppEvent::DismissNextPrompt { request_id } => {
+                self.dismiss_next_prompt_request(request_id);
+            }
+            AppEvent::NextPromptStarted { thread_id, request_id, cancellation, prompt, effort, result } => {
+                self.on_next_prompt_started(app_server, thread_id, request_id, cancellation, prompt, effort, result);
+            }
+            AppEvent::GeneratedNextPrompt { thread_id, request_id, temporary_thread_id, cancellation, result } => {
+                self.on_generated_next_prompt(thread_id, request_id, temporary_thread_id, cancellation, result);
             }
             AppEvent::RunAgentsOverviewAction { thread_id, action } => {
                 self.run_agents_overview_action(tui, app_server, thread_id, action).await?;

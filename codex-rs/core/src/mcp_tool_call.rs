@@ -790,7 +790,7 @@ async fn handle_approved_mcp_tool_call(
                                 &step_context.extension_data,
                                 &mcp_tool,
                                 &mut request_meta,
-                                codex_api::SEARCH_MCP_CONTEXT_KEY,
+                                codex_transport::api::SEARCH_MCP_CONTEXT_KEY,
                             )
                             .inspect_err(|_| crate::search_mcp::record_execution_denied(sess))?;
                         }

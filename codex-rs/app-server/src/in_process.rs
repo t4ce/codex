@@ -97,7 +97,7 @@ use codex_protocol::models::PermissionProfile;
 use codex_protocol::protocol::SessionSource;
 pub use codex_rollout::StateDbHandle;
 pub use codex_state::log_db::LogDbLayer;
-use codex_utils_path_uri::PathUri;
+use codex_utils_paths::path_uri::PathUri;
 pub use storage::EmbeddedStorage;
 use tokio::sync::mpsc;
 use tokio::sync::oneshot;

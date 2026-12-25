@@ -3018,7 +3018,7 @@ fn sandbox_policy_rejects_home_relative_writable_roots_for_enforcement() {
     .expect("workspace-write policy");
     let home = std::env::current_dir().expect("current directory");
     let result =
-        codex_utils_absolute_path::AbsolutePathBufGuard::with_home_directory(&home, || {
+        codex_utils_paths::absolute_path::AbsolutePathBufGuard::with_home_directory(&home, || {
             policy.try_to_core()
         });
     assert_eq!(

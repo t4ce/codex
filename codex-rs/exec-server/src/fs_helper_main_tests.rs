@@ -3,7 +3,7 @@
 use super::*;
 use crate::protocol::FsReadFileParams;
 use crate::protocol::FsReadFileResponse;
-use codex_utils_path_uri::PathUri;
+use codex_utils_paths::path_uri::PathUri;
 use pretty_assertions::assert_eq;
 
 #[tokio::test]

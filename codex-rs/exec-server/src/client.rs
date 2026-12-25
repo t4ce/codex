@@ -2224,14 +2224,10 @@ mod tests {
     use codex_exec_server_protocol::JSONRPCNotification;
     use codex_exec_server_protocol::JSONRPCResponse;
     use codex_protocol::models::PermissionProfile;
-<<<<<<< HEAD
     use codex_transport::http::HttpClientFactory;
     use codex_transport::http::OutboundProxyPolicy;
     use codex_utils_paths::path_uri::PathUri;
-=======
-    use codex_utils_path_uri::PathUri;
     use futures::FutureExt;
->>>>>>> upstream/main
     use futures::SinkExt;
     use futures::StreamExt;
     use http::HeaderMap;

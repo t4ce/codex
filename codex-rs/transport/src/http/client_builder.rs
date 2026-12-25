@@ -13,12 +13,12 @@ use std::time::Duration;
 
 use codex_network_foundation::ensure_rustls_crypto_provider;
 
-<<<<<<< HEAD:codex-rs/transport/src/http/client_builder.rs
 use crate::http::BuildCustomCaTransportError;
 use crate::http::BuildRouteAwareHttpClientError;
 use crate::http::ClientRouteClass;
 use crate::http::HttpClient;
 use crate::http::HttpClientFactory;
+use crate::http::HttpClientReuseKey;
 use crate::http::HttpClientTlsConfig;
 use crate::http::OutboundProxyRoute;
 use crate::http::chatgpt_cloudflare_cookies::ChatGptCookieStore;
@@ -27,22 +27,6 @@ use crate::http::client::RequestLogging;
 use crate::http::client::TransportClient;
 use crate::http::custom_ca::build_reqwest_client_with_custom_ca;
 use crate::http::with_chatgpt_cloudflare_cookie_store;
-=======
-use crate::BuildCustomCaTransportError;
-use crate::BuildRouteAwareHttpClientError;
-use crate::ClientRouteClass;
-use crate::HttpClient;
-use crate::HttpClientFactory;
-use crate::HttpClientReuseKey;
-use crate::HttpClientTlsConfig;
-use crate::OutboundProxyRoute;
-use crate::chatgpt_cloudflare_cookies::ChatGptCookieStore;
-use crate::client::HttpClientBackend;
-use crate::client::RequestLogging;
-use crate::client::TransportClient;
-use crate::custom_ca::build_reqwest_client_with_custom_ca;
-use crate::with_chatgpt_cloudflare_cookie_store;
->>>>>>> upstream/main:codex-rs/http-client/src/client_builder.rs
 
 /// Configures an [`HttpClient`] without exposing the underlying HTTP implementation.
 ///
@@ -145,7 +129,7 @@ impl HttpClientBuilder {
         self.tls_backend = TlsBackend::MacosRustls(Arc::new(config));
         // Already using rustls. A fallback retry would replace the platform verifier.
         Ok(
-            crate::RouteAwareClientPool::with_builder(factory.clone(), route_class, self)
+            crate::http::RouteAwareClientPool::with_builder(factory.clone(), route_class, self)
                 .into_client(),
         )
     }
@@ -465,15 +449,6 @@ impl HttpClientBuilder {
                 .http2_keep_alive_interval(interval)
                 .http2_keep_alive_timeout(timeout);
         }
-<<<<<<< HEAD:codex-rs/transport/src/http/client_builder.rs
-        if self.tls_backend == TlsBackend::Rustls || self.tls.client_identity.is_some() {
-            ensure_rustls_crypto_provider();
-            builder = builder.use_rustls_tls();
-        } else {
-            #[cfg(not(target_os = "trueos"))]
-            {
-                builder = builder.use_native_tls();
-=======
         match self.tls_backend {
             #[cfg(target_os = "macos")]
             TlsBackend::MacosRustls(config) => {
@@ -483,7 +458,6 @@ impl HttpClientBuilder {
             TlsBackend::Rustls | TlsBackend::TransportDefault => {
                 ensure_rustls_crypto_provider();
                 builder = builder.use_rustls_tls();
->>>>>>> upstream/main:codex-rs/http-client/src/client_builder.rs
             }
         }
         if let Some(certificate) = self.tls.root_certificate {

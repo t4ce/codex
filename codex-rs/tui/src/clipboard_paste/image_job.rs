@@ -77,7 +77,7 @@ impl ImageWorker {
                 };
                 let result = super::read_clipboard_images(active)
                     .and_then(|images| super::stage_images(images, own));
-                #[cfg(target_os = "linux")]
+                #[cfg(all(target_os = "linux", feature = "system-clipboard"))]
                 let result = result.or_else(|err| {
                     let png = super::try_wsl_clipboard_fallback(err, deadline, &cancel)?;
                     PastedImages::stage(png.as_slice(), ".png", own).map_err(PasteImageError::from)

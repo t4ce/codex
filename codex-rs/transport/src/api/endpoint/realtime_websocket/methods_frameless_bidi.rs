@@ -1,15 +1,7 @@
-<<<<<<< HEAD:codex-rs/transport/src/api/endpoint/realtime_websocket/methods_frameless_bidi.rs
 use crate::api::endpoint::realtime_websocket::protocol::FramelessContentType;
 use crate::api::endpoint::realtime_websocket::protocol::FramelessInputTextContent;
 use crate::api::endpoint::realtime_websocket::protocol::RealtimeContextAppendChannel;
 use crate::api::endpoint::realtime_websocket::protocol::RealtimeOutboundMessage;
-use crate::api::endpoint::realtime_websocket::protocol::RealtimeVoice;
-=======
-use crate::endpoint::realtime_websocket::protocol::FramelessContentType;
-use crate::endpoint::realtime_websocket::protocol::FramelessInputTextContent;
-use crate::endpoint::realtime_websocket::protocol::RealtimeContextAppendChannel;
-use crate::endpoint::realtime_websocket::protocol::RealtimeOutboundMessage;
->>>>>>> upstream/main:codex-rs/codex-api/src/endpoint/realtime_websocket/methods_frameless_bidi.rs
 use codex_protocol::protocol::ConversationTextParams;
 use codex_protocol::protocol::ConversationTextRole;
 use serde_json::Value;

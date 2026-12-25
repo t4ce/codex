@@ -18,7 +18,7 @@ use codex_protocol::items::CommandExecutionItem;
 use codex_protocol::items::CommandExecutionStatus;
 use codex_protocol::protocol::ExecCommandSource;
 use codex_secrets::redact_command_history;
-use codex_utils_path_uri::PathUri;
+use codex_utils_paths::path_uri::PathUri;
 use std::sync::Arc;
 use std::time::Instant;
 use tracing::Instrument;

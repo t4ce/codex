@@ -21,6 +21,8 @@ googleauth = [
     "codex-model-provider-info/googleauth",
     "codex-transport/googleauth",
 ]
+# TRUEOS: built-in DeepSeek Responses provider and seeded model catalog.
+deepseek = ["codex-model-provider-info/deepseek"]
 
 [dependencies]
 anyhow = { workspace = true }

@@ -160,12 +160,7 @@ use codex_protocol::openai_models::ModelAvailabilityNux;
 use codex_protocol::openai_models::ModelPreset;
 use codex_protocol::openai_models::ModelUpgrade;
 use codex_protocol::openai_models::ReasoningEffort as ReasoningEffortConfig;
-<<<<<<< HEAD
 use codex_rollout::StateDbHandle;
-use codex_terminal_detection::user_agent;
-=======
-use codex_utils_absolute_path::AbsolutePathBuf;
->>>>>>> upstream/main
 use codex_utils_approval_presets::builtin_permission_profile_for_active_permission_profile;
 use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use color_eyre::eyre::Result;
@@ -345,14 +340,11 @@ mod thread_title;
 mod thread_view_lifecycle;
 pub(crate) mod thread_views;
 mod transcript_export;
-<<<<<<< HEAD
 #[cfg(any(target_os = "trueos", test))]
 mod trueos_drop;
 #[cfg(any(target_os = "trueos", test))]
 mod trueos_prompt;
-=======
 pub(crate) use transcript_export::ExportConflict;
->>>>>>> upstream/main
 mod tui_mode_picker;
 mod user_turn_submission;
 mod user_verification;
@@ -368,7 +360,6 @@ mod working_directory;
 mod workspace_hud;
 
 use self::agent_navigation::AgentNavigationDirection;
-use self::agent_navigation::AgentNavigationState;
 use self::app_server_requests::PendingAppServerRequests;
 use self::loaded_threads::find_loaded_subagent_threads;
 use self::pending_interactive_replay::PendingInteractiveReplayState;
@@ -614,6 +605,11 @@ struct InitialHistoryReplayBuffer {
     was_truncated: bool,
 }
 
+#[cfg(feature = "install-update")]
+type DaemonRestartOutput = codex_app_server_daemon::LifecycleOutput;
+#[cfg(not(feature = "install-update"))]
+type DaemonRestartOutput = std::convert::Infallible;
+
 pub(crate) struct App {
     statusline_picker: Option<statusline_picker::StatuslinePicker>,
     statusline_metrics: crate::statusline_metrics::StatuslineMetrics,
@@ -679,12 +675,8 @@ pub(crate) struct App {
     daemon_cli_executable: Option<AbsolutePathBuf>,
     pub(crate) pending_update_action: Option<UpdateAction>,
     /// Retained through all loop exits so shutdown cannot interrupt stop followed by start.
-<<<<<<< HEAD
-    daemon_restart: Option<JoinHandle<anyhow::Result<()>>>,
-=======
-    daemon_restart: Option<JoinHandle<anyhow::Result<codex_app_server_daemon::LifecycleOutput>>>,
+    daemon_restart: Option<JoinHandle<anyhow::Result<DaemonRestartOutput>>>,
     remote_control_pending: bool,
->>>>>>> upstream/main
 
     /// Tracks the thread we intentionally shut down while exiting the app.
     ///
@@ -700,16 +692,9 @@ pub(crate) struct App {
 
     threads: BackendThreads,
     background_voice: Option<voice_owner::BackgroundVoice>,
-    /// Track title generation across thread switches and deduplicate automatic requests.
-<<<<<<< HEAD
-    pending_thread_titles: HashMap<(ThreadId, ThreadTitleDestination), CancellationToken>,
     pending_next_prompt: Option<(uuid::Uuid, CancellationToken)>,
-    thread_event_listener_tasks: HashMap<ThreadId, JoinHandle<()>>,
-    agent_navigation: AgentNavigationState,
-=======
     /// Each pending Cloud title or dynamic-tool reply holds a receiver until its write finishes.
     cloud_title_shutdown: tokio::sync::watch::Sender<()>,
->>>>>>> upstream/main
     agents_overview: agents_overview::AgentsOverviewState,
     saved_openings: sidebar_loading::Openings,
     model_preview_load: Option<uuid::Uuid>,
@@ -1673,15 +1658,6 @@ impl App {
                     self.chat_widget.pre_draw_tick();
                     self.preload_cloud_overview_thread(tui.frame_requester());
                     self.refresh_agents_overview_usage(app_server, tui.frame_requester());
-<<<<<<< HEAD
-                    let _rendered_area = self.render_chat_widget_frame(tui, screen_size)?;
-                    if self.primary_session_configured.is_some()
-                        && !self.pending_startup_thread_start
-                        && !self.chat_widget.has_active_modal()
-                        && !self.startup_pending_protected_request
-                    {
-                        codex_arg0::startup_timing::mark("session_prompt_ready");
-=======
                     // A delayed prompt can also replace the picker during pre_draw_tick.
                     let drain_input =
                         queued_prompt_needs_draw || self.chat_widget.queued_prompt_needs_draw();
@@ -1700,7 +1676,13 @@ impl App {
                         self.render_chat_frame(tui, screen_size, /*preserve_pet*/ true)?;
                     if drain_input && protect_modal {
                         self.finish_thread_input_drain(tui, ThreadTransition::DiscardTypeahead);
->>>>>>> upstream/main
+                    }
+                    if self.root_thread_id().is_some()
+                        && !self.pending_startup_thread_start
+                        && !self.chat_widget.has_active_modal()
+                        && !self.startup_pending_protected_request
+                    {
+                        codex_arg0::startup_timing::mark("session_prompt_ready");
                     }
                     if tui.is_owned_screen()
                         && (!app_server.pages_on_demand(self.chat_widget.thread_id())
@@ -1718,7 +1700,7 @@ impl App {
                         self.discard_startup_modal_input(tui)?;
                     }
                     #[cfg(not(target_os = "trueos"))]
-                    self.draw_pet_images(tui, screen_size, _rendered_area)?;
+                    self.draw_pet_images(tui, screen_size, rendered_area)?;
                     if self.chat_widget.external_editor_state() == ExternalEditorState::Requested {
                         self.chat_widget
                             .set_external_editor_state(ExternalEditorState::Active);
@@ -1801,10 +1783,6 @@ impl App {
         Ok(())
     }
 
-<<<<<<< HEAD
-    fn prepare_frame_images(&mut self) -> Option<crate::terminal_image::ImageProtocol> {
-        let protocol = self.chat_widget.pet_image_support().protocol().filter(|_| {
-=======
     fn preview_image_protocol(&self, tui: &tui::Tui) -> Option<crate::pets::ImageProtocol> {
         match tui.probed_kitty_graphics {
             Some(true) => Some(crate::pets::ImageProtocol::Kitty),
@@ -1818,7 +1796,6 @@ impl App {
         let cell_size = protocol.and_then(|_| crate::tui::image_cells::terminal_cell_size());
         self.transcript_view.cell_size = cell_size;
         let protocol = protocol.filter(|_| {
->>>>>>> upstream/main
             !self.app_server_target.uses_remote_workspace()
                 && crate::projectless::has_only_local_environments(&self.environment_manager)
         });

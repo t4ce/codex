@@ -3,15 +3,11 @@
 use crate::FILE_READ_CHUNK_SIZE;
 use crate::ReadFileOptions;
 use crate::no_follow;
-<<<<<<< HEAD
 use crate::protocol::FsOpenMode;
 use crate::regular_file;
 use codex_utils_paths::absolute_path::AbsolutePathBuf;
-=======
-use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_path::RegularFileMode;
-use codex_utils_path::open_regular_file;
->>>>>>> upstream/main
+use codex_utils_paths::path::RegularFileMode;
+use codex_utils_paths::path::open_regular_file;
 use std::io;
 use std::io::Read;
 use tokio_util::sync::CancellationToken;

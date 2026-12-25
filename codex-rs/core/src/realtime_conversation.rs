@@ -48,7 +48,6 @@ use codex_protocol::protocol::RealtimeExistingCallAuth;
 use codex_protocol::protocol::RealtimeHandoffRequested;
 use codex_protocol::protocol::RealtimeOutputModality;
 use codex_protocol::protocol::RealtimeTranscriptEntry;
-<<<<<<< HEAD
 use codex_protocol::protocol::RealtimeVoice;
 use codex_protocol::protocol::RealtimeVoicesList;
 use codex_transport::api::ApiError;
@@ -66,8 +65,6 @@ use codex_transport::api::RealtimeWebsocketWriter;
 use codex_transport::api::build_realtime_thread_headers;
 use codex_transport::api::map_api_error;
 use codex_transport::http::HttpClientFactory;
-=======
->>>>>>> upstream/main
 use codex_utils_output_truncation::approx_bytes_for_tokens;
 use codex_utils_string::approx_token_count;
 use codex_utils_string::take_bytes_at_char_boundary;

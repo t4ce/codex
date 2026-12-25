@@ -16,9 +16,9 @@ fn thread_cwd_rejects_invalid_utf8() {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
 
-    let cwd = codex_utils_absolute_path::AbsolutePathBuf::from_absolute_path(OsStr::from_bytes(
-        b"/workspace-\xFF",
-    ))
+    let cwd = codex_utils_paths::absolute_path::AbsolutePathBuf::from_absolute_path(
+        OsStr::from_bytes(b"/workspace-\xFF"),
+    )
     .expect("absolute native path");
     assert_eq!(
         super::thread_cwd_for_api(&cwd).expect_err("cwd cannot be represented as a wire string"),
@@ -32,8 +32,8 @@ fn thread_cwd_rejects_invalid_utf8() {
 
 #[test]
 fn runtime_workspace_roots_reject_home_relative_paths() {
-    use codex_utils_absolute_path::AbsolutePathBufGuard;
-    use codex_utils_path_uri::LegacyAppPathString;
+    use codex_utils_paths::absolute_path::AbsolutePathBufGuard;
+    use codex_utils_paths::path_uri::LegacyAppPathString;
 
     let home = std::env::current_dir().expect("current directory");
     let result = AbsolutePathBufGuard::with_home_directory(&home, || {

@@ -29,8 +29,7 @@ clap = { workspace = true, features = ["derive"] }
 chrono = { workspace = true }
 codex-utils-paths = { workspace = true }
 codex-network-foundation = { workspace = true }
-codex-utils-home-dir = { workspace = true }
-codex-utils-rustls-provider = { workspace = true }
+codex-network-policy-types = { workspace = true }
 globset = { workspace = true }
 jsonwebtoken = { workspace = true }
 opentelemetry = { workspace = true }

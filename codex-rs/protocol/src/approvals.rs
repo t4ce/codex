@@ -516,7 +516,7 @@ pub struct ApplyPatchApprovalRequestEvent {
     pub changes: HashMap<PathBuf, FileChange>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub environment_cwd: Option<codex_utils_path_uri::RegisteredPath>,
+    pub environment_cwd: Option<codex_utils_paths::path_uri::RegisteredPath>,
     /// Optional explanatory reason (e.g. request for extra write access).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,

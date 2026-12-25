@@ -987,7 +987,7 @@ async fn statusline_workspace_follows_sole_executor_and_legacy_settings() {
     let remote = r"C:\executor\checkout";
     let selection = codex_app_server_protocol::ThreadEnvironment {
         environment_id: "remote".into(),
-        cwd: codex_utils_path_uri::LegacyAppPathString::from_string(remote),
+        cwd: codex_utils_paths::path_uri::LegacyAppPathString::from_string(remote),
         runtime_workspace_roots: Vec::new(),
     };
     for (environments, expected) in [
@@ -1023,7 +1023,7 @@ async fn statusline_and_title_abbreviate_only_the_local_workspace() {
         update.thread_settings.environments =
             Some(vec![codex_app_server_protocol::ThreadEnvironment {
                 environment_id: environment_id.into(),
-                cwd: codex_utils_path_uri::LegacyAppPathString::from_path(&path),
+                cwd: codex_utils_paths::path_uri::LegacyAppPathString::from_path(&path),
                 runtime_workspace_roots: Vec::new(),
             }]);
         chat.handle_server_notification(
@@ -1074,7 +1074,7 @@ async fn thread_settings_updated_updates_visible_state_without_transcript() {
     };
     let mut notification = thread_settings_for_test("gpt-5.4", thread_id);
     notification.thread_settings.cwd =
-        codex_utils_path_uri::LegacyAppPathString::from_string(remote_cwd);
+        codex_utils_paths::path_uri::LegacyAppPathString::from_string(remote_cwd);
     let root = test_path_buf("/tmp/primary-workspace").abs();
     notification.thread_settings.environments =
         Some(vec![codex_app_server_protocol::ThreadEnvironment {
@@ -1089,7 +1089,7 @@ async fn thread_settings_updated_updates_visible_state_without_transcript() {
 
     assert_eq!(
         chat.confirmed_permissions.as_ref().unwrap().roots,
-        vec![codex_utils_path_uri::PathUri::from_abs_path(&root)]
+        vec![codex_utils_paths::path_uri::PathUri::from_abs_path(&root)]
     );
     assert_eq!(chat.session_cwd().inferred_native_path_string(), remote_cwd);
     assert_eq!(

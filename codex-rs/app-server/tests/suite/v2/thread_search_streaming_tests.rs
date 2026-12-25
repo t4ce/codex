@@ -14,7 +14,7 @@ use codex_app_server_protocol::ThreadSearchPartialNotification;
 use codex_app_server_protocol::ThreadSearchResponse;
 use codex_protocol::ThreadId;
 use codex_protocol::protocol::SessionSource;
-use codex_utils_absolute_path::test_support::PathExt;
+use codex_utils_paths::absolute_path::test_support::PathExt;
 use pretty_assertions::assert_eq;
 use serde_json::json;
 use std::collections::HashSet;

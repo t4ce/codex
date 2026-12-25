@@ -209,10 +209,10 @@ async fn policy_reload_reuses_discovery_only_for_the_same_config_server() {
     .unwrap()
     .auth_config();
     // Any attempt to rediscover metadata during reload will fail.
-    let default = HttpClientFactory::new(codex_http_client::OutboundProxyPolicy::ReqwestDefault);
+    let default = HttpClientFactory::new(codex_transport::http::OutboundProxyPolicy::ReqwestDefault);
     let blocked = default
         .clone()
-        .with_network_policy(codex_http_client::NetworkPolicyController::default().policy());
+        .with_network_policy(codex_transport::http::NetworkPolicyController::default().policy());
     auth.auth_route_config = AuthRouteConfig::from_http_client_factory(blocked);
     let base_url = "https://config.example";
     let server = |url: &str| ConfigServer {
@@ -226,7 +226,7 @@ async fn policy_reload_reuses_discovery_only_for_the_same_config_server() {
     let oauth = Box::new(ConfigServerOAuth::Explicit(oauth_config(
         "https://login.example",
     )));
-    let system = HttpClientFactory::new(codex_http_client::OutboundProxyPolicy::RespectSystemProxy);
+    let system = HttpClientFactory::new(codex_transport::http::OutboundProxyPolicy::RespectSystemProxy);
     let fallback = default.clone().with_system_proxy_fallback();
     for (previous_url, discovered_oauth, factory, reuse) in [
         (base_url, Some(oauth.clone()), &default, true),
@@ -348,10 +348,10 @@ async fn policy_fetch_uses_replacement_config_server_credentials() {
     let home = tempdir().unwrap();
     let requirements_path = home.path().join("requirements.toml");
     std::fs::write(&requirements_path, "allowed_login_methods = ['api']").unwrap();
-    let network = codex_http_client::NetworkPolicyController::default();
+    let network = codex_transport::http::NetworkPolicyController::default();
     assert!(network.publish(
         network.policy().revision(),
-        codex_http_client::DestinationPolicy::Unrestricted,
+        codex_transport::http::DestinationPolicy::Unrestricted,
     ));
     let factory = transport_default_auth_route_config()
         .http_client_factory()
@@ -489,7 +489,7 @@ async fn policy_fetch_uses_replacement_config_server_credentials() {
             async || {
                 assert!(network.publish(
                     network.policy().revision(),
-                    codex_http_client::DestinationPolicy::Restricted {
+                    codex_transport::http::DestinationPolicy::Restricted {
                         allowed_hosts: Default::default(),
                     },
                 ));

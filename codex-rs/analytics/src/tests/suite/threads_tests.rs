@@ -164,7 +164,7 @@ async fn thread_initialized_classifies_validated_linked_worktrees() {
         let ClientResponsePayload::ThreadStart(start) = &mut response else {
             panic!("expected thread/start response");
         };
-        start.thread.cwd = codex_utils_path_uri::LegacyAppPathString::from_path(cwd);
+        start.thread.cwd = codex_utils_paths::path_uri::LegacyAppPathString::from_path(cwd);
         reducer
             .ingest(
                 AnalyticsFact::ClientResponse {

@@ -75,7 +75,7 @@ const fn default_enabled() -> bool {
 /// Resolved per-thread settings for the standalone image generation tool.
 pub struct ImageGenerationSettings {
     pub provider: codex_model_provider_info::ModelProviderInfo,
-    pub http_client_factory: codex_http_client::HttpClientFactory,
+    pub http_client_factory: codex_transport::http::HttpClientFactory,
     pub gif_enabled: bool,
     pub per_environment_context: bool,
     pub deferred: bool,

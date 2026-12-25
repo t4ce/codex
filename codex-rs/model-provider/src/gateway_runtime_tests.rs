@@ -3,12 +3,12 @@
 
 use super::*;
 use base64::Engine;
-use codex_api::Compression;
-use codex_api::ResponsesClient;
-use codex_http_client::DestinationPolicy;
-use codex_http_client::HttpClientFactory;
-use codex_http_client::NetworkPolicyController;
-use codex_http_client::OutboundProxyPolicy;
+use codex_transport::api::Compression;
+use codex_transport::api::ResponsesClient;
+use codex_transport::http::DestinationPolicy;
+use codex_transport::http::HttpClientFactory;
+use codex_transport::http::NetworkPolicyController;
+use codex_transport::http::OutboundProxyPolicy;
 use codex_login::CodexAuth;
 use codex_model_provider_info::GatewayOAuthConfig;
 use codex_model_provider_info::GatewayOAuthDelivery;

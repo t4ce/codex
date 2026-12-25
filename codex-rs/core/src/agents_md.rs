@@ -33,16 +33,10 @@ use codex_file_system::FindUpErrorPolicy;
 use codex_file_system::MAX_METADATA_BATCH_BYTES;
 use codex_file_system::MAX_METADATA_BATCH_PROBES;
 use codex_file_system::find_nearest_ancestor_with_markers;
-<<<<<<< HEAD
+use codex_protocol::protocol::TurnEnvironmentSelection;
 use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use codex_utils_paths::path_uri::PathConvention;
 use codex_utils_paths::path_uri::PathUri;
-=======
-use codex_protocol::protocol::TurnEnvironmentSelection;
-use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_path_uri::PathConvention;
-use codex_utils_path_uri::PathUri;
->>>>>>> upstream/main
 use futures::StreamExt;
 use std::io;
 use std::time::Duration;

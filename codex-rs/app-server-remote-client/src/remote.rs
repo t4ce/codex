@@ -40,16 +40,9 @@ use codex_app_server_protocol::RequestId;
 use codex_app_server_protocol::Result as JsonRpcResult;
 use codex_app_server_protocol::ServerNotification;
 use codex_app_server_protocol::ServerRequest;
-<<<<<<< HEAD:codex-rs/app-server-client/src/remote.rs
-use codex_app_server_transport::WEBSOCKET_COMPRESSION_HEADER;
-use codex_app_server_transport::ZSTD_STREAM_PROTOCOL;
-use codex_network_foundation::ensure_rustls_crypto_provider;
-=======
->>>>>>> upstream/main:codex-rs/app-server-remote-client/src/remote.rs
 use codex_uds::UnixStream;
+use codex_network_foundation::ensure_rustls_crypto_provider;
 use codex_utils_paths::absolute_path::AbsolutePathBuf;
-use futures::SinkExt;
-use futures::StreamExt;
 use serde::de::DeserializeOwned;
 use tokio::io::AsyncRead;
 use tokio::io::AsyncWrite;

@@ -1,7 +1,7 @@
 //! Converts headers in Responses event payloads to HTTP headers.
 //! Invalid names and unsupported or invalid values are ignored.
 
-use crate::common::ResponseEvent;
+use crate::api::common::ResponseEvent;
 use http::HeaderMap;
 use http::HeaderName;
 use http::HeaderValue;

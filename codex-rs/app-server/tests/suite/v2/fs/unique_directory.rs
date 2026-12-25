@@ -6,7 +6,7 @@ use anyhow::Result;
 use app_test_support::TestAppServer;
 use codex_app_server_protocol::FsCreateUniqueDirectoryResponse;
 use codex_app_server_protocol::RequestId;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use pretty_assertions::assert_eq;
 use serde_json::Value;
 use serde_json::json;

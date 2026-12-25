@@ -344,14 +344,9 @@ impl FileAuthStorage {
     }
 
     /// Attempt to read and parse the `auth.json` file in the given `CODEX_HOME` directory.
-<<<<<<< HEAD
-    /// Returns the full AuthDotJson structure.
-    pub(super) fn try_read_auth_json(&self, auth_file: &Path) -> std::io::Result<AuthDotJson> {
+    fn read_record<T: serde::de::DeserializeOwned>(&self, auth_file: &Path) -> std::io::Result<T> {
         #[cfg(target_os = "trueos")]
         storage_file::assert_private_path(auth_file)?;
-=======
-    fn read_record<T: serde::de::DeserializeOwned>(&self, auth_file: &Path) -> std::io::Result<T> {
->>>>>>> upstream/main
         let mut file = File::open(auth_file)?;
         let mut contents = String::new();
         file.read_to_string(&mut contents)?;

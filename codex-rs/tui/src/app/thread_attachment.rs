@@ -27,7 +27,7 @@ pub(crate) enum PreparedAttachment {
     Live(Box<AppServerStartedThread>),
     ReplayOnly {
         thread: Box<Thread>,
-        cwd: Option<codex_utils_path_uri::PathUri>,
+        cwd: Option<codex_utils_paths::path_uri::PathUri>,
         read_only: Option<ReadOnlyThread>,
     },
 }

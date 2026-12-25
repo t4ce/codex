@@ -15,12 +15,9 @@ use codex_protocol::error::EnvVarError;
 use codex_protocol::error::Result;
 use codex_protocol::openai_models::InputModality;
 use codex_protocol::openai_models::ModelsResponse;
-<<<<<<< HEAD
 use codex_protocol::openai_models::ToolMode;
 use codex_transport::api::Provider;
 use codex_transport::api::SharedAuthProvider;
-=======
->>>>>>> upstream/main
 
 use crate::ProviderCapabilities;
 use crate::RemoteCompactionSupport;

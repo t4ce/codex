@@ -9,7 +9,7 @@ use std::path::Path;
 use clap::Args;
 use codex_core::config::McpLaunchCwds;
 use codex_plugin::PluginId;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
 
 /// Launch options for stdio servers in this app-server process.
 #[derive(Args, Debug, Clone, Default, PartialEq, Eq)]

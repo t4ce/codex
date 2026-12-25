@@ -1,17 +1,9 @@
-<<<<<<< HEAD:codex-rs/utils/paths/src/path_uri/api_path_string.rs
 use crate::absolute_path::AbsolutePathBuf;
+use crate::path_uri::EnvironmentPathUri;
 use crate::path_uri::PathConvention;
 use crate::path_uri::PathUri;
 use crate::path_uri::PathUriParseError;
 use crate::path_uri::is_windows_separator_byte;
-=======
-use crate::EnvironmentPathUri;
-use crate::PathConvention;
-use crate::PathUri;
-use crate::PathUriParseError;
-use crate::is_windows_separator_byte;
-use codex_utils_absolute_path::AbsolutePathBuf;
->>>>>>> upstream/main:codex-rs/utils/path-uri/src/api_path_string.rs
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Serialize;

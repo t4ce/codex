@@ -6,7 +6,7 @@ use super::DatabaseKind;
 use super::JournalModePolicy;
 use super::SqliteConfig;
 #[cfg(windows)]
-use codex_utils_path::windows_private;
+use codex_utils_paths::path::windows_private;
 use sqlx::SqlitePool;
 use std::fs;
 use std::io;
@@ -45,7 +45,7 @@ impl PrivateDbPath {
         // Ancestor junctions can change while SQLite is opening additional connections.
         // Validate and open every file under the same directory pinned by the guard.
         #[cfg(windows)]
-        let path = codex_utils_path::normalize_for_native_workdir(
+        let path = codex_utils_paths::path::normalize_for_native_workdir(
             directory.join(path.file_name().ok_or(io::ErrorKind::InvalidInput)?),
         );
         #[cfg(unix)]

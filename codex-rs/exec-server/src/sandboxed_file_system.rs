@@ -1,12 +1,8 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use codex_exec_server_protocol::JSONRPCErrorError;
-<<<<<<< HEAD
-use codex_utils_paths::path_uri::PathUri;
-=======
 use codex_file_system::metadata_batch_fits;
-use codex_utils_path_uri::PathUri;
->>>>>>> upstream/main
+use codex_utils_paths::path_uri::PathUri;
 use tokio::io;
 use tokio_util::io::ReaderStream;
 

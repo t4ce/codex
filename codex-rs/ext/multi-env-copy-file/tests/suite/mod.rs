@@ -9,8 +9,8 @@ use codex_features::Feature;
 use codex_protocol::protocol::EnvironmentConfigState;
 use codex_protocol::protocol::EventMsg;
 use codex_protocol::user_input::UserInput;
-use codex_utils_path_uri::PathConvention;
-use codex_utils_path_uri::PathUri;
+use codex_utils_paths::path_uri::PathConvention;
+use codex_utils_paths::path_uri::PathUri;
 use core_test_support::AnswerPrompt;
 use core_test_support::responses::ev_assistant_message;
 use core_test_support::responses::ev_completed;
@@ -288,7 +288,7 @@ async fn copy_file_uses_each_environments_permissions(use_grants: bool) -> Resul
     use codex_protocol::protocol::TurnEnvironmentSelections;
     use codex_protocol::request_permissions::PermissionGrantScope;
     use codex_protocol::request_permissions::RequestPermissionsResponse;
-    use codex_utils_absolute_path::AbsolutePathBuf;
+    use codex_utils_paths::absolute_path::AbsolutePathBuf;
     use core_test_support::exec_server::ExecServerProcess;
 
     let source_executor = ExecServerProcess::start().await?;

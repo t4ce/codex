@@ -6,7 +6,7 @@ use codex_config::TomlValue;
 use codex_core::config::Config;
 use codex_features::Feature;
 use codex_hooks::HookListEntry;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use serde_json::Value;
 use serde_json::json;
 use std::fs;

@@ -5,6 +5,7 @@ mod telemetry;
 
 pub use crate::client::provider::Provider;
 pub use crate::client::provider::RetryConfig;
+pub use crate::client::provider::is_azure_provider_name;
 pub use crate::client::retry::RetryOn;
 pub use crate::client::retry::RetryOperation;
 pub use crate::client::retry::RetryPolicy;

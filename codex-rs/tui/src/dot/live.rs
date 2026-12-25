@@ -206,7 +206,7 @@ async fn listen(
     let mut retry = tokio::time::interval(Duration::from_secs(5));
     retry.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let leases = futures::stream::unfold(
-        (None::<codex_http_client::HttpResponse>, retry),
+        (None::<codex_transport::http::HttpResponse>, retry),
         |(lease, mut retry)| async move {
             if let Some(mut response) = lease {
                 while let Ok(Some(_)) = response.chunk().await {}

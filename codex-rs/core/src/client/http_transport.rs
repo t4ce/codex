@@ -1,11 +1,11 @@
 //! Scope the routing token and HTTP pool to one owner and turn. Rebuild and sign every request.
 
 use super::CurrentClientSetup;
-use codex_api::ReqwestTransport;
-use codex_http_client::ClientRouteClass;
-use codex_http_client::HttpClient;
-use codex_http_client::HttpClientFactory;
-use codex_http_client::HttpClientReuseKey;
+use codex_transport::api::ReqwestTransport;
+use codex_transport::http::ClientRouteClass;
+use codex_transport::http::HttpClient;
+use codex_transport::http::HttpClientFactory;
+use codex_transport::http::HttpClientReuseKey;
 use codex_login::AuthOwner;
 use codex_login::default_client::ClientRedirectPolicy;
 use codex_login::default_client::create_client_for_route_with_settings;

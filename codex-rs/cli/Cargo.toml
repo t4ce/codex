@@ -68,7 +68,7 @@ unwrap_used = "deny"
 [features]
 # The TRUEOS packer selects this feature and disables Cargo default features.
 # Installation/update management is omitted; local sessions use the embedded server.
-trueos-blueprint = ["sh3", "nopowersh", "voice", "googleauth"]
+trueos-blueprint = ["sh3", "nopowersh", "voice", "googleauth", "deepseek"]
 nopowersh = ["codex-shell-command/nopowersh"]
 # Select the native Shell3 command-session backend on TRUEOS.
 sh3 = ["codex-utils-pty/sh3"]
@@ -81,6 +81,8 @@ local-models = ["codex-tui/local-models", "codex-exec/local-models"]
 voice = ["codex-core/voice", "codex-tui/voice"]
 # TRUEOS: Google Gemini provider and TUI sign-in.
 googleauth = ["codex-core/googleauth", "codex-tui/googleauth"]
+# TRUEOS: built-in DeepSeek Responses provider.
+deepseek = ["codex-model-provider/deepseek"]
 external-agent-imports = ["codex-app-server/external-agent-imports"]
 external-reporting = ["codex-core/external-reporting", "codex-app-server/external-reporting"]
 
@@ -143,7 +145,6 @@ codex-utils-redacted-string = { workspace = true }
 codex-websocket-auth = { workspace = true }
 crossterm = { version = "0.29.0", features = ["event-stream"] }
 codex-uds = { workspace = true }
-codex-utils-path = { workspace = true }
 filedescriptor = "0.8.3"
 futures = { workspace = true }
 http = { workspace = true }

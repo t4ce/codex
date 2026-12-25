@@ -19,22 +19,14 @@ use crate::store::error_context_sub_error_type;
 use crate::store::migrate_staged_commands;
 use crate::store::replace_remote_plugin_root;
 use crate::store::validate_plugin_version_segment;
-<<<<<<< HEAD:codex-rs/core-plugins/src/remote_bundle.rs
-use codex_plugin::PluginId;
-use codex_plugin::PluginIdError;
-use codex_transport::http::HttpResponse;
-use codex_transport::http::RouteAwareRequestError;
-use codex_utils_paths::absolute_path::AbsolutePathBuf;
-=======
 use crate::store::validated_install_manifest;
 use codex_core_plugin_common::installed::MAX_REMOTE_PLUGIN_ID_BYTES;
 use codex_core_plugin_common::plugin_id::PluginId;
 use codex_core_plugin_common::plugin_id::PluginIdError;
-use codex_http_client::HttpResponse;
-use codex_http_client::RouteAwareRequestError;
 use codex_login::CodexAuth;
-use codex_utils_absolute_path::AbsolutePathBuf;
->>>>>>> upstream/main:codex-rs/plugin-materialization/src/remote_bundle.rs
+use codex_transport::http::HttpResponse;
+use codex_transport::http::RouteAwareRequestError;
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use codex_utils_plugins::AGENT_PLUGIN_MANIFEST_RELATIVE_PATH;
 use codex_utils_plugins::AgentPluginSchemaStatus;
 use codex_utils_plugins::agent_plugin_schema_status;

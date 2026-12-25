@@ -523,6 +523,7 @@ impl SqliteConfig {
             DbKind::Memories => ("db.memories.open", "db.memories.migrate"),
             DbKind::Queue => ("db.queue.open", "db.queue.migrate"),
             DbKind::ThreadHistory => ("db.open", "db.migrate"),
+            DbKind::RolloutImages => ("db.rollout_images.open", "db.rollout_images.migrate"),
         };
         let startup_open = codex_startup_timing::span(startup_open);
         let started = Instant::now();

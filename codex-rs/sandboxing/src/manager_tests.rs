@@ -607,7 +607,7 @@ async fn inherited_terminal_preserves_native_linux_helper_and_uses_its_dispatch_
 async fn native_launch_preserves_borrowed_proxy_credentials() -> anyhow::Result<()> {
     use codex_network_proxy::CREDENTIAL_BROKER_ACTIVE_ENV_KEY;
     use codex_network_proxy::ManagedProxyRouting;
-    use codex_utils_path_uri::Platform;
+    use codex_utils_paths::path_uri::Platform;
 
     let proxy = test_network_proxy(
         ManagedProxyRouting::SharedIngress,
@@ -961,7 +961,7 @@ async fn test_network_proxy(
     use codex_network_proxy::NetworkProxyState;
     use codex_network_proxy::RemoteNetworkProxyConfig;
     use codex_network_proxy::RemoteNetworkProxyLaunchConfig;
-    use codex_utils_path_uri::Platform;
+    use codex_utils_paths::path_uri::Platform;
 
     let mut config = RemoteNetworkProxyConfig::from_effective_config(&NetworkProxyConfig {
         enabled: true,
@@ -1081,7 +1081,7 @@ async fn borrowed_proxy_child() -> anyhow::Result<()> {
         .replace_config_state(codex_network_proxy::ConfigState::new(
             config,
             Default::default(),
-            codex_utils_path_uri::Platform::native(),
+            codex_utils_paths::path_uri::Platform::native(),
         )?)
         .await?;
     let without_ca = transform(env, None)?;

@@ -1,15 +1,15 @@
 //! Generates Cloud titles with the Cloud account's routing and no agent tools.
 
-use codex_api::Compression;
-use codex_api::ReqwestTransport;
-use codex_api::ResponseEvent;
-use codex_api::ResponsesClient;
-use codex_api::SharedAuthProvider;
-use codex_api::create_text_param_for_request;
-use codex_http_client::ClientRouteClass;
-use codex_http_client::HttpClientFactory;
-use codex_http_client::RouteAwareClientPool;
-use codex_http_client::is_allowed_chatgpt_host;
+use codex_transport::api::Compression;
+use codex_transport::api::ReqwestTransport;
+use codex_transport::api::ResponseEvent;
+use codex_transport::api::ResponsesClient;
+use codex_transport::api::SharedAuthProvider;
+use codex_transport::api::create_text_param_for_request;
+use codex_transport::http::ClientRouteClass;
+use codex_transport::http::HttpClientFactory;
+use codex_transport::http::RouteAwareClientPool;
+use codex_transport::http::is_allowed_chatgpt_host;
 use codex_login::CodexAuth;
 use codex_login::default_client::add_originator_header;
 use codex_login::default_client::get_codex_user_agent;
@@ -132,12 +132,12 @@ impl CloudTitleClient {
                 Some("us_cr") => Some("us_cr"),
                 _ => return Err(eyre!("invalid Cloud title routing override")),
             };
-            let mut provider = codex_api::Provider {
+            let mut provider = codex_transport::api::Provider {
                 name: "OpenAI".to_string(),
                 base_url,
                 query_params: None,
                 headers: Default::default(),
-                retry: codex_api::RetryConfig {
+                retry: codex_transport::api::RetryConfig {
                     max_attempts: 0,
                     base_delay: Duration::ZERO,
                     retry_429: false,

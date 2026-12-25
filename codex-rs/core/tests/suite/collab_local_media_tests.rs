@@ -87,7 +87,7 @@ async fn collaboration_local_media_obeys_sender_read_and_size_limits() -> Result
     use codex_protocol::permissions::FileSystemSandboxEntry;
     use codex_protocol::permissions::FileSystemSandboxPolicy;
     use codex_protocol::permissions::NetworkSandboxPolicy;
-    use codex_utils_path_uri::PathUri;
+    use codex_utils_paths::path_uri::PathUri;
 
     core_test_support::skip_if_remote!(Ok(()), "creates a host-local symlink to the denied canary");
     skip_if_no_network!(Ok(()));

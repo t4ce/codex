@@ -10,14 +10,14 @@ use codex_transport::api::GeminiClient as ApiGeminiClient;
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn stream_gemini(
     client: &ModelClient,
-    prompt: &Prompt,
+    prompt: &Arc<Prompt>,
     model_info: &ModelInfo,
     session_telemetry: &SessionTelemetry,
     effort: Option<ReasoningEffortConfig>,
     summary: ReasoningSummaryConfig,
     responses_metadata: &CodexResponsesMetadata,
     inference_trace: &InferenceTraceContext,
-) -> Result<ResponseStream> {
+) -> Result<OpenedModelResponse> {
     let path = ApiGeminiClient::<ReqwestTransport>::path_for_model(&model_info.slug);
     let mut refreshed_after_unauthorized = false;
     loop {
@@ -48,6 +48,7 @@ pub(super) async fn stream_gemini(
             responses_metadata,
             /*include_internal*/ false,
         )?;
+        let history_ids = inference_trace.stripped_output_ids(&request.input);
         client.prepare_response_items_for_request(&mut request.input);
         let request_session_telemetry = session_telemetry_for_request(session_telemetry, &request);
 
@@ -63,21 +64,30 @@ pub(super) async fn stream_gemini(
         );
 
         let inference_trace_attempt = inference_trace.start_attempt();
-        inference_trace_attempt.record_started(&request);
+        let outgoing = serde_json::to_vec(&request)
+            .map_err(|error| client.state.provider.map_api_error(ApiError::Stream(error.to_string())))?;
+        inference_trace_attempt.record_started(
+            outgoing,
+            client.prepared_prompt_for_trace(&inference_trace_attempt, prompt),
+            history_ids,
+            || Ok(None),
+        );
         let api_auth = client_setup.api_auth.clone();
         let gemini = ApiGeminiClient::new(transport, client_setup.api_provider, api_auth.clone())
             .with_telemetry(Some(request_telemetry), Some(sse_telemetry));
 
         match gemini.stream_request(&request, ApiHeaderMap::new()).await {
             Ok(stream) => {
-                return Ok(map_response_stream(
+                return Ok(OpenedModelResponse {
                     stream,
-                    request_session_telemetry,
-                    inference_trace_attempt,
-                    &client.state,
+                    wait_for_output: false,
+                    telemetry: request_session_telemetry,
+                    trace: inference_trace_attempt,
+                    client: Arc::clone(&client.state),
                     interceptors,
-                    /*last_response_tx*/ None,
-                ));
+                    continuation: None,
+                    http_completed: None,
+                });
             }
             Err(ApiError::Transport(transport_error))
                 if !refreshed_after_unauthorized

@@ -73,7 +73,7 @@ fn snapshots() {
 fn permission_description_survives_unresolvable_workspace_metadata() -> anyhow::Result<()> {
     use codex_protocol::permissions::FileSystemPolicyProjection;
     use codex_protocol::permissions::NetworkSandboxPolicy;
-    use codex_utils_absolute_path::AbsolutePathBuf;
+    use codex_utils_paths::absolute_path::AbsolutePathBuf;
 
     let temp = tempfile::tempdir()?;
     let cwd = temp.path().canonicalize()?;

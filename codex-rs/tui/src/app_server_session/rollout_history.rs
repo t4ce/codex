@@ -27,8 +27,8 @@ use codex_app_server_protocol::TurnItemsView;
 use codex_app_server_protocol::TurnsPage;
 use codex_config::ConfigLayerSource;
 use codex_protocol::ThreadId;
-use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_path_uri::LegacyAppPathString;
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
+use codex_utils_paths::path_uri::LegacyAppPathString;
 use color_eyre::eyre::Result;
 use tokio_util::task::AbortOnDropHandle;
 
@@ -327,7 +327,7 @@ impl AppServerSession {
     ) -> Result<AppServerStartedThread> {
         if self.thread_params_mode().settings_owner() == ThreadSettingsOwner::Client {
             self.thread_tool_transport()
-                .check_namespace(&self.request_handle, &config.cwd)
+                .check_namespace(&self.request_handle, &config)
                 .await?;
         }
         let mut launch = super::LaunchOverrides::for_session(&config, self.thread_params_mode());

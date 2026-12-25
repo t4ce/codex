@@ -21,16 +21,10 @@ use codex_plugin::bundled_hook_app_connector_id;
 use codex_plugin::is_allowlisted_bundled_cleanup_hook;
 use codex_protocol::hooks::MAX_MCP_HOOK_CONTEXT_TOKENS;
 use codex_protocol::protocol::HookEventName;
-<<<<<<< HEAD
+use codex_protocol::protocol::HookHandlerType;
 use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use codex_utils_paths::path_uri::PathConvention;
 use codex_utils_paths::path_uri::PathUri;
-=======
-use codex_protocol::protocol::HookHandlerType;
-use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_path_uri::PathConvention;
-use codex_utils_path_uri::PathUri;
->>>>>>> upstream/main
 use serde::Deserialize;
 use serde::Serialize;
 

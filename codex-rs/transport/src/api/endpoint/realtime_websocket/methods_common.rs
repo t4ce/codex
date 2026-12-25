@@ -1,4 +1,3 @@
-<<<<<<< HEAD:codex-rs/transport/src/api/endpoint/realtime_websocket/methods_common.rs
 use crate::api::endpoint::realtime_websocket::methods_frameless_bidi::delegation_context_append_message as frameless_delegation_context_append_message;
 use crate::api::endpoint::realtime_websocket::methods_frameless_bidi::session_context_append_message as frameless_session_context_append_message;
 use crate::api::endpoint::realtime_websocket::methods_frameless_bidi::session_json as frameless_session_json;
@@ -16,28 +15,7 @@ use crate::api::endpoint::realtime_websocket::protocol::RealtimeOutboundMessage;
 use crate::api::endpoint::realtime_websocket::protocol::RealtimeOutputModality;
 use crate::api::endpoint::realtime_websocket::protocol::RealtimeSessionConfig;
 use crate::api::endpoint::realtime_websocket::protocol::RealtimeSessionMode;
-use crate::api::endpoint::realtime_websocket::protocol::RealtimeVoice;
 use crate::api::endpoint::realtime_websocket::protocol::RealtimeWireAdapter;
-=======
-use crate::endpoint::realtime_websocket::methods_frameless_bidi::delegation_context_append_message as frameless_delegation_context_append_message;
-use crate::endpoint::realtime_websocket::methods_frameless_bidi::session_context_append_message as frameless_session_context_append_message;
-use crate::endpoint::realtime_websocket::methods_frameless_bidi::session_json as frameless_session_json;
-use crate::endpoint::realtime_websocket::methods_frameless_bidi::session_update_message as frameless_session_update_message;
-use crate::endpoint::realtime_websocket::methods_v1::conversation_handoff_append_message as v1_conversation_handoff_append_message;
-use crate::endpoint::realtime_websocket::methods_v1::conversation_item_create_message as v1_conversation_item_create_message;
-use crate::endpoint::realtime_websocket::methods_v1::session_update_session as v1_session_update_session;
-use crate::endpoint::realtime_websocket::methods_v1::websocket_intent as v1_websocket_intent;
-use crate::endpoint::realtime_websocket::methods_v2::conversation_function_call_output_message as v2_conversation_function_call_output_message;
-use crate::endpoint::realtime_websocket::methods_v2::conversation_item_create_message as v2_conversation_item_create_message;
-use crate::endpoint::realtime_websocket::methods_v2::session_update_session as v2_session_update_session;
-use crate::endpoint::realtime_websocket::methods_v2::websocket_intent as v2_websocket_intent;
-use crate::endpoint::realtime_websocket::protocol::RealtimeContextAppendChannel;
-use crate::endpoint::realtime_websocket::protocol::RealtimeOutboundMessage;
-use crate::endpoint::realtime_websocket::protocol::RealtimeOutputModality;
-use crate::endpoint::realtime_websocket::protocol::RealtimeSessionConfig;
-use crate::endpoint::realtime_websocket::protocol::RealtimeSessionMode;
-use crate::endpoint::realtime_websocket::protocol::RealtimeWireAdapter;
->>>>>>> upstream/main:codex-rs/codex-api/src/endpoint/realtime_websocket/methods_common.rs
 use codex_protocol::protocol::ConversationTextParams;
 use codex_protocol::protocol::ConversationTextRole;
 use serde_json::Result as JsonResult;

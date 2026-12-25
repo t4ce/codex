@@ -86,9 +86,9 @@ use codex_protocol::config_types::ApprovalsReviewer;
 use codex_protocol::config_types::SandboxMode;
 use codex_protocol::config_types::TrustLevel;
 use codex_protocol::protocol::AskForApproval;
-use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_absolute_path::AbsolutePathBufGuard;
-use codex_utils_path_uri::PathUri;
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
+use codex_utils_paths::absolute_path::AbsolutePathBufGuard;
+use codex_utils_paths::path_uri::PathUri;
 use dunce::canonicalize as normalize_path;
 use futures::StreamExt;
 use serde::Deserialize;
@@ -256,11 +256,20 @@ pub async fn load_config_layers_state(
             )
         })?;
         ConfigLayerEntry::new(
-            ConfigLayerSource::PackagedDefaults { file: file.clone() },
+            ConfigLayerSource::PackagedDefaults {
+                file: Some(file.clone()),
+            },
             resolve_layer_paths(config, base_dir, overrides.feature_policy)?,
         )
     } else {
-        let file = AbsolutePathBuf::from_absolute_path(std::env::current_exe()?)?;
+        // Blueprint modules have no executable filesystem path. Embedded defaults
+        // retain their raw source and CODEX_HOME resolution base independently.
+        #[cfg(target_os = "trueos")]
+        let file = None;
+        #[cfg(not(target_os = "trueos"))]
+        let file = Some(AbsolutePathBuf::from_absolute_path(
+            std::env::current_exe()?,
+        )?);
         let raw_toml = include_str!("../../defaults.toml");
         let config = toml::from_str(raw_toml).map_err(|error| {
             io::Error::new(

@@ -8,7 +8,7 @@ use crate::manager::launch::LinuxBinding;
 use codex_network_proxy::ManagedNetworkSandboxContext;
 #[cfg(any(target_os = "linux", test))]
 use codex_protocol::models::PermissionProfile;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use std::ffi::OsStr;
 use std::path::Path;
 
@@ -218,7 +218,7 @@ impl SandboxBackend for Linux<'_> {
             .and_then(|binding| binding.command_cwd.take());
         #[cfg(unix)]
         let cwd = if let Some(bound) = &bound_cwd {
-            exec.cwd = codex_utils_path_uri::PathUri::from_abs_path(&bound.path);
+            exec.cwd = codex_utils_paths::path_uri::PathUri::from_abs_path(&bound.path);
             &bound.path
         } else {
             cwd

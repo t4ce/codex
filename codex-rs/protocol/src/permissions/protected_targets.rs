@@ -2,8 +2,8 @@
 
 use super::FileSystemPolicyProjection;
 use crate::protocol::WritableRoot;
-use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_path_uri::PathUri;
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
+use codex_utils_paths::path_uri::PathUri;
 #[cfg(target_os = "macos")]
 use std::collections::BTreeSet;
 use std::fs;

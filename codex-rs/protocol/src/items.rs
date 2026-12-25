@@ -40,9 +40,9 @@ use crate::user_input::ByteRange;
 use crate::user_input::TextElement;
 use crate::user_input::UserInput;
 use codex_extension_items::ExtensionItem;
-use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_path_uri::LegacyAppPathString;
-use codex_utils_path_uri::PathUri;
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
+use codex_utils_paths::path_uri::LegacyAppPathString;
+use codex_utils_paths::path_uri::PathUri;
 use quick_xml::de::from_str as from_xml_str;
 use quick_xml::se::to_string as to_xml_string;
 use schemars::JsonSchema;
@@ -507,7 +507,7 @@ pub struct FileChangeItem {
     /// The patch's selected environment and cwd, captured when the tool runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub environment_cwd: Option<codex_utils_path_uri::RegisteredPath>,
+    pub environment_cwd: Option<codex_utils_paths::path_uri::RegisteredPath>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub status: Option<PatchApplyStatus>,

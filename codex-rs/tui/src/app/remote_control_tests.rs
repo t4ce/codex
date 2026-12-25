@@ -97,10 +97,11 @@ async fn rc_from_cloud_uses_only_the_parked_local_daemon() {
     let mut settings = app.backend_settings();
     settings.target = AppServerTarget::LocalDaemon {
         endpoint: crate::RemoteAppServerEndpoint::UnixSocket {
-            socket_path: codex_utils_absolute_path::AbsolutePathBuf::relative_to_current_dir(
-                "codex.sock",
-            )
-            .unwrap(),
+            socket_path:
+                codex_utils_paths::absolute_path::AbsolutePathBuf::relative_to_current_dir(
+                    "codex.sock",
+                )
+                .unwrap(),
         },
         allow_embedded_fallback: false,
     };

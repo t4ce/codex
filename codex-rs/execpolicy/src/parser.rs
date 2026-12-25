@@ -1,9 +1,5 @@
-<<<<<<< HEAD
-use codex_utils_paths::absolute_path::AbsolutePathBuf;
-=======
 use crate::error::error_location_from_file_span;
-use codex_utils_absolute_path::AbsolutePathBuf;
->>>>>>> upstream/main
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use multimap::MultiMap;
 use starlark::any::ProvidesStaticType;
 use starlark::environment::GlobalsBuilder;

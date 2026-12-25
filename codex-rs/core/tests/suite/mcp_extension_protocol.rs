@@ -8,7 +8,7 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use codex_api::AuthError;
+use codex_transport::api::AuthError;
 use codex_config::McpServerConfig;
 use codex_config::types::OAuthCredentialsStoreMode;
 use codex_core::GuardianMcpHandoffRecipient;

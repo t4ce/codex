@@ -9,7 +9,7 @@ use crate::ConfigLayerSource;
 use crate::TomlValue;
 use crate::loader::LayerOptions;
 use crate::loader::resolve_layer_paths;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use serde::Deserialize;
 use serde::Serialize;
 use std::fmt;

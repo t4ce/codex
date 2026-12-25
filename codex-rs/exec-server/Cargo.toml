@@ -35,7 +35,6 @@ codex-config = { workspace = true }
 codex-core-plugin-common = { workspace = true }
 codex-login = { workspace = true }
 codex-model-provider = { workspace = true }
-codex-transport = { workspace = true }
 codex-exec-server-protocol = { workspace = true }
 codex-file-system = { workspace = true }
 codex-file-watcher = { workspace = true }
@@ -47,8 +46,6 @@ codex-sandboxing = { workspace = true }
 codex-shell-command = { workspace = true }
 codex-skills = { workspace = true }
 codex-utils-paths = { workspace = true }
-codex-utils-home-dir = { workspace = true }
-codex-utils-path = { workspace = true }
 codex-utils-pty = { workspace = true }
 codex-utils-redacted-string = { workspace = true }
 codex-network-foundation = { workspace = true }
@@ -126,5 +123,5 @@ tracing-subscriber = { workspace = true }
 wiremock = { workspace = true }
 
 [target.'cfg(target_os = "trueos")'.dependencies]
-trueos-v = { package = "v", path = "../../../TRUEOS-Blueprints/crates/trueos-v" }
+trueos-v = { package = "v", path = "../../../TRUEOS-V" }
 infer = { path = "../../../TRUEOS/vendor/infer", default-features = false }

@@ -9,7 +9,7 @@ use codex_protocol::protocol::UserMessageEvent;
 use codex_rollout::ARCHIVED_SESSIONS_SUBDIR;
 use codex_rollout::RolloutImageOwner;
 use codex_rollout::RolloutItem;
-use codex_utils_absolute_path::test_support::PathExt;
+use codex_utils_paths::absolute_path::test_support::PathExt;
 use std::sync::Arc;
 use uuid::Uuid;
 

@@ -32,19 +32,12 @@ use codex_tui::AppExitInfo;
 use codex_tui::Cli as TuiCli;
 use codex_tui::ExitReason;
 use codex_tui::UpdateAction;
-<<<<<<< HEAD
+use codex_tui::resolve_remote_endpoint;
 use codex_utils_cli::CliConfigOverrides;
 use codex_utils_cli::ProfileV2Name;
 use codex_utils_cli::SharedCliOptions;
 use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use std::collections::HashSet;
-=======
-use codex_tui::resolve_remote_endpoint;
-use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_cli::CliConfigOverrides;
-use codex_utils_cli::ProfileV2Name;
-use codex_utils_cli::SharedCliOptions;
->>>>>>> upstream/main
 use std::io::IsTerminal;
 use std::io::Write;
 use std::path::PathBuf;
@@ -209,13 +202,10 @@ enum Subcommand {
     Completion(CompletionCommand),
 
     /// Update Codex to the latest version.
-<<<<<<< HEAD
-    #[cfg(feature = "install-update")]
-=======
     ///
     /// If automatic updates are enabled, this also updates the managed background
     /// server. Restarting the server may interrupt active or queued work.
->>>>>>> upstream/main
+    #[cfg(feature = "install-update")]
     Update,
 
     /// Diagnose local Codex installation, config, auth, and runtime health.
@@ -918,12 +908,8 @@ fn resolve_windows_update_command_from_path(
         .ok_or_else(|| anyhow::anyhow!("could not find update command `{command}` on PATH"))
 }
 
-<<<<<<< HEAD
 #[cfg(feature = "install-update")]
-fn run_update_command() -> anyhow::Result<()> {
-=======
 async fn run_update_command(root_config_overrides: &CliConfigOverrides) -> anyhow::Result<()> {
->>>>>>> upstream/main
     #[cfg(debug_assertions)]
     {
         let _ = root_config_overrides;
@@ -943,7 +929,10 @@ async fn run_update_command(root_config_overrides: &CliConfigOverrides) -> anyho
     }
 }
 
-#[cfg(any(not(debug_assertions), all(test, unix)))]
+#[cfg(all(
+    feature = "install-update",
+    any(not(debug_assertions), all(test, unix))
+))]
 async fn update_cli_and_daemon(
     action: UpdateAction,
     root_config_overrides: &CliConfigOverrides,
@@ -1136,10 +1125,7 @@ fn main() -> anyhow::Result<()> {
     // arg0_dispatch strips the credential before any helpers or threads start.
     let resume_token = std::env::var(codex_arg0::TERMINAL_RESUME_TOKEN_ENV).ok();
     let remote_control_disabled = codex_app_server::take_remote_control_disabled_env();
-<<<<<<< HEAD
     let result = arg0_dispatch_or_else(move |arg0_paths: Arg0DispatchPaths| async move {
-=======
-    arg0_dispatch_or_else(move |arg0_paths: Arg0DispatchPaths| async move {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         if std::env::args_os().nth(1).as_deref()
             == Some(std::ffi::OsStr::new("--codex-run-as-sandbox-launcher"))
@@ -1151,7 +1137,6 @@ fn main() -> anyhow::Result<()> {
             return codex_cli::shared_sandbox_launcher::run(arg0_paths.codex_linux_sandbox_exe)
                 .await;
         }
->>>>>>> upstream/main
         // Finish polling the large subcommand dispatcher before polling interactive TUI events.
         let dispatch = dispatch_cli(arg0_paths, remote_control_disabled, resume_token);
         if let Some(tui) = Box::pin(dispatch).await? {
@@ -1181,7 +1166,6 @@ async fn dispatch_cli(
     remote_control_disabled: bool,
     resume_token: Option<String>,
 ) -> anyhow::Result<Option<impl Future<Output = anyhow::Result<()>>>> {
-<<<<<<< HEAD
     codex_arg0::startup_timing::mark("cli_begin");
     #[cfg(target_os = "trueos")]
     codex_arg0::startup_timing::measure(
@@ -1190,7 +1174,7 @@ async fn dispatch_cli(
     )
     .await
     .map_err(anyhow::Error::msg)?;
-=======
+
     let mut cli = config_override_args::try_parse_from(std::env::args_os())
         .unwrap_or_else(|error| error.exit());
     if (cli.interactive.cloud.enabled || cli.interactive.cloud.environment.is_some())
@@ -1216,25 +1200,19 @@ async fn dispatch_cli(
         Ok(())
     };
     config_override_args::expand_flags(&mut cli)?;
->>>>>>> upstream/main
     let MultitoolCli {
         config_overrides: mut root_config_overrides,
         feature_toggles: _,
         remote,
         mut interactive,
         subcommand,
-<<<<<<< HEAD
-    } = config_override_args::try_parse_from(std::env::args_os())
-        .unwrap_or_else(|error| error.exit());
+    } = cli;
 
     #[cfg(not(feature = "install-update"))]
     if subcommand.is_none() && remote.remote.is_none() {
         // A bare Blueprint launch uses the embedded server, not an installed daemon package.
         interactive.no_daemon = true;
     }
-=======
-    } = cli;
->>>>>>> upstream/main
     // Retain the launch target through TUI exit, even if a launcher changes selection.
     let daemon_cli_executable = arg0_paths
         .codex_self_exe
@@ -2775,7 +2753,6 @@ async fn run_interactive_tui(
             return Ok(AppExitInfo::fatal("stdout is not a terminal"));
         }
     }
-<<<<<<< HEAD
     let start_tui = || {
         codex_arg0::startup_timing::mark("cli_entering_tui");
         codex_tui::run_main(
@@ -2786,17 +2763,46 @@ async fn run_interactive_tui(
         )
     };
     run_tui_with_recovery(start_tui, remote_auth_token_env.as_deref()).await
-=======
-    // Keep the large TUI future out of the CLI dispatcher's stack frame.
-    let result = Box::pin(codex_tui::run_main(
-        interactive,
-        arg0_paths,
-        codex_config::LoaderOverrides::default(),
-        remote_endpoint,
-    ))
-    .await;
-    finish_tui(result, remote_auth_token_env.as_deref())
->>>>>>> upstream/main
+}
+
+async fn run_tui_with_recovery<F, Fut>(
+    mut start_tui: F,
+    remote_auth_token_env: Option<&str>,
+) -> std::io::Result<AppExitInfo>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = std::io::Result<AppExitInfo>>,
+{
+    let mut attempted_backups = HashSet::new();
+    loop {
+        // Keep the large TUI future out of the CLI dispatcher's stack frame.
+        let err = match Box::pin(start_tui()).await {
+            Ok(exit_info) => return finish_tui(Ok(exit_info), remote_auth_token_env),
+            Err(err) => err,
+        };
+        let Some(startup_error) = local_state_db::startup_error(&err) else {
+            return Err(err);
+        };
+        if local_state_db::is_locked(startup_error.detail())
+            || !local_state_db::is_auto_backup_recoverable(startup_error)
+        {
+            return finish_tui(Err(err), remote_auth_token_env);
+        }
+        if !attempted_backups.insert(startup_error.database_path().to_path_buf()) {
+            return finish_tui(Err(err), remote_auth_token_env);
+        }
+
+        local_state_db::print_auto_backup_start(startup_error);
+        match local_state_db::backup_files_for_fresh_start(startup_error).await {
+            Ok(backups) => local_state_db::confirm_fresh_start_rebuild(startup_error, &backups)?,
+            Err(backup_err) => {
+                local_state_db::print_diagnostic_guidance(startup_error);
+                return Ok(AppExitInfo::fatal(format!(
+                    "failed to move damaged Codex local database files into a backup folder automatically: {backup_err}"
+                )));
+            }
+        }
+    }
 }
 
 fn finish_tui(

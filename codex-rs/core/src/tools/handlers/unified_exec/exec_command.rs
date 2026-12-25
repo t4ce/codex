@@ -501,7 +501,6 @@ impl CoreToolRuntime for ExecCommandHandler {
     }
 }
 
-<<<<<<< HEAD
 #[cfg(any(target_os = "trueos", test))]
 fn is_local_help_command(command: &str, environment_is_remote: bool) -> bool {
     !environment_is_remote && command.trim() == "help"
@@ -560,7 +559,8 @@ mod local_help_tests {
             assert!(!can_handle_local_help(&args, None));
         }
     }
-=======
+}
+
 fn shell_snapshot_mode_tag(session: &Session) -> (&'static str, &'static str) {
     // Record the configured mode so fallback calls remain in their rollout cohort.
     // This does not indicate whether the command actually used a snapshot.
@@ -572,7 +572,6 @@ fn shell_snapshot_mode_tag(session: &Session) -> (&'static str, &'static str) {
         "disabled"
     };
     ("shell_snapshot_mode", mode)
->>>>>>> upstream/main
 }
 
 fn emit_unified_exec_tty_metric(session_telemetry: &SessionTelemetry, tty: bool) {

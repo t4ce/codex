@@ -94,23 +94,14 @@ fn supports_gateway_catalog(info: &ModelProviderInfo) -> bool {
     let Some(base) = info
         .base_url
         .as_deref()
-        .and_then(|url| codex_http_client::validate_endpoint_url(url, "base_url").ok())
+        .and_then(|url| codex_transport::http::validate_endpoint_url(url, "base_url").ok())
     else {
         return false;
     };
-<<<<<<< HEAD
-    match (
-        codex_transport::http::validate_endpoint_url(base, "base_url"),
-        codex_transport::http::validate_endpoint_url(catalog, "model_catalog_url"),
-    ) {
-        (Ok(base), Ok(catalog)) => base.origin() == catalog.origin(),
-        _ => false,
-=======
     match info.model_catalog_url.as_deref() {
-        Some(url) => codex_http_client::validate_endpoint_url(url, "model_catalog_url")
+        Some(url) => codex_transport::http::validate_endpoint_url(url, "model_catalog_url")
             .is_ok_and(|url| url.origin() == base.origin()),
         None => base.scheme() == "https" && base.query().is_none(),
->>>>>>> upstream/main
     }
 }
 
@@ -313,13 +304,8 @@ impl OpenAiModelsEndpoint {
                 )
                 .await
                 .map_err(|mut error| {
-<<<<<<< HEAD
-                    if self.provider_info.model_catalog_url.is_some()
-                        && let codex_transport::api::ApiError::Transport(TransportError::Http {
-=======
                     if provider_catalog
-                        && let codex_api::ApiError::Transport(TransportError::Http {
->>>>>>> upstream/main
+                        && let codex_transport::api::ApiError::Transport(TransportError::Http {
                             url,
                             headers,
                             body,

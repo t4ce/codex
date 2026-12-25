@@ -278,12 +278,8 @@ mod guardian_checkpoint;
 mod handlers;
 pub(crate) mod inject;
 mod reasoning_effort;
-<<<<<<< HEAD
 mod step_phase_timing;
-mod submission;
-=======
 pub(crate) mod submission;
->>>>>>> upstream/main
 pub(crate) use reasoning_effort::RequestEffortUsage;
 pub(crate) use submission::Submission;
 use submission::SubmissionOp;
@@ -466,13 +462,9 @@ use codex_protocol::turn_input::TurnStartOptions;
 use codex_protocol::user_input::UserInput;
 use codex_skills_extension::HostSkillsService;
 use codex_tools::ToolName;
-<<<<<<< HEAD
-use codex_utils_paths::absolute_path::AbsolutePathBuf;
-=======
 use codex_user_input::LocalImagePreparation;
 use codex_user_input::ResolvedUserInput;
-use codex_utils_absolute_path::AbsolutePathBuf;
->>>>>>> upstream/main
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
 #[cfg(test)]
 use codex_utils_text::stream_parser::ProposedPlanSegment;
 
@@ -938,13 +930,9 @@ impl Session {
         } else {
             instructions
         };
-<<<<<<< HEAD
         #[cfg(target_os = "trueos")]
         tracing::info!(target: "codex_startup", phase = "core_rules_begin", "fresh thread startup");
-        let exec_policy = if isolation == codex_extension_api::SessionIsolation::Isolated {
-=======
         let exec_policy = if isolation != codex_extension_api::SessionIsolation::Inherit {
->>>>>>> upstream/main
             let source_requirements = config
                 .config_layer_stack
                 .requirements()
@@ -1009,10 +997,8 @@ impl Session {
             allow_provider_model_fallback,
         )
         .await?;
-<<<<<<< HEAD
         #[cfg(target_os = "trueos")]
         tracing::info!(target: "codex_startup", phase = "core_model_catalog_done", "fresh thread startup");
-=======
         // A side fork can inherit Persistent from either the parent or the server config.
         // Leave the effort unset so the resolved model supplies its default, if any.
         if matches!(&conversation_history, InitialHistory::Forked(_))
@@ -1039,7 +1025,6 @@ impl Session {
                 config.model_reasoning_effort = Some(alternative.effort.clone());
             }
         }
->>>>>>> upstream/main
         let requested_approvals_reviewer = config
             .requested_approvals_reviewer
             .unwrap_or(config.approvals_reviewer);
@@ -4879,45 +4864,33 @@ impl Session {
         required_servers: &[String],
         required_plugins: &HashSet<String>,
     ) -> CodexResult<Arc<StepContext>> {
-<<<<<<< HEAD
         let timing =
             step_phase_timing::Capture::new(&turn_context.session_telemetry, cancellation_token);
         let mut total = timing.phase("capture");
-        let captured = self
-=======
         let preparation_id = PreparationId::reserve(&turn_context);
-        let (step_context, timing) = self
->>>>>>> upstream/main
+        let captured = self
             .capture_step_context_inner(
                 turn_context,
                 cancellation_token,
                 required_servers,
                 required_plugins,
-<<<<<<< HEAD
+                preparation_id,
                 &timing,
             )
             .await;
-        let step_context = match captured {
-            Ok(step_context) => step_context,
+        let (step_context, preparation_timing) = match captured {
+            Ok(captured) => captured,
             Err(error) => {
                 total.finish(true);
                 return Err(error);
             }
         };
-        timing
-            .run(
-                "retain_context",
-                self.set_last_known_step_context(&step_context),
-            )
-            .await;
+        self.retain_step_context(
+            &step_context,
+            preparation_id.map(|id| (id, &preparation_timing)),
+        )
+        .await;
         total.finish(false);
-=======
-                preparation_id,
-            )
-            .await?;
-        self.retain_step_context(&step_context, preparation_id.map(|id| (id, &timing)))
-            .await;
->>>>>>> upstream/main
         Ok(step_context)
     }
 
@@ -4928,37 +4901,27 @@ impl Session {
         turn_context: Arc<TurnContext>,
         cancellation_token: &CancellationToken,
     ) -> CodexResult<Arc<StepContext>> {
-<<<<<<< HEAD
         let timing =
             step_phase_timing::Capture::new(&turn_context.session_telemetry, cancellation_token);
-        timing
-            .result(
-                "capture",
+        let preparation_id = PreparationId::reserve(&turn_context);
+        let (step, preparation_timing) = timing
+            .result("capture", async {
                 self.capture_step_context_inner(
                     turn_context,
                     cancellation_token,
                     /*required_servers*/ &[],
                     /*required_plugins*/ &HashSet::new(),
+                    preparation_id,
                     &timing,
-                ),
-            )
-            .await
-=======
-        let preparation_id = PreparationId::reserve(&turn_context);
-        let (step, timing) = self
-            .capture_step_context_inner(
-                turn_context,
-                cancellation_token,
-                /*required_servers*/ &[],
-                /*required_plugins*/ &HashSet::new(),
-                preparation_id,
-            )
+                )
+                .await
+            })
             .await?;
         if let Some(id) = preparation_id {
             // A window reset can use the candidate without retaining it for a model request.
             let slot = step.extension_data.get_or_init(PendingPreparation::new);
             let [instructions_us, tools_us, joined_us, prepared_us] =
-                timing.offsets(Instant::now());
+                preparation_timing.offsets(Instant::now());
             info!(
                 thread_id = %self.thread_id,
                 turn_id = %step.turn.sub_id,
@@ -4971,13 +4934,12 @@ impl Session {
             );
             slot.get_or_init(|| DeferredPreparation {
                 id,
-                timing,
+                timing: preparation_timing,
                 // A synchronous log write is still preparation, not selection delay.
                 available: Instant::now(),
             });
         }
         Ok(step)
->>>>>>> upstream/main
     }
 
     fn inherits_root_service_tier(&self, turn_context: &TurnContext) -> bool {
@@ -5019,22 +4981,26 @@ impl Session {
         cancellation_token: &CancellationToken,
         required_servers: &[String],
         required_plugins: &HashSet<String>,
-<<<<<<< HEAD
+        preparation_id: Option<Uuid>,
         timing: &step_phase_timing::Capture,
-    ) -> CodexResult<Arc<StepContext>> {
+    ) -> CodexResult<(Arc<StepContext>, StepPreparationTiming)> {
         // Read the step's model and record its environments together so an update cannot split them.
         // Match apply_turn_settings and activate_turn_environments: active_turn before state.
         // Wait for executor startup below, after releasing both locks.
-        let (mut settings, environments, inherited_environments) = timing
+        let (mut settings, active_collaboration_mode, environments, inherited_environments) = timing
             .result("active_turn_snapshot", async {
                 let _active = self
                     .active_turn
                     .lock()
                     .or_cancel(cancellation_token)
                     .await?;
-                let _state = self.state.lock().or_cancel(cancellation_token).await?;
+                let state = self.state.lock().or_cancel(cancellation_token).await?;
+                let settings = turn_context.next_step_settings.load_full();
+                let active_collaboration_mode =
+                    settings.active_collaboration_mode(state.history.reference_context_item_ref());
                 Ok::<_, CodexErr>((
-                    turn_context.next_step_settings.load_full(),
+                    settings,
+                    active_collaboration_mode,
                     self.services.turn_environments.snapshot(),
                     self.features
                         .enabled(Feature::SubagentThreadEnvironments)
@@ -5042,34 +5008,7 @@ impl Session {
                 ))
             })
             .await?;
-        if self.inherits_root_service_tier(&turn_context.session_source) {
-=======
-        preparation_id: Option<Uuid>,
-    ) -> CodexResult<(Arc<StepContext>, StepPreparationTiming)> {
-        // Read the step's model and record its environments together so an update cannot split them.
-        // Match apply_turn_settings and activate_turn_environments: active_turn before state.
-        // Wait for executor startup below, after releasing both locks.
-        let (mut settings, active_collaboration_mode, environments, inherited_environments) = {
-            let _active = self
-                .active_turn
-                .lock()
-                .or_cancel(cancellation_token)
-                .await?;
-            let state = self.state.lock().or_cancel(cancellation_token).await?;
-            let settings = turn_context.next_step_settings.load_full();
-            let active_collaboration_mode =
-                settings.active_collaboration_mode(state.history.reference_context_item_ref());
-            (
-                settings,
-                active_collaboration_mode,
-                self.services.turn_environments.snapshot(),
-                self.features
-                    .enabled(Feature::SubagentThreadEnvironments)
-                    .then(|| self.services.turn_environments.configured_snapshot_now()),
-            )
-        };
         if self.inherits_root_service_tier(&turn_context) {
->>>>>>> upstream/main
             let root_service_tier = tokio::select! {
                 biased;
                 tier = crate::agent::host::service_tier(self, settings.selected().service_tier.clone()) => tier,
@@ -5117,26 +5056,22 @@ impl Session {
             .await?;
         let inherited_environments = inherited_environments.unwrap_or_else(|| environments.clone());
         // Keep both preparation futures off caller stacks while they are live together.
-<<<<<<< HEAD
-        let load_agents_md = Box::pin(timing.result("instructions", async {
-=======
         let started = Instant::now();
         let load_agents_md = Box::pin(async {
->>>>>>> upstream/main
-            let (loaded_agents_md, warnings) = self
-                .services
-                .agents_md_manager
-                .refresh(&turn_context.config, &environments)
-                .or_cancel(cancellation_token)
+            let loaded_agents_md = timing
+                .result("instructions", async {
+                    let (loaded_agents_md, warnings) = self
+                        .services
+                        .agents_md_manager
+                        .refresh(&turn_context.config, &environments)
+                        .or_cancel(cancellation_token)
+                        .await?;
+                    self.emit_instruction_warnings(warnings).await;
+                    Ok::<_, CodexErr>(loaded_agents_md)
+                })
                 .await?;
-            self.emit_instruction_warnings(warnings).await;
-<<<<<<< HEAD
-            loaded_agents_md
-        }));
-=======
             loaded_agents_md.map(|docs| (docs, Instant::now()))
         });
->>>>>>> upstream/main
         let prepare_tools = Box::pin(async {
             let selected_capability_roots = timing
                 .run(
@@ -5192,7 +5127,7 @@ impl Session {
                 extension_data.insert_arc(catalog);
             }
             if turn_context.config.use_search_mcp == Some(true) {
-                extension_data.insert(codex_api::SearchMcpSettings {
+                extension_data.insert(codex_transport::api::SearchMcpSettings {
                     allowed_domains: turn_context
                         .config
                         .web_search_config
@@ -5276,30 +5211,18 @@ impl Session {
             let catalogs = self.lock_cloud_catalogs().await;
             let (mcp, prepared_recommendations) = tokio::join!(
                 // MCP refresh can be large; keep it off the sampling request's stack.
-<<<<<<< HEAD
                 Box::pin(timing.run(
                     "mcp_ready",
                     self.mcp_runtime_for_step(
                         turn_context.as_ref(),
+                        &settings.model_info.slug,
                         &selected_capability_roots,
-                        &required_servers,
+                        captured_executor_discovery_v2,
+                        required_servers,
                         required_plugins,
-                    )
+                    ),
                 )),
-                timing.run(
-                    "recommendations",
-                    turn::prepare_tool_recommendations(self.as_ref(), turn_context.as_ref())
-                ),
-=======
-                Box::pin(self.mcp_runtime_for_step(
-                    turn_context.as_ref(),
-                    &settings.model_info.slug,
-                    &selected_capability_roots,
-                    captured_executor_discovery_v2,
-                    required_servers,
-                    required_plugins,
-                )),
-                async {
+                timing.run("recommendations", async {
                     if self.isolation != codex_extension_api::SessionIsolation::Explicit
                         && tool_suggest_enabled(&turn_context)
                     {
@@ -5307,8 +5230,7 @@ impl Session {
                     } else {
                         None
                     }
-                },
->>>>>>> upstream/main
+                }),
             );
             let mcp = mcp?;
             // Skill and hook admission must use the policy published with this binding.
@@ -5407,7 +5329,6 @@ impl Session {
             }
             drop(catalogs);
             extension_data.insert(selected_plugins);
-<<<<<<< HEAD
             let tool_router = timing
                 .result(
                     "build_router",
@@ -5423,19 +5344,6 @@ impl Session {
                     ),
                 )
                 .await?;
-            Ok::<_, CodexErr>((executor_hook_sources, mcp, tool_router, extension_data))
-=======
-            let tool_router = turn::built_tools(
-                self.as_ref(),
-                turn_context.as_ref(),
-                &settings.model_info,
-                &environments,
-                &mcp,
-                &extension_data,
-                prepared_recommendations,
-                &dynamic_tools,
-            )
-            .await?;
             Ok::<_, CodexErr>((
                 executor_hook_sources,
                 mcp,
@@ -5443,7 +5351,6 @@ impl Session {
                 extension_data,
                 Instant::now(),
             ))
->>>>>>> upstream/main
         });
         // Tool discovery can stall behind the same instruction read. Only instruction errors
         // can short-circuit so tool failures and cancellation still allow warnings to be delivered.
@@ -6448,75 +6355,30 @@ impl Session {
         step_context: &StepContext,
         with_input: bool,
     ) -> CodexResult<Arc<WorldState>> {
-<<<<<<< HEAD
         let timing = step_phase_timing::Capture::new(
             &step_context.session_telemetry,
             &CancellationToken::new(),
         );
-        let turn_context = step_context.turn.as_ref();
-        let reference_context_item = {
-            let state = self.state.lock().await;
-            state.reference_context_item()
-        };
-        let turn_context_item = step_context.to_turn_context_item();
-        let turn_context_changed = reference_context_item.as_ref() != Some(&turn_context_item);
-        let should_inject_full_context = reference_context_item.is_none();
-        let world_state = timing
-            .result_started(
-                "context_world_state",
-                self.build_world_state_for_step(step_context, should_inject_full_context),
-            )
-            .await?;
-        let mut render_timing = timing.started_phase("context_render");
-        // Full initial context resets the baseline; later turns persist only its changes.
-        let (mut context_items, world_state_item) = if should_inject_full_context {
-            let (context_updates, snapshot) = self
-                .build_initial_context_with_world_state(step_context, &world_state)
-                .await;
-            let context_items =
-                crate::context_manager::updates::merge_world_state_updates(context_updates);
-            self.state
-                .lock()
-                .await
-                .history
-                .set_world_state_baseline(snapshot.clone());
-            (
-                context_items,
-                Some(WorldStateItem::full(snapshot.into_object())),
-            )
-        } else {
-            let (snapshot, mut fragments, world_state_item) = self
-                .state
-                .lock()
-                .await
-                .history
-                .render_step_world_state(&world_state);
-            world_state.resolve_host_roster(&mut fragments).await;
-            let items = crate::context_manager::updates::merge_world_state_updates(fragments);
-            self.state
-                .lock()
-                .await
-                .history
-                .set_world_state_baseline(snapshot);
-            (items, world_state_item)
-        };
-=======
         let previous = loop {
             if let Some(previous) = self.reference_context_item().await {
                 break previous;
             }
             if let Some(world_state) = self
-                .try_publish_initial_context(step_context, with_input)
+                .try_publish_initial_context(step_context, with_input, &timing)
                 .await?
             {
                 return Ok(world_state);
             }
             // Another publisher installed the prefix. Render this turn against its baseline.
         };
-        let mut world_state = self
-            .build_world_state_for_step(step_context, /*new_window*/ false)
+        let mut world_state = timing
+            .result_started(
+                "context_world_state",
+                self.build_world_state_for_step(step_context, /*new_window*/ false),
+            )
             .await?;
         world_state.with_input = with_input;
+        let mut render_timing = timing.started_phase("context_render");
         let (snapshot, mut fragments, world_state_item) = self
             .state
             .lock()
@@ -6532,8 +6394,16 @@ impl Session {
             .await
             .history
             .set_world_state_baseline(snapshot);
-        self.publish_step_context(step_context, items, world_state_item, Some(&previous))
-            .await;
+        render_timing.finish(false);
+        drop(render_timing);
+        self.publish_step_context(
+            step_context,
+            items,
+            world_state_item,
+            Some(&previous),
+            &timing,
+        )
+        .await;
         Ok(world_state)
     }
 
@@ -6543,13 +6413,20 @@ impl Session {
         &self,
         step_context: &StepContext,
         with_input: bool,
+        timing: &step_phase_timing::Capture,
     ) -> CodexResult<Option<Arc<WorldState>>> {
-        let mut world_state = self
-            .build_world_state_for_step(step_context, /*new_window*/ true)
+        let mut world_state = timing
+            .result_started(
+                "context_world_state",
+                self.build_world_state_for_step(step_context, /*new_window*/ true),
+            )
             .await?;
         world_state.with_input = with_input;
-        let (updates, snapshot) = self
-            .build_initial_context_with_world_state(step_context, &world_state)
+        let (updates, snapshot) = timing
+            .run_started(
+                "context_render",
+                self.build_initial_context_with_world_state(step_context, &world_state),
+            )
             .await;
         world_state.prepare_input_roster().await;
         let _permit = self
@@ -6575,6 +6452,7 @@ impl Session {
             items,
             Some(WorldStateItem::full(snapshot.into_object())),
             /*previous*/ None,
+            timing,
         )
         .await;
         Ok(Some(world_state))
@@ -6595,20 +6473,18 @@ impl Session {
         mut context_items: Vec<ResponseItem>,
         world_state_item: Option<WorldStateItem>,
         previous: Option<&TurnContextItem>,
+        timing: &step_phase_timing::Capture,
     ) {
         let turn_context = step_context.turn.as_ref();
         let turn_context_item = step_context.to_turn_context_item();
         let turn_context_changed = previous != Some(&turn_context_item);
         let should_inject_full_context = previous.is_none();
->>>>>>> upstream/main
         if !should_inject_full_context && turn_context_changed {
             context_items.extend(
                 self.build_turn_context_contribution_items(step_context)
                     .await,
             );
         }
-        render_timing.finish(false);
-        drop(render_timing);
         // A snapshot can change without producing model-visible or TurnContext updates.
         let only_world_state_changed = !turn_context_changed && context_items.is_empty();
         if only_world_state_changed && world_state_item.is_none() {
@@ -6639,15 +6515,6 @@ impl Session {
         if only_world_state_changed {
             return;
         }
-<<<<<<< HEAD
-        // Persist one `TurnContextItem` per real user turn so resume/lazy replay can recover the
-        // latest durable baseline even when this turn emitted no model-visible context diffs.
-        // Checkpoint current thread-owned settings after the first turn's context:
-        // the step may predate an acknowledged update or use executor-owned permissions.
-        // Serialize with settings updates so an older checkpoint cannot supersede a newer one.
-        let mut checkpoint_timing = timing.started_phase("context_checkpoint");
-        let _settings_guard = if should_inject_full_context {
-=======
         // TurnContext records what ran and also seeds resume metadata. Checkpoint
         // the durable settings on the first turn (which may use executor-owned
         // permissions) and while a temporary effort differs from what should resume.
@@ -6657,8 +6524,8 @@ impl Session {
                 .selected()
                 .effort_before_override
                 .is_some();
+        let mut checkpoint_timing = timing.started_phase("context_checkpoint");
         let _settings_guard = if checkpoint {
->>>>>>> upstream/main
             Some(thread_settings::acquire_persistence_lock(self).await)
         } else {
             None
@@ -6675,11 +6542,7 @@ impl Session {
         // context items.
         let mut state = self.state.lock().await;
         state.set_reference_context_item(Some(turn_context_item));
-<<<<<<< HEAD
         checkpoint_timing.finish(false);
-        Ok(Arc::new(world_state))
-=======
->>>>>>> upstream/main
     }
 
     /// Record reported spending without changing the context baseline or estimating usage.
@@ -7029,23 +6892,11 @@ impl Session {
         client_id: Option<String>,
         metadata: UserInputMetadata,
         persist_context: PersistContext,
-<<<<<<< HEAD
-    ) {
+    ) -> std::io::Result<()> {
         let timing = step_phase_timing::Capture::new(
             &turn_context.session_telemetry,
             &CancellationToken::new(),
         );
-        let mut prepare_timing = timing.started_phase("input_prepare");
-        // Persist the user message to history, but emit the turn item from `UserInput` so
-        // UI-only `text_elements` are preserved. `ResponseItem::Message` does not carry
-        // those spans, and `record_response_item_and_emit_turn_item` would drop them.
-        let mut user_image_content_indices = HashMap::new();
-        let mut response_item = self.response_item_from_user_input_with_image_positions(
-            input.to_vec(),
-            &mut user_image_content_indices,
-        );
-=======
-    ) -> std::io::Result<()> {
         let realtime = match metadata.realtime_handoff_id {
             Some(id) => self.pending_realtime_handoff(id, input).await,
             None => None,
@@ -7059,7 +6910,6 @@ impl Session {
         turn_context.session_telemetry.user_prompt(&display_input);
         let (mut response_item, user_image_content_indices) =
             Self::response_item_from_user_input_with_image_positions(input);
->>>>>>> upstream/main
         if let Some(uuid) = metadata.response_item_uuid {
             response_item.set_id(Some(ResponseItemId::for_admitted_user_input(uuid)));
         }
@@ -7083,44 +6933,47 @@ impl Session {
             }),
         };
         let record_result = async {
-            let (items, images) = self
-                .prepare_input_items(turn_context, model_info, vec![envelope])
+            let (items, images) = timing
+                .result_started(
+                    "input_prepare",
+                    self.prepare_input_items(turn_context, model_info, vec![envelope]),
+                )
                 .await?;
             apply_prepared_image_file_ids(
                 &mut user_message_item,
                 &items,
                 &user_image_content_indices,
             );
-            self.record_prepared_items(
-                turn_context,
-                model_info,
-                items,
-                images,
-                realtime.as_ref().map(DurableRecord::RealtimeHandoff),
-                (!input.is_empty())
-                    .then_some(InputOrigin::Accepted(metadata.native_realtime_origin)),
-            )
-<<<<<<< HEAD
-            .await;
-        let mut user_message_item = UserMessageItem::new(input);
-        apply_prepared_image_file_ids(
-            &mut user_message_item,
-            &prepared_items,
-            &user_image_content_indices,
-        );
-        prepare_timing.finish(false);
-        drop(prepare_timing);
-        timing
-            .run_started(
-                "input_record_history",
-                self.record_prepared_conversation_items(
-                    turn_context,
-                    model_info,
-                    prepared_items,
-                    image_preparations,
-                ),
-            )
-            .await;
+            timing
+                .result_started(
+                    "input_record_history",
+                    self.record_prepared_items(
+                        turn_context,
+                        model_info,
+                        items,
+                        images,
+                        realtime.as_ref().map(DurableRecord::RealtimeHandoff),
+                        (!input.is_empty())
+                            .then_some(InputOrigin::Accepted(metadata.native_realtime_origin)),
+                    ),
+                )
+                .await?;
+            Ok(())
+        }
+        .await;
+        if let Err(error) = record_result {
+            if let Some(prepared) = realtime {
+                self.reject_realtime_handoff(prepared.id).await;
+            }
+            return Err(error);
+        }
+        if metadata.origin.is_user() {
+            self.services
+                .analytics_events_client
+                .track_accepted_user_input(&turn_context.sub_id, metadata.used_dictation);
+        }
+        // Existing clients use this accepted input item to identify delegated turns.
+        // The realtime receipt adds provenance without changing that live contract.
         user_message_item.client_id = client_id;
         let turn_item = TurnItem::UserMessage(user_message_item);
         timing
@@ -7141,36 +6994,7 @@ impl Session {
                 self.ensure_rollout_materialized(persist_context),
             )
             .await;
-=======
-            .await
-        }
-        .await;
-        if let Err(error) = record_result {
-            if let Some(prepared) = realtime {
-                self.reject_realtime_handoff(prepared.id).await;
-            }
-            return Err(error);
-        }
-        if metadata.origin.is_user() {
-            self.services
-                .analytics_events_client
-                .track_accepted_user_input(&turn_context.sub_id, metadata.used_dictation);
-        }
-        // Existing clients use this accepted input item to identify delegated turns.
-        // The realtime receipt adds provenance without changing that live contract.
-        user_message_item.client_id = client_id;
-        let turn_item = TurnItem::UserMessage(user_message_item);
-        self.emit_turn_item_started(turn_context, &turn_item).await;
-        self.emit_turn_item_completed_with_metadata(
-            turn_context,
-            turn_item,
-            /*content_token_count*/ None,
-            Some(&metadata.extension_data),
-        )
-        .await;
-        self.ensure_rollout_materialized(persist_context).await;
         Ok(())
->>>>>>> upstream/main
     }
 
     pub(crate) async fn notify_stream_error(

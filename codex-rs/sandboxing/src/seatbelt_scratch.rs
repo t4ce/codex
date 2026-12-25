@@ -4,34 +4,7 @@
 use super::SeatbeltAccessRoot;
 use super::SeatbeltPreparationError;
 use codex_protocol::permissions::ResolvedFileSystemPermissions;
-<<<<<<< HEAD
-use codex_protocol::protocol::WritableRoot;
 use codex_utils_paths::absolute_path::AbsolutePathBuf;
-use std::path::Path;
-
-pub(super) fn scratch_access_roots(
-    policy: &FileSystemSandboxPolicy,
-    cwd: &Path,
-    filesystem: &ResolvedFileSystemPermissions,
-) -> Result<(Vec<SeatbeltAccessRoot>, Vec<WritableRoot>), SeatbeltPreparationError> {
-    let mut read_only = filesystem
-        .readable_roots
-        .iter()
-        .filter(|path| !policy.can_write_local_path_with_cwd(path.as_path(), cwd))
-        .cloned()
-        .collect::<Vec<_>>();
-    read_only.extend(filesystem.unreadable_roots.iter().cloned());
-    for root in &filesystem.writable_roots {
-        read_only.extend(root.read_only_subpaths.iter().cloned());
-        read_only.extend(
-            root.protected_metadata_names
-                .iter()
-                .map(|name| root.root.join(name)),
-        );
-    }
-=======
-use codex_utils_absolute_path::AbsolutePathBuf;
->>>>>>> upstream/main
 
 pub(super) fn paths() -> Result<Vec<AbsolutePathBuf>, SeatbeltPreparationError> {
     // Use the physical paths: /tmp and /var are trusted system aliases, and

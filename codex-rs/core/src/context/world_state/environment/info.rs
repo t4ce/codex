@@ -7,7 +7,7 @@ use crate::context::environment_context::serialize_native_path;
 use crate::environment_selection::EnvironmentStatus;
 use codex_environment_id::RegisteredEnvironmentId;
 use codex_protocol::protocol::NetworkAccess;
-use codex_utils_path_uri::PathUri;
+use codex_utils_paths::path_uri::PathUri;
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde::Serializer;

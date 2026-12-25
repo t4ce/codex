@@ -446,7 +446,7 @@ fn agent_activity_underlines_the_full_wrapped_label() {
 #[test]
 fn terminal_file_links_resolve_visible_document_labels_without_reading_files() {
     use crate::custom_terminal::osc8_hyperlink_parts;
-    use codex_utils_path_uri::PathUri;
+    use codex_utils_paths::path_uri::PathUri;
 
     crate::markdown_render::preferences::set_document_links(/*enabled*/ true);
     let root = if cfg!(windows) {

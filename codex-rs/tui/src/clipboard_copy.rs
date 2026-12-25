@@ -18,9 +18,18 @@
 //! so callers must distinguish them from confirmed native clipboard writes.
 //! Image paste lives in `clipboard_paste`.
 
+#[cfg(not(feature = "system-clipboard"))]
+mod disabled;
 pub(crate) mod primary;
 pub(crate) mod worker;
+#[cfg(feature = "system-clipboard")]
 mod wsl;
+#[cfg(not(feature = "system-clipboard"))]
+use disabled::copy_to_clipboard;
+#[cfg(not(feature = "system-clipboard"))]
+use disabled::osc52_sequence;
+#[cfg(not(feature = "system-clipboard"))]
+use disabled::write_osc52;
 
 use crate::terminal_capabilities::ClipboardCapabilities;
 use crate::terminal_capabilities::ClipboardCopyMode;
@@ -96,6 +105,7 @@ impl CopyStatus {
 /// Store the outcome to retain native ownership even when host delivery is unconfirmed.
 ///
 /// OSC 52 is supported by kitty, WezTerm, iTerm2, Ghostty, and others.
+#[cfg(feature = "system-clipboard")]
 fn copy_to_clipboard(
     text: &str,
     format: CopyFormat,
@@ -145,12 +155,18 @@ fn copy_to_clipboard(
 /// X11 and some Wayland compositors rely on the owning process to serve the
 /// clipboard contents. Keep the lease on the worker so it outlives the copy UI.
 pub(crate) struct ClipboardLease {
-    #[cfg(any(target_os = "linux", target_os = "openbsd"))]
+    #[cfg(all(
+        feature = "system-clipboard",
+        any(target_os = "linux", target_os = "openbsd")
+    ))]
     _clipboard: Option<arboard::Clipboard>,
 }
 
 impl ClipboardLease {
-    #[cfg(any(target_os = "linux", target_os = "openbsd"))]
+    #[cfg(all(
+        feature = "system-clipboard",
+        any(target_os = "linux", target_os = "openbsd")
+    ))]
     fn native(clipboard: arboard::Clipboard) -> Self {
         Self {
             _clipboard: Some(clipboard),
@@ -160,7 +176,10 @@ impl ClipboardLease {
     #[cfg(test)]
     pub(crate) fn test() -> Self {
         Self {
-            #[cfg(any(target_os = "linux", target_os = "openbsd"))]
+            #[cfg(all(
+                feature = "system-clipboard",
+                any(target_os = "linux", target_os = "openbsd")
+            ))]
             _clipboard: None,
         }
     }
@@ -275,7 +294,7 @@ fn copy_to_clipboard_with(
 }
 
 /// Write to the native clipboard. The TUI owns any process-wide stderr redirection.
-#[cfg(not(target_os = "android"))]
+#[cfg(all(feature = "system-clipboard", not(target_os = "android")))]
 fn arboard_copy(
     mut clipboard: arboard::Clipboard,
     text: &str,
@@ -299,6 +318,7 @@ fn arboard_copy(
 }
 
 /// Write text to the clipboard via the OSC 52 terminal escape sequence.
+#[cfg(feature = "system-clipboard")]
 fn write_osc52(sequence: &str) -> Result<(), String> {
     #[cfg(unix)]
     {
@@ -318,6 +338,7 @@ fn write_osc52(sequence: &str) -> Result<(), String> {
     write_osc52_to_writer(std::io::stdout().lock(), sequence)
 }
 
+#[cfg(feature = "system-clipboard")]
 fn write_osc52_to_writer(mut writer: impl Write, sequence: &str) -> Result<(), String> {
     writer
         .write_all(sequence.as_bytes())
@@ -327,6 +348,7 @@ fn write_osc52_to_writer(mut writer: impl Write, sequence: &str) -> Result<(), S
         .map_err(|e| format!("failed to flush OSC 52: {e}"))
 }
 
+#[cfg(feature = "system-clipboard")]
 fn osc52_sequence(text: &str, target: Osc52Target) -> Result<String, String> {
     let raw_bytes = text.len();
     if raw_bytes > OSC52_MAX_RAW_BYTES {

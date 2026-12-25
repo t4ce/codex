@@ -205,8 +205,9 @@ pub(crate) async fn resolve_remote_cwd(
     cwd_string: String,
 ) -> Result<PathUri> {
     let path = LegacyAppPathString::from_string(cwd_string);
-    let convention = codex_utils_path_uri::Platform::from_platform_os(request_handle.platform_os())
-        .path_convention();
+    let convention =
+        codex_utils_paths::path_uri::Platform::from_platform_os(request_handle.platform_os())
+            .path_convention();
     if let Some(platform) = convention
         && let Ok(cwd) = path.to_path_uri(platform)
     {
@@ -427,7 +428,7 @@ pub(crate) async fn read_remote_project_trust(
         if let Some(root) = git_trust_root
             && PathUri::from_abs_path(&root) == cwd_uri
             && (root.as_path() != Path::new(&cwd)
-                || codex_utils_path::paths_match_after_normalization(&cwd, trust_target))
+                || codex_utils_paths::paths_match_after_normalization(&cwd, trust_target))
         {
             display_target = root.into();
         }

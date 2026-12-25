@@ -117,8 +117,8 @@ impl SequenceNoiseConnectProvider {
         ExecServerClient::open_initial_noise_rendezvous_connection(
             self.as_ref(),
             identity,
-            &codex_http_client::HttpClientFactory::new(
-                codex_http_client::OutboundProxyPolicy::ReqwestDefault,
+            &codex_transport::http::HttpClientFactory::new(
+                codex_transport::http::OutboundProxyPolicy::ReqwestDefault,
             ),
             /*provisioning_deadline*/ None,
             /*speculative*/ None,
@@ -154,8 +154,8 @@ impl SequenceNoiseConnectProvider {
                     identity: identity.clone(),
                 },
             })),
-            codex_http_client::HttpClientFactory::new(
-                codex_http_client::OutboundProxyPolicy::ReqwestDefault,
+            codex_transport::http::HttpClientFactory::new(
+                codex_transport::http::OutboundProxyPolicy::ReqwestDefault,
             ),
             started,
             provisioning_deadline,
@@ -450,8 +450,8 @@ async fn noise_handshake_reports_disconnect_reason() -> Result<()> {
         let args = initial_noise_args(
             test_bundle(websocket_url)?,
             &NoiseChannelIdentity::generate()?,
-            &codex_http_client::HttpClientFactory::new(
-                codex_http_client::OutboundProxyPolicy::ReqwestDefault,
+            &codex_transport::http::HttpClientFactory::new(
+                codex_transport::http::OutboundProxyPolicy::ReqwestDefault,
             ),
         );
         let error = ExecServerClient::connect_noise_rendezvous(args)
@@ -487,8 +487,8 @@ async fn noise_admission_headers_are_rejected_before_dialing_plaintext() -> Resu
         connect_timeout: std::time::Duration::from_secs(1),
         initialize_timeout: std::time::Duration::from_secs(1),
         resume_session_id: None,
-        http_client_factory: codex_http_client::HttpClientFactory::new(
-            codex_http_client::OutboundProxyPolicy::ReqwestDefault,
+        http_client_factory: codex_transport::http::HttpClientFactory::new(
+            codex_transport::http::OutboundProxyPolicy::ReqwestDefault,
         ),
     })
     .await;
@@ -538,8 +538,8 @@ async fn noise_handshake_uses_initialize_timeout() -> Result<()> {
         connect_timeout: DEFAULT_REMOTE_EXEC_SERVER_CONNECT_TIMEOUT,
         initialize_timeout,
         resume_session_id: None,
-        http_client_factory: codex_http_client::HttpClientFactory::new(
-            codex_http_client::OutboundProxyPolicy::ReqwestDefault,
+        http_client_factory: codex_transport::http::HttpClientFactory::new(
+            codex_transport::http::OutboundProxyPolicy::ReqwestDefault,
         ),
     })
     .await?;
@@ -611,8 +611,8 @@ async fn cancelling_noise_handshake_closes_websocket() -> Result<()> {
         connect_timeout: DEFAULT_REMOTE_EXEC_SERVER_CONNECT_TIMEOUT,
         initialize_timeout: DEFAULT_REMOTE_EXEC_SERVER_INITIALIZE_TIMEOUT,
         resume_session_id: Some("session".to_string()),
-        http_client_factory: codex_http_client::HttpClientFactory::new(
-            codex_http_client::OutboundProxyPolicy::ReqwestDefault,
+        http_client_factory: codex_transport::http::HttpClientFactory::new(
+            codex_transport::http::OutboundProxyPolicy::ReqwestDefault,
         ),
     })
     .await?;
@@ -696,8 +696,8 @@ async fn shared_startup_does_not_restart_exhausted_registry_retries() -> Result<
             provider: provider.clone(),
             identity: NoiseChannelIdentity::generate()?,
         },
-        codex_http_client::HttpClientFactory::new(
-            codex_http_client::OutboundProxyPolicy::ReqwestDefault,
+        codex_transport::http::HttpClientFactory::new(
+            codex_transport::http::OutboundProxyPolicy::ReqwestDefault,
         ),
     );
     let started = tokio::time::Instant::now();
@@ -738,8 +738,8 @@ async fn startup_retry_allows_registry_phase_to_finish_after_grace() -> Result<(
             provider: provider.clone(),
             identity: NoiseChannelIdentity::generate()?,
         },
-        codex_http_client::HttpClientFactory::new(
-            codex_http_client::OutboundProxyPolicy::ReqwestDefault,
+        codex_transport::http::HttpClientFactory::new(
+            codex_transport::http::OutboundProxyPolicy::ReqwestDefault,
         ),
     );
     let error = client.get().await.err().expect("registry error");
@@ -763,8 +763,8 @@ async fn initial_registry_auth_failure_remains_shared_by_readiness_and_get() -> 
             provider: provider.clone(),
             identity: NoiseChannelIdentity::generate()?,
         },
-        codex_http_client::HttpClientFactory::new(
-            codex_http_client::OutboundProxyPolicy::ReqwestDefault,
+        codex_transport::http::HttpClientFactory::new(
+            codex_transport::http::OutboundProxyPolicy::ReqwestDefault,
         ),
     );
     assert!(
@@ -932,7 +932,7 @@ async fn initial_noise_connection_retries_transient_registry_statuses() -> Resul
 async fn initial_noise_connection_retries_registry_request_timeouts() -> Result<()> {
     let sequence = Arc::new(SequenceNoiseConnectProvider::default());
     sequence.push_error(ExecServerError::EnvironmentRegistryRequest(
-        codex_http_client::RouteAwareRequestError::Timeout,
+        codex_transport::http::RouteAwareRequestError::Timeout,
     ));
     sequence.push_error(registry_error(http::StatusCode::FORBIDDEN, "forbidden"));
     let identity = NoiseChannelIdentity::generate()?;
@@ -1245,8 +1245,8 @@ async fn noise_session_resume_rejects_a_changed_noise_key_before_connecting() ->
         identity: NoiseChannelIdentity::generate()?,
         client_name: "test".to_string(),
         connect_timeout: DEFAULT_REMOTE_EXEC_SERVER_CONNECT_TIMEOUT,
-        http_client_factory: codex_http_client::HttpClientFactory::new(
-            codex_http_client::OutboundProxyPolicy::ReqwestDefault,
+        http_client_factory: codex_transport::http::HttpClientFactory::new(
+            codex_transport::http::OutboundProxyPolicy::ReqwestDefault,
         ),
     };
     assert!(
@@ -1270,8 +1270,8 @@ async fn noise_session_resume_leaves_registry_retries_to_recovery() -> Result<()
         identity: identity.clone(),
         client_name: "test".to_string(),
         connect_timeout: DEFAULT_REMOTE_EXEC_SERVER_CONNECT_TIMEOUT,
-        http_client_factory: codex_http_client::HttpClientFactory::new(
-            codex_http_client::OutboundProxyPolicy::ReqwestDefault,
+        http_client_factory: codex_transport::http::HttpClientFactory::new(
+            codex_transport::http::OutboundProxyPolicy::ReqwestDefault,
         ),
     };
     let started = tokio::time::Instant::now();

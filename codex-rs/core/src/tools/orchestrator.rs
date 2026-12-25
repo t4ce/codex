@@ -38,7 +38,7 @@ use codex_sandboxing::SandboxSelection;
 use codex_sandboxing::SandboxType;
 use codex_sandboxing::SandboxablePreference;
 use codex_sandboxing::policy_transforms::effective_network_sandbox_policy;
-use codex_utils_path_uri::PathConvention;
+use codex_utils_paths::path_uri::PathConvention;
 use std::sync::Arc;
 use std::time::Instant;
 

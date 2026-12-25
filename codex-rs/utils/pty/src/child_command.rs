@@ -232,13 +232,8 @@ impl Command {
 
     /// Explicit launch attachments, including CLOEXEC descriptors. The caller
     /// owns them through spawn; only the child's flags are changed.
-<<<<<<< HEAD
     #[cfg(all(unix, not(target_os = "trueos")))]
-    pub(crate) fn inherit_fds(&mut self, fds: &[std::os::fd::RawFd]) -> &mut Self {
-=======
-    #[cfg(unix)]
     pub fn inherit_fds(&mut self, fds: &[std::os::fd::RawFd]) -> &mut Self {
->>>>>>> upstream/main
         self.inherited_fds = fds.to_vec();
         self
     }

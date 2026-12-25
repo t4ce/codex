@@ -138,7 +138,7 @@ impl MetricReader for SharedManualReader {
 #[derive(Debug)]
 pub(super) struct MetricsClientInner {
     pub(super) catalog_lookups: Option<Arc<CatalogLookups>>,
-    pub(super) network_policy: codex_http_client::NetworkPolicy,
+    pub(super) network_policy: codex_transport::http::NetworkPolicy,
     meter_provider: SdkMeterProvider,
     meter: Meter,
     v2_meter: Option<Meter>,
@@ -739,7 +739,7 @@ fn otlp_metrics_temporality(exporter: &OtelExporter, preference: Option<&str>) -
 fn build_otlp_metric_exporter<E: ExporterScope>(
     exporter: OtelExporter,
     temporality: Temporality,
-    factory: &codex_http_client::HttpClientFactory,
+    factory: &codex_transport::http::HttpClientFactory,
     headers_helper: Option<Arc<HeadersHelper>>,
     compression: Option<Compression>,
     transport: HttpExporterTransport,

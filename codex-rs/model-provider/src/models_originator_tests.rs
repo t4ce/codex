@@ -1,7 +1,7 @@
 //! End-to-end catalog partitioning through provider headers, manager state, and file storage.
 
 use super::*;
-use codex_http_client::OutboundProxyPolicy;
+use codex_transport::http::OutboundProxyPolicy;
 use codex_models_manager::EtagHint;
 use codex_models_manager::manager::ModelsManager;
 use codex_models_manager::manager::OpenAiModelsManager;

@@ -27,14 +27,9 @@ use codex_sandboxing::SandboxManager;
 use codex_sandboxing::SandboxTransformRequest;
 use codex_sandboxing::SandboxType;
 use codex_sandboxing::WindowsSandboxFilesystemOverrides;
-<<<<<<< HEAD
+use codex_sandboxing::WrappedSandboxCommand;
 use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use codex_utils_paths::path_uri::PathUri;
-=======
-use codex_sandboxing::WrappedSandboxCommand;
-use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_path_uri::PathUri;
->>>>>>> upstream/main
 use codex_utils_string::truncate_middle_with_token_budget;
 use std::collections::HashMap;
 use std::ffi::OsStr;

@@ -37,8 +37,8 @@ impl MouseCapture {
 }
 
 fn command() -> Option<Command> {
-    let executable = codex_utils_path::system_executable("tmux")?;
-    let path = codex_utils_path::system_path().ok()?;
+    let executable = codex_utils_paths::system_executable("tmux")?;
+    let path = codex_utils_paths::system_path().ok()?;
     let mut command = Command::new(executable);
     command
         .env("PATH", path)

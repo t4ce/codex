@@ -50,12 +50,8 @@ use codex_protocol::protocol::SubAgentSource;
 use codex_protocol::protocol::WarningEvent;
 use codex_rollout::state_db;
 use codex_thread_store::ReadThreadParams;
-<<<<<<< HEAD
-use codex_utils_paths::absolute_path::AbsolutePathBuf;
-=======
 use codex_user_input::ResolvedUserInput;
-use codex_utils_absolute_path::AbsolutePathBuf;
->>>>>>> upstream/main
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use serde_json::Map;
 use serde_json::Value;
 use tokio::sync::Mutex;
@@ -186,15 +182,12 @@ pub(crate) async fn run_pending_session_start_hooks(
             &turn_context.initial_environments.refresh_readiness(),
         );
         let preview_runs = hooks.preview_session_start(&request);
-<<<<<<< HEAD
         // Selection depends on the event/source, not the transcript. Avoid a
         // persistence barrier when no handler will consume the path. Keep the
         // same Hooks snapshot for preview and dispatch, including async hooks.
         if !preview_runs.is_empty() {
             request.transcript_path = sess.hook_transcript_path().await;
         }
-        if run_context_injecting_hook(
-=======
         if cancellation_token.is_cancelled()
             && preview_runs
                 .iter()
@@ -205,7 +198,6 @@ pub(crate) async fn run_pending_session_start_hooks(
         // Only the running turn consumes sources. Keep this one queued until
         // its outcome is handled so forced teardown cannot skip a blocking hook.
         let should_stop = run_context_injecting_hook(
->>>>>>> upstream/main
             sess,
             turn_context,
             preview_runs,
@@ -232,17 +224,10 @@ pub(crate) async fn run_pending_session_start_hooks(
 pub(crate) async fn run_pre_tool_use_hooks(
     sess: &Arc<Session>,
     step_context: &StepContext,
-<<<<<<< HEAD
-    tool_use_id: String,
-    tool_name: &HookToolName,
-    tool_input: &Value,
-    tool_cwd: Option<codex_utils_paths::path_uri::PathUri>,
-=======
     tool_use_id: &str,
     parent_tool_use_id: Option<&str>,
     payload: &PreToolUsePayload,
-    tool_cwd: Option<codex_utils_path_uri::PathUri>,
->>>>>>> upstream/main
+    tool_cwd: Option<codex_utils_paths::path_uri::PathUri>,
     target_environments: &[&str],
     context_policy: PreToolUseContextPolicy,
 ) -> PreToolUseHookResult {
@@ -802,9 +787,6 @@ pub(crate) async fn inspect_pending_input(
 ) -> HookRuntimeOutcome {
     match pending_input_item {
         TurnInput::UserInput { content, .. } => {
-<<<<<<< HEAD
-            let mut request = UserPromptSubmitRequest {
-=======
             let current_hooks = || {
                 with_environment_hooks(
                     sess,
@@ -821,8 +803,7 @@ pub(crate) async fn inspect_pending_input(
                     ..Default::default()
                 };
             }
-            let request = UserPromptSubmitRequest {
->>>>>>> upstream/main
+            let mut request = UserPromptSubmitRequest {
                 session_id: sess.session_id().into(),
                 turn_id: turn_context.sub_id.clone(),
                 subagent: thread_spawn_subagent_hook_context(sess, turn_context),

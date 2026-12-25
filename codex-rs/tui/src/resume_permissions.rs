@@ -223,12 +223,12 @@ pub(crate) fn initial_resume_update(
     let requested: HashSet<_> = config
         .workspace_roots
         .iter()
-        .map(codex_utils_absolute_path::AbsolutePathBuf::as_path)
+        .map(codex_utils_paths::absolute_path::AbsolutePathBuf::as_path)
         .collect();
     let active: HashSet<_> = response
         .runtime_workspace_roots
         .iter()
-        .map(codex_utils_path_uri::LegacyAppPathString::as_path)
+        .map(codex_utils_paths::path_uri::LegacyAppPathString::as_path)
         .collect();
     if response.cwd.as_path() != config.cwd.as_path()
         || !active.is_subset(&requested)

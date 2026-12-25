@@ -55,8 +55,8 @@ use tokio_tungstenite::tungstenite::error::ProtocolError;
 
 #[tokio::test]
 async fn diff_result_matches_the_server_session_thread_and_cwd() -> Result<()> {
-    use codex_utils_path_uri::LegacyAppPathString;
-    use codex_utils_path_uri::PathUri;
+    use codex_utils_paths::path_uri::LegacyAppPathString;
+    use codex_utils_paths::path_uri::PathUri;
 
     let mut app = make_test_app().await;
     let (client, _commands, _events) =
@@ -7084,7 +7084,7 @@ async fn local_daemon_registers_approval_gated_mcp_tools_for_both_start_paths_sc
     let mcp_url = starts[0]["config"]["mcp_servers.codex_tui"]["url"]
         .as_str()
         .expect("MCP server URL");
-    let unauthorized = codex_http_client::HttpClientBuilder::new()
+    let unauthorized = codex_transport::http::HttpClientBuilder::new()
         .build_direct()?
         .post(mcp_url)
         .send()
@@ -7141,7 +7141,7 @@ async fn local_daemon_registers_approval_gated_mcp_tools_for_both_start_paths_sc
         starts[0]["config"]["mcp_servers.codex_tui"]["http_headers"]["Authorization"]
             .as_str()
             .expect("MCP bearer token");
-    let client = codex_http_client::HttpClientBuilder::new().build_direct()?;
+    let client = codex_transport::http::HttpClientBuilder::new().build_direct()?;
     let call_tool = |id: u32, tool: &'static str, arguments: serde_json::Value| {
         client
             .post(mcp_url)
@@ -10423,7 +10423,7 @@ async fn change_directory_scenario() -> Result<()> {
     assert!(copied.contains("saved history") || base.is_some_and(|h| h.thread_id == original));
     assert_eq!(app.config.cwd, trusted.clone().abs());
     let configured = app.root_session().await.expect("session");
-    let source = codex_utils_path_uri::PathUri::from_abs_path(&agents.abs());
+    let source = codex_utils_paths::path_uri::PathUri::from_abs_path(&agents.abs());
     assert!(configured.instruction_source_paths.contains(&source));
     assert_eq!(configured.approvals_reviewer, ApprovalsReviewer::AutoReview);
     let earlier_skills_requests = recorded_params(&requests, "skills/list");

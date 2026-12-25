@@ -2,16 +2,16 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::api::AuthProvider;
+use crate::api::Compression;
+use crate::api::GuardianAssessment;
+use crate::api::Provider;
+use crate::api::ResponseEvent;
+use crate::api::ResponsesClient;
 use anyhow::Result;
 use bytes::Bytes;
 use codex_protocol::models::ResponseItem;
 use codex_protocol::protocol::ModelVerification;
-use codex_transport::api::AuthProvider;
-use codex_transport::api::Compression;
-use codex_transport::api::GuardianAssessment;
-use codex_transport::api::Provider;
-use codex_transport::api::ResponseEvent;
-use codex_transport::api::ResponsesClient;
 use codex_transport::client::HttpTransport;
 use codex_transport::client::Request;
 use codex_transport::client::Response;
@@ -56,10 +56,7 @@ impl HttpTransport for FixtureSseTransport {
 struct NoAuth;
 
 impl AuthProvider for NoAuth {
-    fn add_auth_headers(
-        &self,
-        _headers: &mut HeaderMap,
-    ) -> Result<(), codex_transport::api::AuthError> {
+    fn add_auth_headers(&self, _headers: &mut HeaderMap) -> Result<(), crate::api::AuthError> {
         Ok(())
     }
 }
@@ -70,7 +67,7 @@ fn provider(name: &str) -> Provider {
         base_url: "https://example.com/v1".to_string(),
         query_params: None,
         headers: HeaderMap::new(),
-        retry: codex_transport::api::RetryConfig {
+        retry: crate::api::RetryConfig {
             max_attempts: 1,
             base_delay: Duration::from_millis(1),
             retry_429: false,

@@ -95,7 +95,7 @@ impl Drop for StartupWaitOutcome {
 }
 
 fn is_search_tool(tool: &ToolInfo) -> bool {
-    tool.connector_id.as_deref() == Some(codex_api::SEARCH_MCP_CONNECTOR_ID)
+    tool.connector_id.as_deref() == Some(codex_transport::api::SEARCH_MCP_CONNECTOR_ID)
 }
 
 impl McpServerView {

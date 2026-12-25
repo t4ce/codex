@@ -346,12 +346,7 @@ impl SlashCommand {
             SlashCommand::TestApproval => true,
             SlashCommand::Dot => true,
             SlashCommand::Agents | SlashCommand::MultiAgents => true,
-<<<<<<< HEAD
-            SlashCommand::Pets => cfg!(target_os = "trueos"),
-            SlashCommand::Config | SlashCommand::Theme => false,
-=======
             SlashCommand::Config | SlashCommand::Theme | SlashCommand::Pets => true,
->>>>>>> upstream/main
         }
     }
 

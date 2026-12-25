@@ -235,7 +235,7 @@ impl App {
     pub(super) fn terminal_file_link_workspace(
         &self,
         source: ThreadId,
-    ) -> Option<codex_utils_path_uri::PathUri> {
+    ) -> Option<codex_utils_paths::path_uri::PathUri> {
         // Startup checks the kernel as well as WSL environment markers.
         if self.right_click_paste_environment.wsl || self.reconnect.offline {
             return None;

@@ -45,7 +45,7 @@ pub struct ConfigServer {
 /// Successful runtime resolution, kept separate from administrator requirements.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConfigServerResolution {
-    pub outbound_proxy_policy: codex_http_client::OutboundProxyPolicy,
+    pub outbound_proxy_policy: codex_transport::http::OutboundProxyPolicy,
     pub system_proxy_fallback: bool,
     pub configured: ConfigServer,
     pub resolved: ConfigServer,
@@ -87,7 +87,7 @@ impl ConfigServer {
                 .filter(|url| url.scheme() == "https")
                 .ok_or("config_server URLs must use HTTPS without userinfo or fragments")
         };
-        let endpoint = codex_http_client::validate_endpoint_url(&self.base_url, "config_server")?;
+        let endpoint = codex_transport::http::validate_endpoint_url(&self.base_url, "config_server")?;
         if endpoint.query().is_some() {
             return Err("config_server.base_url must not contain a query".into());
         }

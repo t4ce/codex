@@ -362,7 +362,7 @@ impl TurnProfileTimingGuard {
         self.resampled = true;
     }
 
-    pub(crate) fn set_engine_timing(&mut self, timing: Option<codex_api::ResponseEngineDurations>) {
+    pub(crate) fn set_engine_timing(&mut self, timing: Option<codex_transport::api::ResponseEngineDurations>) {
         self.engine_timing = timing.map(|timing| EngineTiming {
             ttft: timing.ttft,
             generation: timing.generation,

@@ -956,22 +956,13 @@ impl ChatWidget {
                 self.on_view_image_tool_call(id, path, path_uri.as_ref());
             }
             ThreadItemPayload::ImageGeneration(item) => {
-<<<<<<< HEAD
                 #[cfg(any(target_os = "trueos", test))]
                 if item.status == "completed"
                     && let Some(path) = &item.saved_path
                 {
                     self.present_native_generated_image(path, &turn_id, &item.id, from_replay);
                 }
-                self.on_image_generation_end(
-                    item.id,
-                    item.status,
-                    item.revised_prompt,
-                    item.saved_path,
-                );
-=======
                 self.on_image_generation_end(&turn_id, item);
->>>>>>> upstream/main
             }
             ThreadItemPayload::EnteredReviewMode { review, .. } => {
                 if from_replay {

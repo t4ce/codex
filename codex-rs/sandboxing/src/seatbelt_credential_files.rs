@@ -4,7 +4,7 @@
 //! allowlist. Path rules cannot revoke a descriptor inherited by the child.
 
 use super::MACOS_PATH_TO_SEATBELT_EXECUTABLE;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use std::collections::BTreeSet;
 use std::os::unix::fs::MetadataExt;
 use std::path::Component;

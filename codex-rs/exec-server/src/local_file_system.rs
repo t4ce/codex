@@ -5,15 +5,10 @@ use codex_file_system::MAX_WALK_DIRECTORIES;
 use codex_file_system::MAX_WALK_ENTRIES;
 use codex_file_system::MAX_WALK_RESPONSE_BYTES;
 use codex_file_system::WALK_RESPONSE_ITEM_OVERHEAD_BYTES;
-<<<<<<< HEAD
 use codex_utils_paths::absolute_path::AbsolutePathBuf;
+use codex_utils_paths::path::RegularFileMode;
+use codex_utils_paths::path::open_regular_file;
 use codex_utils_paths::path_uri::PathUri;
-=======
-use codex_utils_absolute_path::AbsolutePathBuf;
-use codex_utils_path::RegularFileMode;
-use codex_utils_path::open_regular_file;
-use codex_utils_path_uri::PathUri;
->>>>>>> upstream/main
 use futures::StreamExt;
 use futures::stream::BoxStream;
 use std::collections::HashSet;
@@ -498,7 +493,6 @@ impl DirectFileSystem {
     ) -> FileSystemResult<()> {
         reject_sandbox_context(sandbox)?;
         let path = path.to_abs_path()?;
-<<<<<<< HEAD
         if options.create_new && options.expected_sha256.is_some() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -527,14 +521,8 @@ impl DirectFileSystem {
                     .open(path.as_path())
                     .await?;
                 file.write_all(&contents).await?;
-                file.flush().await
-            } else {
-                tokio::fs::write(path.as_path(), contents).await
+                return file.flush().await;
             }
-=======
-        if !options.follow_symlinks {
-            return no_follow::write_file(path.as_path(), contents).await;
->>>>>>> upstream/main
         }
         // Use the same nonblocking open as streamed replacements.
         tokio::task::spawn_blocking(move || {

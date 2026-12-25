@@ -524,20 +524,15 @@ impl ConfiguredModelProvider {
         let auth_manager = auth_manager_for_provider(auth_manager, &info);
         let runtime_for_destination = |destination: Option<&str>| {
             runtime_auth.clone().filter(|_| {
-<<<<<<< HEAD
-                destination.is_none_or(|url| {
-                    codex_transport::http::classify_openai_api_url(url)
-                        != codex_transport::http::OpenAiDestination::Other
-=======
                 destination.is_none_or(|destination| {
-                    match codex_http_client::classify_openai_api_url(destination) {
-                        codex_http_client::OpenAiDestination::Supported => true,
-                        codex_http_client::OpenAiDestination::Other => false,
-                        codex_http_client::OpenAiDestination::Unsupported => {
+                    match codex_transport::http::classify_openai_api_url(destination) {
+                        codex_transport::http::OpenAiDestination::Supported => true,
+                        codex_transport::http::OpenAiDestination::Other => false,
+                        codex_transport::http::OpenAiDestination::Unsupported => {
                             // Configured gateways use their own authentication in either runtime
                             // mode. Other unsupported OpenAI origins still reach URL validation.
                             !(gateway_auth_manager.as_ref().is_some_and(Result::is_ok)
-                                && codex_http_client::validate_https_endpoint_url(
+                                && codex_transport::http::validate_https_endpoint_url(
                                     destination,
                                     "model provider destination",
                                 )
@@ -549,7 +544,6 @@ impl ConfiguredModelProvider {
                                 }))
                         }
                     }
->>>>>>> upstream/main
                 })
             })
         };
@@ -599,7 +593,7 @@ impl ModelProvider for ConfiguredModelProvider {
         {
             return CodexErr::InvalidRequest(message);
         }
-        codex_api::map_api_error(error)
+        codex_transport::api::map_api_error(error)
     }
 
     fn is_recoverable_auth_error(&self, error: &TransportError) -> bool {
@@ -622,10 +616,20 @@ impl ModelProvider for ConfiguredModelProvider {
     }
 
     fn capabilities(&self) -> ProviderCapabilities {
-        ProviderCapabilities::from_config(&self.info)
+        let mut capabilities = ProviderCapabilities::from_config(&self.info);
+        #[cfg(feature = "deepseek")]
+        if self.info.is_deepseek() {
+            capabilities.reasoning_summaries = false;
+            capabilities.image_generation = false;
+        }
+        capabilities
     }
 
     fn approval_review_preferred_model(&self) -> &'static str {
+        #[cfg(feature = "deepseek")]
+        if self.info.is_deepseek() {
+            return codex_model_provider_info::DEEPSEEK_FLASH_MODEL;
+        }
         if self
             .auth_manager
             .as_ref()
@@ -636,6 +640,22 @@ impl ModelProvider for ConfiguredModelProvider {
         } else {
             DEFAULT_APPROVAL_REVIEW_PREFERRED_MODEL
         }
+    }
+
+    fn memory_extraction_preferred_model(&self) -> &'static str {
+        #[cfg(feature = "deepseek")]
+        if self.info.is_deepseek() {
+            return codex_model_provider_info::DEEPSEEK_FLASH_MODEL;
+        }
+        DEFAULT_MEMORY_EXTRACTION_PREFERRED_MODEL
+    }
+
+    fn memory_consolidation_preferred_model(&self) -> &'static str {
+        #[cfg(feature = "deepseek")]
+        if self.info.is_deepseek() {
+            return codex_model_provider_info::DEEPSEEK_PRO_MODEL;
+        }
+        DEFAULT_MEMORY_CONSOLIDATION_PREFERRED_MODEL
     }
 
     fn auth_manager(&self) -> Option<Arc<AuthManager>> {
@@ -789,6 +809,14 @@ impl ModelProvider for ConfiguredModelProvider {
                 self.auth_manager.clone(),
                 model_catalog,
                 codex_models_manager::ModelOrigin::ExplicitConfig,
+            ));
+        }
+        #[cfg(feature = "deepseek")]
+        if self.info.is_deepseek() {
+            return Arc::new(StaticModelsManager::new(
+                self.auth_manager.clone(),
+                crate::deepseek::models(),
+                codex_models_manager::ModelOrigin::Provider,
             ));
         }
         let endpoint = Arc::new(

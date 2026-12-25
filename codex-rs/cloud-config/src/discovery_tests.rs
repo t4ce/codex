@@ -259,7 +259,7 @@ async fn discovery_obeys_local_network_policy_without_requiring_fetched_policy()
         .clone();
     let blocked = allowed
         .clone()
-        .with_network_policy(codex_http_client::NetworkPolicyController::default().policy());
+        .with_network_policy(codex_transport::http::NetworkPolicyController::default().policy());
     let routes = AuthRouteConfig::from_http_client_factory(blocked.clone())
         .with_local_bootstrap_factory(allowed.clone());
     Mock::given(path("/.well-known/oauth-authorization-server"))

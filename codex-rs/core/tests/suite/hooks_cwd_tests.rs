@@ -6,7 +6,7 @@
 use super::*;
 use codex_exec_server::CreateDirectoryOptions;
 use codex_protocol::protocol::EnvironmentConfigState;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use core_test_support::test_codex::environment_config_for_selection;
 use core_test_support::test_codex::local;
 use pretty_assertions::assert_eq;

@@ -1,4 +1,3 @@
-<<<<<<< HEAD:codex-rs/transport/src/api/endpoint/images.rs
 use crate::api::auth::SharedAuthProvider;
 use crate::api::endpoint::session::EndpointSession;
 use crate::api::error::ApiError;
@@ -9,19 +8,7 @@ use crate::api::provider::Provider;
 use crate::client::HttpTransport;
 use crate::client::RequestTelemetry;
 use crate::client::TransportError;
-=======
-use crate::auth::SharedAuthProvider;
-use crate::endpoint::session::EndpointSession;
-use crate::error::ApiError;
-use crate::images::ImageEditRequest;
-use crate::images::ImageGenerationRequest;
-use crate::images::ImageResponse;
-use crate::provider::Provider;
-use codex_client::HttpTransport;
-use codex_client::RequestTelemetry;
-use codex_client::TransportError;
-use codex_http_client::CodexHeaderMap;
->>>>>>> upstream/main:codex-rs/codex-api/src/endpoint/images.rs
+use crate::http::CodexHeaderMap;
 use http::HeaderMap;
 use http::Method;
 use serde::Serialize;

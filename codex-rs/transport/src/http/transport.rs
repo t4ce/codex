@@ -3,7 +3,6 @@
 //! Each request's limit applies to observed body bytes, including unsuccessful responses;
 //! declared content lengths are only an additional early-rejection check.
 
-<<<<<<< HEAD:codex-rs/transport/src/http/transport.rs
 use crate::http::HttpResponse;
 use crate::http::RouteAwareClientPool;
 use crate::http::RouteAwareRequestError;
@@ -14,21 +13,8 @@ use crate::http::request::Request;
 use crate::http::request::RequestBody;
 use crate::http::request::Response;
 use crate::http::request_draft::RequestDraft;
+use crate::http::request_draft::prevent_body_redirects;
 use crate::http::retry_after::RetryAfter;
-=======
-use crate::HttpResponse;
-use crate::RouteAwareClientPool;
-use crate::RouteAwareRequestError;
-use crate::client::HttpClient;
-use crate::client::HttpClientBackend;
-use crate::error::TransportError;
-use crate::request::Request;
-use crate::request::RequestBody;
-use crate::request::Response;
-use crate::request_draft::RequestDraft;
-use crate::request_draft::prevent_body_redirects;
-use crate::retry_after::RetryAfter;
->>>>>>> upstream/main:codex-rs/http-client/src/transport.rs
 use bytes::Bytes;
 use bytes::BytesMut;
 use futures::StreamExt;
@@ -207,7 +193,7 @@ impl HttpTransport for ReqwestTransport {
                 Self::from_http_client(client.without_request_logging())
             }
             TransportClient::RouteAware(mut pool) => {
-                pool.client_builder.request_logging = crate::client::RequestLogging::Disabled;
+                pool.client_builder.request_logging = crate::http::client::RequestLogging::Disabled;
                 Self {
                     client: TransportClient::RouteAware(pool),
                 }

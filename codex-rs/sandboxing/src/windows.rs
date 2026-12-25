@@ -56,7 +56,7 @@ impl SandboxBackend for WindowsToken<'_> {
         policy_cwd: &AbsolutePathBuf,
     ) -> Result<(), SandboxTransformError> {
         if self.file_system_helper {
-            let codex_home = codex_utils_home_dir::find_codex_home()
+            let codex_home = codex_utils_paths::home_dir::find_codex_home()
                 .map_err(|err| SandboxTransformError::WindowsSandboxPreparation(err.to_string()))?;
             crate::manager::wrap_windows_file_system_helper(
                 exec,

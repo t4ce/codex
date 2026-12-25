@@ -91,12 +91,7 @@ pub const MAX_ATTACHMENTS_BYTES: usize = 126 * 1024 * 1024;
 // they may already be compressed, and callers need an error for incomplete delivery.
 // This bounds the decoded request including framing, not guaranteed attachment storage.
 // https://develop.sentry.dev/sdk/foundations/envelopes/#size-limits
-<<<<<<< HEAD
-#[cfg(feature = "external-reporting")]
-const MAX_DECODED_UPLOAD_BYTES: usize = 200 * 1024 * 1024;
-=======
 pub const MAX_DECODED_UPLOAD_BYTES: usize = 200 * 1024 * 1024;
->>>>>>> upstream/main
 const MAX_EVENT_BYTES: usize = 1024 * 1024;
 const FEEDBACK_TAGS_TARGET: &str = "feedback_tags";
 // Leave room for every feature, usage settings, and request/auth diagnostics.
@@ -285,15 +280,10 @@ impl CodexFeedback {
                     .with_target(codex_protocol::hooks::HOOK_TIMING_TARGET, LevelFilter::OFF)
                     // Opted-in content belongs to the configured OTLP destination, not feedback.
                     .with_target("codex_otel.log_only", LevelFilter::OFF)
-<<<<<<< HEAD
                     .with_target("codex_transport::http::transport", LevelFilter::DEBUG)
                     .with_target("codex_transport::api::sse", LevelFilter::DEBUG)
-=======
-                    .with_target("codex_http_client::transport", LevelFilter::DEBUG)
-                    .with_target("codex_api::sse", LevelFilter::DEBUG)
                     // rmcp can log untrusted OAuth metadata, including signed URLs.
                     .with_target("rmcp::transport::auth", LevelFilter::INFO)
->>>>>>> upstream/main
                     // `tracing-log` checks legacy log records against their original
                     // target before re-emitting them as `log`; tungstenite TRACE
                     // includes full websocket frames and authenticated handshakes.
@@ -722,6 +712,7 @@ impl FeedbackSnapshot {
         &self,
         options: FeedbackUploadOptions<'_>,
         _http_client_factory: &T,
+        _on_accepted: impl FnOnce(String),
     ) -> Result<()> {
         let _ = options;
         Err(anyhow!(

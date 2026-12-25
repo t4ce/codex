@@ -11,7 +11,7 @@ use crate::marketplace_policy::MarketplacePolicy;
 use codex_app_server_protocol::PluginInstallPolicy;
 use codex_config::ConfigLayerSource;
 use codex_plugin::prompt_safe_plugin_description;
-use codex_utils_absolute_path::AbsolutePathBuf;
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use codex_utils_plugins::PluginIndex;
 use codex_utils_plugins::PluginMetadata;
 use codex_utils_plugins::PluginPriority;

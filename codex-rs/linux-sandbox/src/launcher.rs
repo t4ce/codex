@@ -13,13 +13,8 @@ use crate::bundled_bwrap::BundledBwrapLauncher;
 use crate::exec_util::argv_to_cstrings;
 use crate::exec_util::make_files_inheritable;
 use codex_protocol::permissions::FileSystemSandboxPolicy;
-<<<<<<< HEAD
-use codex_sandboxing::find_system_bwrap_in_path;
-use codex_utils_paths::absolute_path::AbsolutePathBuf;
-=======
 use codex_sandboxing::ExecutableCandidate;
-use codex_utils_absolute_path::AbsolutePathBuf;
->>>>>>> upstream/main
+use codex_utils_paths::absolute_path::AbsolutePathBuf;
 
 #[derive(Debug)]
 enum BubblewrapLauncher {

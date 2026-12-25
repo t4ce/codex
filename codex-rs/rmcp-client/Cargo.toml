@@ -71,7 +71,6 @@ which = { workspace = true }
 [dev-dependencies]
 trueos = { workspace = true }
 opentelemetry_sdk = { workspace = true, features = ["testing"] }
-codex-transport = { workspace = true }
 codex-utils-cargo-bin = { workspace = true }
 pretty_assertions = { workspace = true }
 serial_test = { workspace = true }

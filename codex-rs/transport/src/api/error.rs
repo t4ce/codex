@@ -1,16 +1,10 @@
-<<<<<<< HEAD:codex-rs/transport/src/api/error.rs
 use crate::api::rate_limits::RateLimitError;
 use crate::client::TransportError;
 use crate::http::RetryAfter;
-=======
-use crate::rate_limits::RateLimitError;
-use codex_client::TransportError;
-use codex_http_client::RetryAfter;
 use codex_protocol::error::AudioInputErrorKind;
 use codex_protocol::error::CodexErrorSubreason;
 use codex_protocol::error::CyberFallbackPolicy;
 use codex_protocol::error::CyberPolicyContext;
->>>>>>> upstream/main:codex-rs/codex-api/src/error.rs
 use codex_protocol::error::ResponseIncompleteError;
 use codex_protocol::error::SpendLimitScope;
 use codex_protocol::protocol::MisalignmentErrorDetails;

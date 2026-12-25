@@ -20,15 +20,12 @@
 //! search, or blocking view. The app reads clipboard text asynchronously and delivers a normal
 //! paste only while the same thread, draft, and cursor remain eligible. Intervening input or focus
 //! loss cancels the pending paste; a late clipboard result cannot overwrite newer input.
-<<<<<<< HEAD
 //! TRUEOS UI4 file drops append quoted path references as atomic text elements. They do not read
 //! files or submit input. Existing drafts, large pastes, images, recall and rich registers retain
 //! their normal behavior; Backspace removes a reference and Enter submits its explicit path.
 //! Duplicate references are ignored; an oversized group is rejected before editing. Shell and
 //! slash-command drafts do not accept references.
-=======
 //! Pending WSL image pastes track disjoint edits, preserve selection and guard submission.
->>>>>>> upstream/main
 //! The live voice strip renders after effort ignition, followed by the Astra sparkle when eligible.
 //! Owned transcripts keep persistent status below the composer and hints on a separate final row.
 //! Shortcut help opens a grouped action list above the composer and can switch to a keyboard.
@@ -1592,12 +1589,8 @@ impl ChatComposer {
             .collect();
     }
 
-<<<<<<< HEAD
-    pub(crate) fn set_remote_image_urls(&mut self, urls: Vec<String>) {
-        self.dismiss_next_prompt();
-=======
     pub(crate) fn set_remote_image_urls(&mut self, urls: Vec<Arc<str>>) {
->>>>>>> upstream/main
+        self.dismiss_next_prompt();
         if !self.sparkle.history_preview && !urls.is_empty() {
             self.dismiss_sparkle();
         }
@@ -1966,9 +1959,6 @@ impl ChatComposer {
 
     /// Insert an attachment placeholder and track it for the next submission.
     pub fn attach_image(&mut self, path: PathBuf) {
-<<<<<<< HEAD
-        self.dismiss_next_prompt();
-=======
         self.attach_images([path]);
     }
 
@@ -1981,7 +1971,7 @@ impl ChatComposer {
         paths: impl IntoIterator<Item = PathBuf>,
         target: super::textarea::EditTarget,
     ) {
->>>>>>> upstream/main
+        self.dismiss_next_prompt();
         self.dismiss_sparkle();
         let started_edit = self.begin_direct_edit();
         let elements_before = self.draft.textarea.element_payloads();
@@ -7264,7 +7254,7 @@ mod tests {
             .unwrap()
             .join("example/tools/2.0.0/skills/status/SKILL.md");
         let status = SkillMetadata {
-            path: codex_utils_path_uri::PathUri::from_host_native_path(current_path)
+            path: codex_utils_paths::path_uri::PathUri::from_host_native_path(current_path)
                 .unwrap()
                 .into(),
             ..test_skill_metadata("status")

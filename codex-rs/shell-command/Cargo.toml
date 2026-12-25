@@ -12,6 +12,7 @@ workspace = true
 nopowersh = []
 
 [dependencies]
+codex-transport = { workspace = true }
 base64 = { workspace = true }
 codex-protocol = { workspace = true }
 codex-utils-paths = { workspace = true }

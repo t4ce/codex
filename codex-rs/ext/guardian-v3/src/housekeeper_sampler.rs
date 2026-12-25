@@ -6,11 +6,11 @@ use std::sync::Weak;
 
 use anyhow::Context;
 use anyhow::ensure;
-use codex_api::ApiError;
-use codex_api::Reasoning;
-use codex_api::ReasoningContext;
-use codex_api::ResponseEvent;
-use codex_api::ResponsesApiRequest;
+use codex_transport::api::ApiError;
+use codex_transport::api::Reasoning;
+use codex_transport::api::ReasoningContext;
+use codex_transport::api::ResponseEvent;
+use codex_transport::api::ResponsesApiRequest;
 use codex_context_fragments::AnnotatedContent;
 use codex_context_fragments::message_from_parts;
 use codex_core::CodexThread;
@@ -319,7 +319,7 @@ impl HousekeeperSampler {
             service_tier: self.service_tier.clone(),
             prompt_cache_key: Some(self.conversation.to_string()),
             prompt_cache_options: None,
-            text: codex_api::create_text_param_for_request(
+            text: codex_transport::api::create_text_param_for_request(
                 /*verbosity*/ None,
                 &self.schema,
                 /*output_schema_strict*/ true,

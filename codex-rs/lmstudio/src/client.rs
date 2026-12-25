@@ -1,13 +1,7 @@
-<<<<<<< HEAD
 use codex_core::config::Config;
 use codex_model_provider_info::LMSTUDIO_OSS_PROVIDER_ID;
 use codex_transport::http::ClientRouteClass;
 use codex_transport::http::RouteAwareClientPool;
-=======
-use codex_http_client::ClientRouteClass;
-use codex_http_client::HttpClientFactory;
-use codex_http_client::RouteAwareClientPool;
->>>>>>> upstream/main
 use std::io;
 use std::path::Path;
 use std::time::Duration;
@@ -240,7 +234,7 @@ mod tests {
 
         let client = LMStudioClient::connect(
             &server.uri(),
-            HttpClientFactory::new(codex_http_client::OutboundProxyPolicy::ReqwestDefault),
+            HttpClientFactory::new(codex_transport::http::OutboundProxyPolicy::ReqwestDefault),
         )
         .await
         .expect("connect to configured endpoint");

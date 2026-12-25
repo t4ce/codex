@@ -1,8 +1,8 @@
 //! Ordinary Search MCP admission for tool planning and execution.
 
 use anyhow::ensure;
-use codex_api::SEARCH_MCP_CONNECTOR_ID;
-use codex_api::search_mcp_resource_action;
+use codex_transport::api::SEARCH_MCP_CONNECTOR_ID;
+use codex_transport::api::search_mcp_resource_action;
 use codex_config::WebSearchModeRequirement;
 use codex_features::Feature;
 use codex_mcp::CODEX_APPS_MCP_SERVER_NAME;

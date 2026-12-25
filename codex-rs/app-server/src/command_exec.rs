@@ -698,18 +698,14 @@ mod tests {
     use codex_core::exec::ExecCapturePolicy;
     use codex_protocol::config_types::WindowsSandboxLevel;
     use codex_protocol::models::PermissionProfile;
-<<<<<<< HEAD
-    use codex_utils_paths::absolute_path::AbsolutePathBuf;
-=======
     use codex_sandboxing::SandboxCommand;
     use codex_sandboxing::SandboxExecutables;
     use codex_sandboxing::SandboxManager;
     use codex_sandboxing::SandboxNetwork;
     use codex_sandboxing::SandboxSelection;
     use codex_sandboxing::SandboxTransformRequest;
-    use codex_utils_absolute_path::AbsolutePathBuf;
-    use codex_utils_path_uri::PathUri;
->>>>>>> upstream/main
+    use codex_utils_paths::absolute_path::AbsolutePathBuf;
+    use codex_utils_paths::path_uri::PathUri;
     use pretty_assertions::assert_eq;
     #[cfg(not(target_os = "windows"))]
     use tokio::time::Duration;

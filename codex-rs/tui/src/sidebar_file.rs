@@ -2,7 +2,7 @@
 
 use crate::markdown_render::FileLink;
 use crate::terminal_hyperlinks::SAFE_WORKSPACE_EXTENSIONS;
-use codex_utils_path_uri::PathUri;
+use codex_utils_paths::path_uri::PathUri;
 use std::path::Path;
 
 #[cfg(target_os = "linux")]

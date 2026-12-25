@@ -1,7 +1,7 @@
 //! Model-visible context for standalone web search.
 
 use super::*;
-use codex_api::SEARCH_MCP_CONTEXT_KEY;
+use codex_transport::api::SEARCH_MCP_CONTEXT_KEY;
 use codex_protocol::config_types::WebSearchMode;
 use core_test_support::apps_test_server::AppsTestServer;
 use core_test_support::apps_test_server::recorded_apps_tool_calls;

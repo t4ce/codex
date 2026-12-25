@@ -7,12 +7,8 @@ use codex_protocol::models::FunctionCallOutputPayload;
 use codex_protocol::models::ImageReference;
 use codex_protocol::models::McpOutputMode;
 use codex_protocol::models::ResponseInputItem;
-<<<<<<< HEAD
 use codex_utils_paths::path_uri::PathUri;
-=======
 use codex_protocol::models::ToolResultMetadata;
-use codex_utils_path_uri::PathUri;
->>>>>>> upstream/main
 use serde_json::Value as JsonValue;
 
 use crate::ToolPayload;

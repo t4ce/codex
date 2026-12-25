@@ -250,7 +250,6 @@ pub(crate) fn selected_executor<'a>(
     }
 }
 
-<<<<<<< HEAD
 /// Use the executor captured by dispatch; direct handler callers can still select by argument.
 #[cfg(any(target_os = "trueos", test))]
 fn selected_tool_environment<'a>(
@@ -268,35 +267,13 @@ pub(crate) fn resolve_tool_environment<'a>(
     environments: &'a TurnEnvironmentSnapshot,
     environment_id: Option<&str>,
 ) -> Result<&'a TurnEnvironment, FunctionCallError> {
-    environment_id.map_or_else(
-        || environments.primary(),
-        |environment_id| {
-            environments
-                .turn_environments()
-                .find(|environment| environment.selection.environment_id == environment_id)
-        },
-    ).ok_or_else(|| {
-        if let Some(environment_id) = environment_id
-            && !environments
-                .all_selections()
-                .iter()
-                .any(|selection| selection.environment_id == environment_id)
-        {
-            return FunctionCallError::RespondToModel(format!(
-                "unknown turn environment id `{environment_id}`"
-            ));
-        }
-        FunctionCallError::RespondToModel(
-            "No usable execution environment is available. Wait for an environment to become available before using this tool."
-                .to_string(),
-        )
-    })
-=======
+    Ok(environments.resolve_env(environment_id)?)
+}
+
 impl From<crate::environment_selection::ResolveEnvError> for FunctionCallError {
     fn from(error: crate::environment_selection::ResolveEnvError) -> Self {
         Self::RespondToModel(error.to_string())
     }
->>>>>>> upstream/main
 }
 
 /// Validates feature/policy constraints for `with_additional_permissions` and

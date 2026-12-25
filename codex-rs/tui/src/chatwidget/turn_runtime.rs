@@ -97,11 +97,8 @@ impl ChatWidget {
     // Raw reasoning uses the same flow as summarized reasoning
 
     pub(super) fn on_task_started(&mut self) {
-<<<<<<< HEAD
         self.bottom_pane.dismiss_next_prompt();
-=======
         self.retire_year_recap();
->>>>>>> upstream/main
         self.status_state.program_status_after_turn =
             crate::terminal_program_status::ProgramStatus::Idle;
         self.bottom_pane.dismiss_composer_sparkle();
@@ -222,18 +219,10 @@ impl ChatWidget {
         };
         self.clear_safety_buffering();
         self.update_task_running_state();
-<<<<<<< HEAD
-        self.running_commands.clear();
-        self.suppressed_exec_calls.clear();
-        self.last_unified_wait = None;
-        self.unified_exec_wait_streak = None;
-        #[cfg(not(target_os = "trueos"))]
-=======
         self.clear_turn_command_state();
->>>>>>> upstream/main
+        #[cfg(not(target_os = "trueos"))]
         if !from_replay {
             let body = Notification::agent_turn_preview(&notification_response);
-            #[cfg(not(target_os = "trueos"))]
             self.set_ambient_pet_notification(crate::pets::PetNotificationKind::Review, body);
         }
         self.request_redraw();

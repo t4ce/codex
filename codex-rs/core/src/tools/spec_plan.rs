@@ -12,12 +12,9 @@ use crate::tools::handlers::ApplyPatchHandler;
 use crate::tools::handlers::CalculatorHandler;
 use crate::tools::handlers::CodeModeExecuteHandler;
 use crate::tools::handlers::CodeModeWaitHandler;
-<<<<<<< HEAD
 #[cfg(target_os = "trueos")]
 use crate::tools::handlers::CopyFileHandler;
-=======
 use crate::tools::handlers::ConfigTool;
->>>>>>> upstream/main
 use crate::tools::handlers::CurrentTimeHandler;
 use crate::tools::handlers::DynamicToolHandler;
 use crate::tools::handlers::ENVIRONMENT_ID_DESCRIPTION;
@@ -27,14 +24,11 @@ use crate::tools::handlers::ExecCommandHandlerOptions;
 #[cfg(target_os = "trueos")]
 use crate::tools::handlers::FileInfoHandler;
 use crate::tools::handlers::GetContextRemainingHandler;
-<<<<<<< HEAD
 #[cfg(target_os = "trueos")]
 use crate::tools::handlers::HelpHandler;
 #[cfg(target_os = "trueos")]
 use crate::tools::handlers::IdeHandler;
-=======
 use crate::tools::handlers::LEGACY_ENVIRONMENT_ID_DESCRIPTION;
->>>>>>> upstream/main
 use crate::tools::handlers::ListAvailablePluginsToInstallHandler;
 #[cfg(target_os = "trueos")]
 use crate::tools::handlers::ListDirectoryHandler;
@@ -2061,12 +2055,7 @@ fn add_collaboration_tools(context: &CoreToolPlanContext<'_>, registry: &mut Too
         } else {
             let agent_type_description =
                 agent_type_description(turn_context, context.default_agent_type_description);
-<<<<<<< HEAD
-            let exposure = if context.model_info.supports_search_tool && !cfg!(target_os = "trueos")
-            {
-=======
-            let exposure = if context.can_defer_tools {
->>>>>>> upstream/main
+            let exposure = if context.can_defer_tools && !cfg!(target_os = "trueos") {
                 ToolExposure::Deferred
             } else {
                 ToolExposure::Direct

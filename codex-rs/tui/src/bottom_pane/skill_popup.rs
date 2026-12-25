@@ -1,6 +1,6 @@
 use codex_core_plugins::remote::AccountSkill;
 use codex_core_plugins::store::PLUGINS_CACHE_DIR;
-use codex_utils_path_uri::PathUri;
+use codex_utils_paths::path_uri::PathUri;
 use crossterm::event::KeyCode;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Constraint;
@@ -23,8 +23,8 @@ use super::scroll_state::ScrollState;
 use super::selection_popup_common::GenericDisplayRow;
 use crate::key_hint;
 use crate::text_formatting::truncate_text;
-use codex_utils_fuzzy_match::fold_for_match;
-use codex_utils_fuzzy_match::fuzzy_match;
+use codex_utils_text::fuzzy_match::fold_for_match;
+use codex_utils_text::fuzzy_match::fuzzy_match;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct MentionItem {

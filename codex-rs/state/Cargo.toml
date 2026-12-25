@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+codex-transport = { workspace = true }
 anyhow = { workspace = true }
 blake3 = { workspace = true }
 chrono = { workspace = true }
@@ -31,7 +32,7 @@ uuid = { workspace = true }
 
 [target.'cfg(not(target_os = "trueos"))'.dependencies]
 libsqlite3-sys = { workspace = true }
-codex-utils-path = { workspace = true }
+codex-utils-paths = { workspace = true }
 
 [dev-dependencies]
 codex-git-utils = { workspace = true }
