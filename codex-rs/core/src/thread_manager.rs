@@ -358,6 +358,8 @@ impl McpRefreshReason {
             Self::ExplicitServerReconnect => "explicit_server_reconnect",
             Self::ExtensionCatalogChanged => "extension_catalog_changed",
             Self::HardRefreshCodexAppsTools => "hard_refresh_codex_apps_tools",
+            #[cfg(target_os = "trueos")]
+            Self::LocalLicoAvailabilityChanged => "local_lico_availability_changed",
             Self::MarketplaceUpgraded => "marketplace_upgraded",
             Self::McpConfigReloaded => "mcp_config_reloaded",
             Self::McpOAuthLoginCompleted => "mcp_oauth_login_completed",

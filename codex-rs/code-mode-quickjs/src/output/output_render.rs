@@ -46,7 +46,9 @@ pub(crate) fn render_output(
             }
             OutputItem::InputImage { image_url, detail } => {
                 content.push(FunctionCallOutputContentItem::InputImage {
-                    image: ImageReference::Inline { image_url },
+                    image: ImageReference::Inline {
+                        image_url: image_url.into(),
+                    },
                     detail: detail.map(|detail| match detail {
                         ImageDetail::Auto => ProtocolImageDetail::Auto,
                         ImageDetail::Low => ProtocolImageDetail::Low,
@@ -174,7 +176,7 @@ fn into_code_mode_output(item: FunctionCallOutputContentItem) -> OutputItem {
             image: ImageReference::Inline { image_url },
             detail,
         } => OutputItem::InputImage {
-            image_url,
+            image_url: image_url.to_string(),
             detail: detail.map(|detail| match detail {
                 ProtocolImageDetail::Auto => ImageDetail::Auto,
                 ProtocolImageDetail::Low => ImageDetail::Low,

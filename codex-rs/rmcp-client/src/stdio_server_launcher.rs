@@ -538,7 +538,7 @@ impl LocalStdioServerLauncher {
         let transport = StdioServerTransport {
             inner: StdioServerTransportInner::Vmx(transport),
             process,
-            discovery_cleanup: None,
+            local_cleanup: None,
             protocol_mode: command.protocol_mode,
         };
         if let Some(mut slot) = slot {

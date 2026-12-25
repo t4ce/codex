@@ -4,11 +4,14 @@
 use super::Fragment;
 use super::Paint;
 use super::RenderTheme;
+use crate::terminal_hyperlinks::HyperlinkLine;
+use crate::terminal_hyperlinks::TerminalHyperlink;
 use crate::terminal_hyperlinks::mark_hyperlink_cells;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::layout::Size;
 use ratatui::style::Style;
+use ratatui::text::Span;
 use syntect::highlighting::Theme;
 
 #[derive(Debug, Default)]
@@ -138,6 +141,40 @@ impl LayoutTree {
                 buf.set_string(row.x + offset, row.y, "…", style);
             }
         }
+    }
+
+    pub(super) fn render_line(&self, theme: &Theme) -> HyperlinkLine {
+        let mut resolved_theme = RenderTheme::new(theme);
+        let mut result = HyperlinkLine::default();
+        if let Some(line) = self.lines.first() {
+            for run in &line.runs {
+                let text = match &run.content {
+                    Content::Text(text) => text.clone(),
+                    Content::Fill(glyph) => glyph.repeat(usize::from(run.cells)),
+                };
+                result
+                    .line
+                    .push_span(Span::styled(text, run.paint.style(&mut resolved_theme)));
+                if let Some(href) = &run.paint.href {
+                    let start = usize::from(run.x);
+                    result.hyperlinks.push(TerminalHyperlink::web(
+                        start..start + usize::from(run.cells),
+                        href.as_ref().clone(),
+                    ));
+                }
+            }
+            if let Some((offset, paint)) = &line.overflow {
+                let offset = usize::from(*offset);
+                let width = result.width();
+                if offset > width {
+                    result.line.push_span(Span::raw(" ".repeat(offset - width)));
+                }
+                result
+                    .line
+                    .push_span(Span::styled("…", paint.style(&mut resolved_theme)));
+            }
+        }
+        result
     }
 }
 

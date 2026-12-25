@@ -402,8 +402,14 @@ pub(crate) fn spawn_command(
     };
     let mut command = Command::new(program);
     command.args(args);
-    #[cfg(unix)]
+    #[cfg(all(unix, not(target_os = "trueos")))]
     command.inherit_fds(request.attached_fds.as_slice());
+    #[cfg(target_os = "trueos")]
+    if !request.attached_fds.is_empty() {
+        return Err(internal_error(
+            "TRUEOS filesystem helper cannot inherit attached file descriptors".to_string(),
+        ));
+    }
     #[cfg(unix)]
     if let Some(arg0) = request.arg0 {
         command.arg0(arg0);

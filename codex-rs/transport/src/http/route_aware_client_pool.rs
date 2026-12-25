@@ -390,11 +390,27 @@ impl RouteAwareClientPool {
             let mut build = Arc::clone(&self.client_build).lock_owned().await;
             let clients = Arc::clone(&self.clients);
             tokio::task::spawn_blocking(move || {
+                #[cfg(not(target_os = "trueos"))]
                 use std::os::unix::fs::MetadataExt;
                 // Include ctime in case the filesystem recycles the inode.
+                #[cfg(not(target_os = "trueos"))]
                 let identity = std::fs::metadata(path)
                     .ok()
                     .map(|meta| (meta.dev(), meta.ino(), meta.ctime(), meta.ctime_nsec()));
+                #[cfg(target_os = "trueos")]
+                let identity = std::fs::metadata(path).ok().map(|meta| {
+                    let modified = meta
+                        .modified()
+                        .ok()
+                        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                        .unwrap_or_default();
+                    (
+                        meta.len(),
+                        meta.len(),
+                        i64::try_from(modified.as_secs()).unwrap_or(i64::MAX),
+                        i64::from(modified.subsec_nanos()),
+                    )
+                });
                 if identity.is_none() || identity != build.socket_identity {
                     clients
                         .lock()

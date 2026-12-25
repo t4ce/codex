@@ -787,9 +787,9 @@ impl TopLevelToolsState {
 pub(crate) struct IncrementalToolsUpdate<'a>(pub(crate) Cow<'a, str>);
 
 impl IncrementalToolsUpdate<'_> {
-    pub(crate) const KIND: &str = "tools.incremental_update";
-    pub(crate) const DIRECT_NAMESPACES_REMOVED: &str = "tools.direct_namespaces_removed";
-    pub(crate) const DIRECT_NAMESPACES_RESTORED: &str = "tools.direct_namespaces_restored";
+    pub(crate) const KIND: &'static str = "tools.incremental_update";
+    pub(crate) const DIRECT_NAMESPACES_REMOVED: &'static str = "tools.direct_namespaces_removed";
+    pub(crate) const DIRECT_NAMESPACES_RESTORED: &'static str = "tools.direct_namespaces_restored";
 }
 
 impl ContextualUserFragment for IncrementalToolsUpdate<'_> {

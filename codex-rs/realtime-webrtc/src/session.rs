@@ -172,10 +172,11 @@ impl RealtimeWebrtcSession {
                         ConnectionError::HelperStartup,
                         SessionVoice::connect().await,
                     )?;
-                    let (host, sdp) = report_failure(
-                        ConnectionError::Transport,
-                        host.start_transport(call.media_path.clone()).await,
-                    )?;
+                    #[cfg(target_os = "trueos")]
+                    let transport = host.start_transport().await;
+                    #[cfg(not(target_os = "trueos"))]
+                    let transport = host.start_transport(call.media_path.clone()).await;
+                    let (host, sdp) = report_failure(ConnectionError::Transport, transport)?;
                     offer
                         .send(Ok(sdp.into_sdp()))
                         .map_err(|_| anyhow::anyhow!("voice startup cancelled"))?;

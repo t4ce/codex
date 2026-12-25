@@ -6,8 +6,11 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+#[cfg(not(target_os = "trueos"))]
 use cap_fs_ext::DirExt;
+#[cfg(not(target_os = "trueos"))]
 use cap_fs_ext::MetadataExt;
+#[cfg(not(target_os = "trueos"))]
 use cap_std::fs::Dir;
 use codex_app_server_client::TypedRequestError;
 use codex_app_server_protocol::ThreadItemPayload;
@@ -333,6 +336,7 @@ pub(crate) struct ExportConflict {
 }
 
 // Open each component of an already resolved path without following new symlinks.
+#[cfg(not(target_os = "trueos"))]
 pub(super) fn open_directory_nofollow(path: &Path) -> io::Result<Dir> {
     let mut components = path.ancestors().collect::<Vec<_>>();
     let root = components.pop().ok_or(io::ErrorKind::InvalidInput)?;
@@ -343,6 +347,7 @@ pub(super) fn open_directory_nofollow(path: &Path) -> io::Result<Dir> {
     Ok(dir)
 }
 
+#[cfg(not(target_os = "trueos"))]
 impl ExportConflict {
     pub(crate) fn new(path: &Path) -> io::Result<Self> {
         let parent = dunce::canonicalize(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
@@ -406,6 +411,38 @@ impl ExportConflict {
             let _ = dir.remove_file(&temp);
         }
         result
+    }
+}
+
+#[cfg(target_os = "trueos")]
+impl ExportConflict {
+    pub(crate) fn new(path: &Path) -> io::Result<Self> {
+        let parent = dunce::canonicalize(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+        let name = path.file_name().ok_or(io::ErrorKind::InvalidInput)?;
+        let file = match std::fs::symlink_metadata(parent.join(name)) {
+            Ok(metadata) if metadata.is_file() => Some((0, 0)),
+            Ok(_) => None,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error),
+        };
+        Ok(Self {
+            path: parent.join(name),
+            directory: (0, 0),
+            file,
+        })
+    }
+
+    pub(crate) fn can_replace(&self) -> bool {
+        self.file.is_some()
+    }
+
+    fn replace(&self, markdown: &str) -> io::Result<()> {
+        let parent = self.path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+        let mut temp = tempfile::NamedTempFile::new_in(parent)?;
+        temp.write_all(markdown.as_bytes())?;
+        temp.persist(&self.path)
+            .map(|_| ())
+            .map_err(|error| error.error)
     }
 }
 

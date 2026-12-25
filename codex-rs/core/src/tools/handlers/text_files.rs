@@ -15,7 +15,6 @@ use codex_protocol::exec_output::StreamOutput;
 use codex_protocol::models::AdditionalPermissionProfile;
 use codex_protocol::protocol::AskForApproval;
 use codex_protocol::protocol::FileChange;
-use codex_sandboxing::SandboxablePreference;
 use codex_sandboxing::policy_transforms::effective_file_system_sandbox_policy;
 use codex_sandboxing::policy_transforms::effective_permission_profile;
 use codex_tools::JsonSchema;
@@ -55,7 +54,6 @@ use crate::tools::sandboxing::Approvable;
 use crate::tools::sandboxing::ApprovalAction;
 use crate::tools::sandboxing::ExecApprovalRequirement;
 use crate::tools::sandboxing::SandboxAttempt;
-use crate::tools::sandboxing::Sandboxable;
 use crate::tools::sandboxing::ToolCtx;
 use crate::tools::sandboxing::ToolError;
 use crate::tools::sandboxing::ToolRuntime;
@@ -446,10 +444,7 @@ impl ToolExecutor<ToolInvocation> for ReadFileHandler {
     fn supports_parallel_tool_calls(&self) -> bool {
         true
     }
-    fn handle<'a>(&'a self, invocation: ToolInvocation) -> codex_tools::ToolExecutorFuture<'a>
-    where
-        ToolInvocation: 'a,
-    {
+    fn handle(&self, invocation: ToolInvocation) -> codex_tools::ToolExecutorFuture<'_> {
         Box::pin(async move {
             let ToolPayload::Function { arguments } = &invocation.payload else {
                 return Err(text_error("read_file requires function arguments"));
@@ -510,10 +505,7 @@ impl ToolExecutor<ToolInvocation> for ListDirectoryHandler {
     fn supports_parallel_tool_calls(&self) -> bool {
         true
     }
-    fn handle<'a>(&'a self, invocation: ToolInvocation) -> codex_tools::ToolExecutorFuture<'a>
-    where
-        ToolInvocation: 'a,
-    {
+    fn handle(&self, invocation: ToolInvocation) -> codex_tools::ToolExecutorFuture<'_> {
         Box::pin(async move {
             let ToolPayload::Function { arguments } = &invocation.payload else {
                 return Err(text_error("list_directory requires function arguments"));
@@ -591,10 +583,7 @@ impl ToolExecutor<ToolInvocation> for FileInfoHandler {
     fn supports_parallel_tool_calls(&self) -> bool {
         true
     }
-    fn handle<'a>(&'a self, invocation: ToolInvocation) -> codex_tools::ToolExecutorFuture<'a>
-    where
-        ToolInvocation: 'a,
-    {
+    fn handle(&self, invocation: ToolInvocation) -> codex_tools::ToolExecutorFuture<'_> {
         Box::pin(async move {
             let ToolPayload::Function { arguments } = &invocation.payload else {
                 return Err(text_error("file_info requires function arguments"));
@@ -788,7 +777,7 @@ async fn execute_write(
         session: invocation.session,
         step_context: invocation.step_context,
         cancellation_token: invocation.cancellation_token,
-        call_id: invocation.call_id,
+        call_id: invocation.call_id.to_string(),
         tool_name: invocation.tool_name,
     };
     // The app-server approval RPC references an existing file-change item.
@@ -895,16 +884,6 @@ impl Approvable<WriteRequest> for WriteRuntime {
     }
 }
 
-impl Sandboxable for WriteRuntime {
-    fn sandbox_preference(&self) -> SandboxablePreference {
-        SandboxablePreference::Auto
-    }
-    // A failed write or verification must never be replayed: it may have committed already.
-    fn escalate_on_failure(&self) -> bool {
-        false
-    }
-}
-
 impl ToolRuntime<WriteRequest, Value> for WriteRuntime {
     fn turn_environment<'a>(&self, req: &'a WriteRequest) -> &'a TurnEnvironment {
         &req.environment
@@ -1003,10 +982,7 @@ impl ToolExecutor<ToolInvocation> for WriteFileHandler {
     fn spec(&self) -> ToolSpec {
         write_spec(self.include_environment_id)
     }
-    fn handle<'a>(&'a self, invocation: ToolInvocation) -> codex_tools::ToolExecutorFuture<'a>
-    where
-        ToolInvocation: 'a,
-    {
+    fn handle(&self, invocation: ToolInvocation) -> codex_tools::ToolExecutorFuture<'_> {
         Box::pin(async move {
             let ToolPayload::Function { arguments } = &invocation.payload else {
                 return Err(text_error("write_file requires function arguments"));
@@ -1140,10 +1116,7 @@ impl ToolExecutor<ToolInvocation> for CopyFileHandler {
     fn spec(&self) -> ToolSpec {
         copy_spec(self.include_environment_id)
     }
-    fn handle<'a>(&'a self, invocation: ToolInvocation) -> codex_tools::ToolExecutorFuture<'a>
-    where
-        ToolInvocation: 'a,
-    {
+    fn handle(&self, invocation: ToolInvocation) -> codex_tools::ToolExecutorFuture<'_> {
         Box::pin(async move {
             let ToolPayload::Function { arguments } = &invocation.payload else {
                 return Err(text_error("copy_file requires function arguments"));

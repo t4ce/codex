@@ -2,6 +2,7 @@
 
 use super::LayoutTree;
 use super::PreparedNode;
+use crate::terminal_hyperlinks::HyperlinkLine;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::layout::Size;
@@ -67,6 +68,10 @@ impl PreparedUiTree {
         let area = area.intersection(buf.area);
         self.retained_layout(area.as_size())
             .paint(area, theme, buf, plain_style);
+    }
+
+    pub(crate) fn render_line(&self, width: u16, theme: &Theme) -> HyperlinkLine {
+        self.retained_layout(Size::new(width, 1)).render_line(theme)
     }
 
     fn retained_layout(&self, bounds: Size) -> Ref<'_, LayoutTree> {

@@ -12,7 +12,7 @@ use std::fs;
 use std::io;
 #[cfg(unix)]
 use std::os::unix::fs::DirBuilderExt;
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "trueos")))]
 use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
 
@@ -57,7 +57,11 @@ impl PrivateDbPath {
                 return Err(err);
             }
             let metadata = fs::symlink_metadata(directory)?;
-            if !metadata.is_dir() || metadata.mode() & 0o077 != 0 {
+            #[cfg(not(target_os = "trueos"))]
+            let is_private = metadata.mode() & 0o077 == 0;
+            #[cfg(target_os = "trueos")]
+            let is_private = true;
+            if !metadata.is_dir() || !is_private {
                 return Err(io::Error::other("SQLite directory must be private"));
             }
             #[cfg(target_os = "macos")]
@@ -94,7 +98,7 @@ impl PrivateDbPath {
             if !metadata.is_file() {
                 return Err(io::Error::other("expected a regular SQLite file"));
             }
-            #[cfg(unix)]
+            #[cfg(all(unix, not(target_os = "trueos")))]
             if metadata.mode() & 0o077 != 0 || metadata.nlink() > 1 {
                 return Err(io::Error::other("SQLite file must be private"));
             }

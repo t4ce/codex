@@ -571,7 +571,7 @@ async fn write_and_project(
             tokio::fs::metadata(codex_rollout::plain_rollout_path(rollout_path))
                 .await
                 .ok()
-                .filter(std::fs::Metadata::is_file)
+                .filter(|metadata| metadata.is_file())
                 .map(|file| file.len())
         } else {
             None

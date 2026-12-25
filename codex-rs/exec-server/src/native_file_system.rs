@@ -121,6 +121,12 @@ fn validate(sandbox: &FileSystemSandboxContext, request: &FsHelperRequest) -> io
         FsHelperRequest::CreateDirectory(params) => check_directory_creation(sandbox, &params.path),
         FsHelperRequest::ReadFile(params) => check_path(sandbox, &params.path, false),
         FsHelperRequest::GetMetadata(params) => check_path(sandbox, &params.path, false),
+        FsHelperRequest::GetMetadataBatch(params) => {
+            for path in &params.paths {
+                check_path(sandbox, path, false)?;
+            }
+            Ok(())
+        }
         FsHelperRequest::Canonicalize(params) => check_path(sandbox, &params.path, false),
         FsHelperRequest::ReadDirectory(params) => check_path(sandbox, &params.path, false),
         FsHelperRequest::Open(params) => check_path(

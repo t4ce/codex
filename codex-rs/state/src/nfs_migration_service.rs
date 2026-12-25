@@ -40,6 +40,15 @@ impl NfsDbMigration {
     ) -> anyhow::Result<NfsDbMigrationOutcome> {
         Err(unsupported())
     }
+
+    pub async fn migrate_with_access_check(
+        &mut self,
+        _source: &Path,
+        _staging_dir: &Path,
+        _check_access: fn(&Path, Option<&std::fs::Metadata>) -> anyhow::Result<()>,
+    ) -> anyhow::Result<NfsDbMigrationOutcome> {
+        Err(unsupported())
+    }
 }
 
 #[cfg(test)]

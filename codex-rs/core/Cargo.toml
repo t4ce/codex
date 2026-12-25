@@ -161,6 +161,7 @@ which = { workspace = true }
 codex-code-mode-quickjs = { workspace = true }
 trueos = { workspace = true, features = ["spirit"] }
 trueos-ide = { path = "../../../TRUEOS-Blueprints/crates/trueos-ide", default-features = false }
+trueos-math = { path = "../../../TRUEOS/crates/trueos-math" }
 trueos-v = { package = "v", path = "../../../TRUEOS-V" }
 
 # Build OpenSSL from source for musl builds.

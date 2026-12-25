@@ -79,7 +79,8 @@ impl Client {
                 .headers()
                 .get(http::header::DATE)
                 .and_then(|date| date.to_str().ok())
-                .and_then(|date| httpdate::parse_http_date(date).ok())
+                .and_then(|date| date.parse::<httpdate::HttpDate>().ok())
+                .map(SystemTime::from)
                 .ok_or(Error::RealtimeClockUnavailable)?,
         };
         tokio::time::timeout(REQUEST_TIMEOUT, async {

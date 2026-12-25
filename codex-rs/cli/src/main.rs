@@ -1153,12 +1153,36 @@ fn main() -> anyhow::Result<()> {
 // Dropping tokio::io::stdout() leaves the process-wide pipe open. Give the
 // relay sole ownership of that pipe and send any later stdout to the null device.
 fn ssh_stdout() -> anyhow::Result<tokio::fs::File> {
-    let null = std::fs::File::create(if cfg!(windows) { "NUL" } else { "/dev/null" })?;
-    let stdout = filedescriptor::FileDescriptor::redirect_stdio(
-        &null,
-        filedescriptor::StdioDescriptor::Stdout,
-    )?;
-    Ok(tokio::fs::File::from_std(stdout.as_file()?))
+    #[cfg(target_os = "trueos")]
+    {
+        let path = c"/dev/null";
+        // SAFETY: both calls use valid C strings and descriptor numbers.
+        let fd = unsafe { libc::open(path.as_ptr(), libc::O_WRONLY | libc::O_CLOEXEC) };
+        if fd < 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        let result = if unsafe { libc::dup2(fd, libc::STDOUT_FILENO) } < 0 {
+            Err(std::io::Error::last_os_error().into())
+        } else {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open("/dev/null")
+                .map(tokio::fs::File::from_std)
+                .map_err(Into::into)
+        };
+        let _ = unsafe { libc::close(fd) };
+        return result;
+    }
+
+    #[cfg(not(target_os = "trueos"))]
+    {
+        let null = std::fs::File::create(if cfg!(windows) { "NUL" } else { "/dev/null" })?;
+        let stdout = filedescriptor::FileDescriptor::redirect_stdio(
+            &null,
+            filedescriptor::StdioDescriptor::Stdout,
+        )?;
+        Ok(tokio::fs::File::from_std(stdout.as_file()?))
+    }
 }
 
 async fn dispatch_cli(

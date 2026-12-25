@@ -40,7 +40,7 @@ mod win;
 mod windows_input;
 
 /// Attach process-owned descriptors to a standard command, only in its child.
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "trueos")))]
 pub fn attach_fds(command: &mut std::process::Command, fds: &[i32]) {
     use std::os::unix::process::CommandExt;
     if fds.is_empty() {
@@ -50,6 +50,19 @@ pub fn attach_fds(command: &mut std::process::Command, fds: &[i32]) {
     // SAFETY: the child hook only uses async-signal-safe fcntl.
     unsafe {
         command.pre_exec(move || pty::make_fds_inheritable(&fds));
+    }
+}
+
+/// TRUEOS command sessions use Shell3 attachments instead of inherited Unix descriptors.
+#[cfg(target_os = "trueos")]
+pub fn attach_fds(command: &mut std::process::Command, fds: &[i32]) {
+    use std::os::unix::process::CommandExt;
+    if fds.is_empty() {
+        return;
+    }
+    // SAFETY: this hook only returns an error and performs no filesystem or allocator work.
+    unsafe {
+        command.pre_exec(|| Err(std::io::Error::from_raw_os_error(libc::ENOTSUP)));
     }
 }
 

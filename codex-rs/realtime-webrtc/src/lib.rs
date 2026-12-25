@@ -1,5 +1,5 @@
 #[cfg(all(feature = "native-media", target_os = "trueos"))]
-#[path = "../../voice-host/src/audio_track.rs"]
+#[path = "voice_v020/audio_track.rs"]
 mod audio_track;
 #[cfg(feature = "callex-protocol")]
 pub mod callex_protocol;
@@ -8,7 +8,7 @@ mod client;
 #[cfg(feature = "voice")]
 mod helper_exit;
 #[cfg(all(feature = "native-media", target_os = "trueos"))]
-#[path = "../../voice-host/src/incoming.rs"]
+#[path = "voice_v020/incoming.rs"]
 mod incoming;
 #[cfg(all(feature = "voice", any(target_os = "linux", test)))]
 mod linux_alsa;
@@ -20,7 +20,7 @@ mod protocol;
 #[cfg(feature = "voice")]
 mod session;
 #[cfg(all(feature = "native-media", target_os = "trueos"))]
-#[path = "../../voice-host/src/transport.rs"]
+#[path = "voice_v020/transport.rs"]
 mod transport;
 #[cfg(all(feature = "native-media", target_os = "trueos"))]
 #[path = "../../voice-host/src/transport_runtime.rs"]

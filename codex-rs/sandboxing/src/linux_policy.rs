@@ -10,6 +10,7 @@ use codex_utils_paths::absolute_path::AbsolutePathBuf;
 use codex_utils_paths::path_uri::PathConvention;
 use codex_utils_paths::path_uri::PathUri;
 use std::io;
+#[cfg(not(target_os = "trueos"))]
 use std::os::unix::fs::MetadataExt;
 
 /// The directory against which a relative TMPDIR was resolved.
@@ -223,9 +224,23 @@ fn bind_linux_paths(
                         None => {
                             let requested = command_cwd.to_abs_path()?;
                             let metadata = std::fs::metadata(&requested)?;
+                            #[cfg(not(target_os = "trueos"))]
+                            let identity =
+                                format!("{}:{}", metadata.dev(), metadata.ino());
+                            #[cfg(target_os = "trueos")]
+                            let identity = {
+                                let modified = metadata
+                                    .modified()
+                                    .ok()
+                                    .and_then(|time| {
+                                        time.duration_since(std::time::UNIX_EPOCH).ok()
+                                    })
+                                    .unwrap_or_default();
+                                format!("{}:{}", metadata.len(), modified.as_nanos())
+                            };
                             resolved_cwd.insert(BoundCwd {
                                 path: requested.canonicalize()?,
-                                identity: format!("{}:{}", metadata.dev(), metadata.ino()),
+                                identity,
                             })
                         }
                     };

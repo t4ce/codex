@@ -1,7 +1,7 @@
 //! Explain unrecoverable embedded app-server storage failures.
 
-use codex_tui::LocalStateDbStartupError;
 use codex_state::RuntimeDbBackup;
+use codex_tui::LocalStateDbStartupError;
 use std::io::IsTerminal;
 use std::path::Path;
 
@@ -20,7 +20,10 @@ pub(crate) fn is_auto_backup_recoverable(startup_error: &LocalStateDbStartupErro
 
 fn sqlite_home_is_blocking_file(startup_error: &LocalStateDbStartupError) -> bool {
     #[cfg(target_os = "trueos")]
-    { let _ = startup_error; return false; }
+    {
+        let _ = startup_error;
+        return false;
+    }
     #[cfg(not(target_os = "trueos"))]
     startup_error
         .database_path()
@@ -32,13 +35,17 @@ fn sqlite_home_is_blocking_file(startup_error: &LocalStateDbStartupError) -> boo
 pub(crate) fn print_auto_backup_start(startup_error: &LocalStateDbStartupError) {
     #[cfg(target_os = "trueos")]
     {
-        eprintln!("Codex couldn't start because its SQLite service database appears to be damaged.");
+        eprintln!(
+            "Codex couldn't start because its SQLite service database appears to be damaged."
+        );
         eprintln!("Asking SQLite to preserve the damaged image and prepare a fresh database.");
     }
     #[cfg(not(target_os = "trueos"))]
     {
-    eprintln!("Codex couldn't start because its local database appears to be damaged.");
-    eprintln!("Moving the damaged local database aside so Codex can rebuild it from saved data.");
+        eprintln!("Codex couldn't start because its local database appears to be damaged.");
+        eprintln!(
+            "Moving the damaged local database aside so Codex can rebuild it from saved data."
+        );
     }
     print_technical_details(startup_error);
 }
@@ -56,20 +63,22 @@ pub(crate) fn confirm_fresh_start_rebuild(
     #[cfg(target_os = "trueos")]
     {
         eprintln!("Codex rebuilt its SQLite service database.");
-        for backup in backups { eprintln!("SQLite-owned backup: {}", backup.backup); }
+        for backup in backups {
+            eprintln!("SQLite-owned backup: {}", backup.backup);
+        }
     }
     #[cfg(not(target_os = "trueos"))]
     {
-    eprintln!("Codex rebuilt its local database.");
-    eprintln!(
-        "Codex detected a damaged local database, moved it into a backup folder, and will continue startup with a fresh database."
-    );
-    eprintln!("Database path: {}", startup_error.database_path().display());
-    if let Some(backup_folder) = backup_folder(backups) {
-        eprintln!("Backup folder: {}", backup_folder.display());
-    } else {
-        eprintln!("Backup folder: unavailable");
-    }
+        eprintln!("Codex rebuilt its local database.");
+        eprintln!(
+            "Codex detected a damaged local database, moved it into a backup folder, and will continue startup with a fresh database."
+        );
+        eprintln!("Database path: {}", startup_error.database_path().display());
+        if let Some(backup_folder) = backup_folder(backups) {
+            eprintln!("Backup folder: {}", backup_folder.display());
+        } else {
+            eprintln!("Backup folder: unavailable");
+        }
     }
 
     if std::io::stdin().is_terminal() && std::io::stderr().is_terminal() {
@@ -160,7 +169,9 @@ mod tests {
     fn backup_folder_uses_parent_of_first_backup_path() {
         let backups = vec![RuntimeDbBackup {
             original_path: PathBuf::from("/tmp/state_5.sqlite"),
-            backup: codex_state::RuntimeDbBackupLocation::ClientFile(PathBuf::from("/tmp/db-backups/sqlite-1-0/state_5.sqlite")),
+            backup: codex_state::RuntimeDbBackupLocation::ClientFile(PathBuf::from(
+                "/tmp/db-backups/sqlite-1-0/state_5.sqlite",
+            )),
         }];
 
         assert_eq!(

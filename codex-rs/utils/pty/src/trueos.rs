@@ -1,5 +1,6 @@
 //! Shell3 launch-script transport. No Unix PTY or process model is used here.
 use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -51,7 +52,7 @@ pub fn script_stdin_open(_script: &str, _tty: bool) -> bool {
 /// Legacy Unix launches are rejected; argv must not be silently reinterpreted
 /// as typed Shell3 input, and Unix cwd/env/FD settings must not be discarded.
 pub async fn spawn_process(
-    _program: &str,
+    _program: impl AsRef<OsStr>,
     _args: &[String],
     _cwd: &Path,
     _env: &HashMap<String, String>,

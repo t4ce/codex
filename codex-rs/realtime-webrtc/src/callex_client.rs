@@ -111,6 +111,13 @@ impl CallexClient {
         }
     }
 
+    pub(super) async fn apply_answer_message(self, answer: Message) -> Result<Self> {
+        let Message::ApplyAnswer { sdp } = answer else {
+            return Err(unexpected_reply());
+        };
+        self.apply_answer(sdp).await
+    }
+
     pub(super) async fn open_devices(mut self, selection: AudioDeviceSelection) -> Result<Self> {
         self.exchange(
             Message::OpenDevices { selection },

@@ -13,12 +13,10 @@ use codex_tools::ToolSpec;
 use serde::Deserialize;
 use serde_json::Value;
 use serde_json::json;
-use trueos_v::calculator_base::CALCULATOR_FUNCTIONS;
-use trueos_v::calculator_base::CALCULATOR_MAX_ARGUMENTS;
-use trueos_v::calculator_base::CALCULATOR_PROTOCOL_VERSION;
-use trueos_v::calculator_base::CalculatorOperation;
-use trueos_v::calculator_base::CalculatorProtocolError;
-use trueos_v::calculator_base::evaluate;
+use trueos_math::calculator_base::CALCULATOR_FUNCTIONS;
+use trueos_math::calculator_base::CALCULATOR_MAX_ARGUMENTS;
+use trueos_math::calculator_base::CALCULATOR_PROTOCOL_VERSION;
+use trueos_math::calculator_base::CalculatorOperation;
 
 use crate::function_tool::FunctionCallError;
 use crate::tools::context::ToolInvocation;
@@ -28,6 +26,45 @@ use crate::tools::handlers::parse_arguments;
 use crate::tools::handlers::selected_tool_environment;
 use crate::tools::registry::CoreToolRuntime;
 use crate::tools::registry::ToolExecutor;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum CalculatorProtocolError {
+    InvalidPointer,
+    TooManyArguments,
+    UnknownOperation,
+    WrongArgumentCount,
+    InvalidIntegerArgument,
+    Kernel(i32),
+}
+
+fn evaluate(
+    operation: CalculatorOperation,
+    arguments: &[f64],
+) -> Result<f64, CalculatorProtocolError> {
+    if arguments.len() > CALCULATOR_MAX_ARGUMENTS {
+        return Err(CalculatorProtocolError::TooManyArguments);
+    }
+
+    let mut value = 0.0;
+    // SAFETY: the slice is non-null when nonempty, bounded above, and `value` is writable.
+    let status = unsafe {
+        trueos_v::bp_abi::trueos_cabi_calculator_evaluate(
+            operation as u32,
+            arguments.as_ptr(),
+            arguments.len(),
+            &mut value,
+        )
+    };
+    match status {
+        0 => Ok(value),
+        -1 => Err(CalculatorProtocolError::InvalidPointer),
+        -2 => Err(CalculatorProtocolError::TooManyArguments),
+        -3 => Err(CalculatorProtocolError::UnknownOperation),
+        -4 => Err(CalculatorProtocolError::WrongArgumentCount),
+        -5 => Err(CalculatorProtocolError::InvalidIntegerArgument),
+        other => Err(CalculatorProtocolError::Kernel(other)),
+    }
+}
 
 pub struct CalculatorHandler {
     include_environment_id: bool,
@@ -237,10 +274,7 @@ impl ToolExecutor<ToolInvocation> for CalculatorHandler {
         true
     }
 
-    fn handle<'a>(&'a self, invocation: ToolInvocation) -> codex_tools::ToolExecutorFuture<'a>
-    where
-        ToolInvocation: 'a,
-    {
+    fn handle(&self, invocation: ToolInvocation) -> codex_tools::ToolExecutorFuture<'_> {
         Box::pin(async move {
             let ToolPayload::Function { arguments } = &invocation.payload else {
                 return Err(FunctionCallError::RespondToModel(
@@ -287,7 +321,7 @@ mod tests {
     use super::*;
 
     fn test_compute(operation: Option<&str>, arguments: &[f64]) -> Result<Value, String> {
-        compute(operation, arguments, trueos_v::calculator_base::evaluate)
+        compute(operation, arguments, evaluate)
     }
 
     #[test]

@@ -6,6 +6,7 @@ use crate::AudioDeviceSelection;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConnectionError {
+    VoiceInUse,
     NegotiationTimedOut,
     Failed,
     HelperStartup,
@@ -19,7 +20,14 @@ pub enum ConnectionError {
 
 impl std::fmt::Display for ConnectionError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("voice support is disabled in this build; rebuild with the `voice` feature")
+        match self {
+            Self::VoiceInUse => {
+                f.write_str("timed out waiting for voice in another terminal to stop. Try again.")
+            }
+            _ => f.write_str(
+                "voice support is disabled in this build; rebuild with the `voice` feature",
+            ),
+        }
     }
 }
 

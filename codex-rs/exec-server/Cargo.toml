@@ -101,7 +101,7 @@ windows-sys = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
-infer = { path = "../../../TRUEOS/vendor/infer", default-features = false }
+infer = { git = "https://github.com/t4ce/infer.git", rev = "edd2a6401bfd38d71e3d0c90ec9cdfbaba609338", default-features = false }
 h2 = "0.4.19"
 anyhow = { workspace = true }
 codex-exec-server-test-support = { workspace = true }
@@ -124,4 +124,4 @@ wiremock = { workspace = true }
 
 [target.'cfg(target_os = "trueos")'.dependencies]
 trueos-v = { package = "v", path = "../../../TRUEOS-V" }
-infer = { path = "../../../TRUEOS/vendor/infer", default-features = false }
+infer = { git = "https://github.com/t4ce/infer.git", rev = "edd2a6401bfd38d71e3d0c90ec9cdfbaba609338", default-features = false }

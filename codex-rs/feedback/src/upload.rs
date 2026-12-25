@@ -156,7 +156,9 @@ pub(super) fn parse_retry_after(value: &str) -> Option<Duration> {
         .parse::<u64>()
         .map(Duration::from_secs)
         .or_else(|_| {
-            httpdate::parse_http_date(value)
+            value
+                .parse::<httpdate::HttpDate>()
+                .map(SystemTime::from)
                 .map(|date| date.duration_since(SystemTime::now()).unwrap_or_default())
         })
         .ok()

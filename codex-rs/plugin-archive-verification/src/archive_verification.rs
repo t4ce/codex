@@ -3,10 +3,6 @@
 //! the download boundary. Diagnostics contain no signature or key material.
 
 use crate::SigningKeyCache;
-use aws_lc_rs::digest::SHA256;
-use aws_lc_rs::digest::digest;
-use aws_lc_rs::signature::ParsedPublicKey;
-use aws_lc_rs::signature::RSA_PKCS1_2048_8192_SHA256;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde::Deserialize;
@@ -18,6 +14,12 @@ use std::time::Instant;
 
 use codex_transport::http::RequestBuilder;
 use http::HeaderMap;
+use openssl::md::Md;
+use openssl::pkey::PKey;
+use openssl::pkey_ctx::PkeyCtx;
+use openssl::rsa::Padding;
+use ring::digest::SHA256;
+use ring::digest::digest;
 use std::future::Future;
 
 const ARCHIVE_SIGNING_ALGORITHM: &str = "RSA_PKCS1_SHA256";
@@ -356,11 +358,25 @@ impl RemotePluginArchiveDownload {
             let key_bytes = STANDARD
                 .decode(&key.public_key_spki_der_base64)
                 .map_err(|_| ArchiveVerificationFailure::InvalidPublicKey)?;
-            let public_key = ParsedPublicKey::new(&RSA_PKCS1_2048_8192_SHA256, key_bytes)
+            let public_key = PKey::public_key_from_der(&key_bytes)
                 .map_err(|_| ArchiveVerificationFailure::InvalidPublicKey)?;
-            public_key
-                .verify_digest_sig(&archive_digest, &signature.bytes)
-                .map_err(|_| ArchiveVerificationFailure::SignatureMismatch)?;
+            let mut verifier = PkeyCtx::new(&public_key)
+                .map_err(|_| ArchiveVerificationFailure::InvalidPublicKey)?;
+            verifier
+                .verify_init()
+                .map_err(|_| ArchiveVerificationFailure::InvalidPublicKey)?;
+            verifier
+                .set_rsa_padding(Padding::PKCS1)
+                .map_err(|_| ArchiveVerificationFailure::InvalidPublicKey)?;
+            verifier
+                .set_signature_md(Md::sha256())
+                .map_err(|_| ArchiveVerificationFailure::InvalidPublicKey)?;
+            if !verifier
+                .verify(archive_digest.as_ref(), &signature.bytes)
+                .map_err(|_| ArchiveVerificationFailure::SignatureMismatch)?
+            {
+                return Err(ArchiveVerificationFailure::SignatureMismatch);
+            }
             Ok((archive_bytes, PluginArchiveVerification::Verified))
         }
         .await;

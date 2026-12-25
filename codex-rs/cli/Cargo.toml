@@ -145,7 +145,6 @@ codex-utils-redacted-string = { workspace = true }
 codex-websocket-auth = { workspace = true }
 crossterm = { version = "0.29.0", features = ["event-stream"] }
 codex-uds = { workspace = true }
-filedescriptor = "0.8.3"
 futures = { workspace = true }
 http = { workspace = true }
 libc = { workspace = true }
@@ -177,6 +176,10 @@ tikv-jemallocator = { workspace = true }
 [target.'cfg(target_os = "trueos")'.dependencies]
 trueos = { workspace = true, features = ["native-c-alloc", "native-c-clock"] }
 tokio = { version = "1", features = ["native-net"] }
+socket2_0_5 = { package = "socket2", version = "=0.5.10" }
+
+[target.'cfg(all(unix, not(target_os = "trueos")))'.dependencies]
+filedescriptor = "0.8.3"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 codex_windows_sandbox = { package = "codex-windows-sandbox", path = "../windows-sandbox-rs" }

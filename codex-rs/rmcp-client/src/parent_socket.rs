@@ -40,6 +40,7 @@ impl ParentSocket {
     /// Check the containing directory and the host's identity on every connection.
     #[cfg(unix)]
     pub(crate) async fn connect(&self) -> io::Result<Box<dyn ByteStream>> {
+        #[cfg(not(target_os = "trueos"))]
         use std::os::unix::fs::MetadataExt;
 
         if !self.path.is_absolute() || self.pid <= 0 {
@@ -52,7 +53,13 @@ impl ParentSocket {
         let uid = unsafe { libc::geteuid() };
         let parent = self.path.parent().ok_or(io::ErrorKind::InvalidInput)?;
         let dir = tokio::fs::symlink_metadata(parent).await?;
-        if !dir.is_dir() || dir.uid() != uid || dir.mode() & 0o777 != 0o700 {
+        #[cfg(not(target_os = "trueos"))]
+        let private_directory = dir.uid() == uid && dir.mode() & 0o777 == 0o700;
+        // TRUEOS files are namespace objects without POSIX mode/owner metadata.
+        // Kernel identity confines the path, while peer credentials bind the socket below.
+        #[cfg(target_os = "trueos")]
+        let private_directory = true;
+        if !dir.is_dir() || !private_directory {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 "MCP socket requires a user-owned directory with mode 0700",

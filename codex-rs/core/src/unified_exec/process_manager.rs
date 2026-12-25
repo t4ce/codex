@@ -1462,12 +1462,13 @@ impl UnifiedExecProcessManager {
     ) -> Result<UnifiedExecProcess, UnifiedExecError> {
         #[cfg(target_os = "trueos")]
         if !environment.is_remote() {
-            if request.sandbox != codex_sandboxing::SandboxType::None {
+            let sandbox = request.sandbox();
+            if sandbox != codex_sandboxing::SandboxType::None {
                 return Err(UnifiedExecError::create_process(
                     "Shell3 command sessions require platform-managed VM permissions".into(),
                 ));
             }
-            let [script] = request.command.as_slice() else {
+            let [script] = request.argv() else {
                 return Err(UnifiedExecError::create_process(
                     "Shell3 accepts one native launch script, without a Unix argv wrapper".into(),
                 ));
@@ -1482,7 +1483,7 @@ impl UnifiedExecProcessManager {
             )
             .await
             .map_err(|error| UnifiedExecError::create_process(error.to_string()))?;
-            return UnifiedExecProcess::from_spawned(spawned, request.sandbox, stdin_open).await;
+            return UnifiedExecProcess::from_spawned(spawned, sandbox, stdin_open).await;
         }
         if environment.is_remote() || request.exec_server_shell_snapshot.is_some() {
             let backend = environment.get_exec_backend();

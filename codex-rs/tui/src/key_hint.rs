@@ -149,10 +149,14 @@ impl KeyBinding {
 
     pub(crate) fn from_event(event: KeyEvent) -> Self {
         let (key, modifiers) = normalize_key_parts(event.code, event.modifiers);
+        #[cfg(target_os = "trueos")]
+        let base_key = None;
+        #[cfg(not(target_os = "trueos"))]
+        let base_key = event.base_layout.map(|(ch, _)| ch);
         Self {
             key,
             modifiers,
-            base_key: event.base_layout.map(|(ch, _)| ch),
+            base_key,
         }
     }
 
@@ -198,16 +202,26 @@ impl KeyBinding {
 /// layout produces another character. Check the original modifiers because a
 /// shifted character can already have consumed Shift in `event.modifiers`.
 pub(crate) fn base_layout_shortcut(event: KeyEvent) -> Option<KeyEvent> {
+    #[cfg(target_os = "trueos")]
+    {
+        let _ = event;
+        return None;
+    }
+
+    #[cfg(not(target_os = "trueos"))]
     let (KeyCode::Char(active), Some((base @ ('c' | 'd'), KeyModifiers::CONTROL))) =
         (event.code, event.base_layout)
     else {
         return None;
     };
-    (!active.is_ascii()).then_some(KeyEvent {
-        code: KeyCode::Char(base),
-        base_layout: None,
-        ..event
-    })
+    #[cfg(not(target_os = "trueos"))]
+    {
+        (!active.is_ascii()).then_some(KeyEvent {
+            code: KeyCode::Char(base),
+            base_layout: None,
+            ..event
+        })
+    }
 }
 
 pub(crate) fn normalize_key_parts(

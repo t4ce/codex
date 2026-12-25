@@ -2,11 +2,12 @@
 //! fetches only within the same endpoint and credentials. Each lookup fetches at most once.
 
 use crate::ArchiveVerificationFailure;
-use aws_lc_rs::digest::Context;
-use aws_lc_rs::digest::SHA256;
 use codex_transport::http::RequestBuilder;
 use http::HeaderMap;
 use http::header::AUTHORIZATION;
+use ring::digest::Context;
+use ring::digest::Digest;
+use ring::digest::SHA256;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::collections::VecDeque;
@@ -26,7 +27,7 @@ const MAX_SIGNING_KEYS: usize = 64;
 const MAX_SIGNING_KEYS_RESPONSE_BYTES: usize = 128 * 1024;
 const MAX_PUBLIC_KEY_BASE64_BYTES: usize = 16 * 1024;
 
-type SigningKeyCacheScope = (String, aws_lc_rs::digest::Digest);
+type SigningKeyCacheScope = (String, Digest);
 
 /// Reuses Plugin Service signing keys within one owner and credential scope.
 #[derive(Default)]

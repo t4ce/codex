@@ -399,10 +399,7 @@ impl ToolExecutor<ToolInvocation> for SpiritHandler {
         spirit_spec(self.include_environment_id)
     }
 
-    fn handle<'a>(&'a self, invocation: ToolInvocation) -> codex_tools::ToolExecutorFuture<'a>
-    where
-        ToolInvocation: 'a,
-    {
+    fn handle(&self, invocation: ToolInvocation) -> codex_tools::ToolExecutorFuture<'_> {
         Box::pin(async move {
             let ToolPayload::Function { arguments } = &invocation.payload else {
                 return Err(error("spirit requires function arguments"));
@@ -495,7 +492,7 @@ impl ToolOutput for SpiritOutput {
         if let Some(image_url) = &self.image_url {
             items.push(FunctionCallOutputContentItem::InputImage {
                 image: ImageReference::Inline {
-                    image_url: image_url.clone(),
+                    image_url: image_url.as_str().into(),
                 },
                 detail: Some(DEFAULT_IMAGE_DETAIL),
             });
@@ -509,12 +506,12 @@ impl ToolOutput for SpiritOutput {
         }
     }
 
-    fn code_mode_result(&self, _: &ToolPayload) -> Value {
+    fn code_mode_result(&self, _: &ToolPayload) -> codex_tools::CodeModeToolResult {
         let mut value = self.value.clone();
         if let Some(image_url) = &self.image_url {
             value["image_url"] = json!(image_url);
         }
-        value
+        value.into()
     }
 }
 
@@ -619,7 +616,7 @@ mod tests {
             FunctionCallOutputContentItem::InputImage { .. }
         ));
         assert_eq!(
-            output.code_mode_result(&payload)["image_url"],
+            output.code_mode_result(&payload).into_json()["image_url"],
             "data:image/png;base64,ABC"
         );
     }

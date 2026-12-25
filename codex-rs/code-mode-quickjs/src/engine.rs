@@ -27,7 +27,7 @@ use serde_json::json;
 use crate::Cell;
 
 enum Message {
-    Tool(u64, Result<Value, String>),
+    Tool(u64, Result<CodeModeToolResult, String>),
     Timer(u64),
     Notification(Result<(), String>),
 }
@@ -567,8 +567,8 @@ pub(super) fn run(
                             continue;
                         };
                         let (index, value) = match result {
-                            Ok(value) => {
-                                let data = CString::new(value.to_string())
+                            Ok(result) => {
+                                let data = CString::new(result.into_json().to_string())
                                     .expect("JSON encodes NUL characters");
                                 (
                                     0,

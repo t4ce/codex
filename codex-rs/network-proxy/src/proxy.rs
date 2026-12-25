@@ -366,24 +366,29 @@ impl NetworkProxyBuilder {
         // Reapply bind clamping for caller overrides so unix-socket proxying stays loopback-only.
         let (http_addr, socks_addr) =
             config::clamp_bind_addrs(requested_http_addr, requested_socks_addr, &current_cfg);
-        let (http_addr, socks_addr, reserved_listeners) = if self.reserve_listeners
-            && reserved_listeners.is_none()
-            && !self.managed_by_codex
-        {
-            let http = StdTcpListener::bind(http_addr).context("reserve HTTP proxy listener")?;
-            let socks = current_cfg
-                .enable_socks5
-                .then(|| StdTcpListener::bind(socks_addr).context("reserve SOCKS5 proxy listener"))
-                .transpose()?;
-            let reserved = ReservedListenerSet::new(http, socks);
-            (
-                reserved.http_addr()?,
-                reserved.socks_addr(socks_addr)?,
-                Some(reserved.into_reserved_listeners()),
-            )
-        } else {
-            (http_addr, socks_addr, reserved_listeners)
-        };
+        let (http_addr, socks_addr, reserved_listeners) =
+            if self.reserve_listeners && reserved_listeners.is_none() && !self.managed_by_codex {
+                let http = reserve_tcp_listener(http_addr)
+                    .await
+                    .context("reserve HTTP proxy listener")?;
+                let socks = if current_cfg.enable_socks5 {
+                    Some(
+                        reserve_tcp_listener(socks_addr)
+                            .await
+                            .context("reserve SOCKS5 proxy listener")?,
+                    )
+                } else {
+                    None
+                };
+                let reserved = ReservedListenerSet::new(http, socks);
+                (
+                    reserved.http_addr()?,
+                    reserved.socks_addr(socks_addr)?,
+                    Some(reserved.into_reserved_listeners()),
+                )
+            } else {
+                (http_addr, socks_addr, reserved_listeners)
+            };
 
         #[cfg(target_os = "windows")]
         let windows_runtime = windows_ingress.map(|ingress| {
@@ -552,6 +557,17 @@ fn reserve_loopback_ephemeral_listener() -> Result<StdTcpListener> {
     {
         StdTcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0)))
             .context("bind loopback ephemeral port")
+    }
+}
+
+async fn reserve_tcp_listener(addr: SocketAddr) -> Result<StdTcpListener> {
+    #[cfg(target_os = "trueos")]
+    {
+        StdTcpListener::bind(addr).await.map_err(Into::into)
+    }
+    #[cfg(not(target_os = "trueos"))]
+    {
+        StdTcpListener::bind(addr)
     }
 }
 

@@ -26,6 +26,7 @@ use ratatui::text::Span;
 use std::borrow::Cow;
 use std::cell::Ref;
 use std::cell::RefCell;
+use std::sync::Arc;
 use unicode_segmentation::UnicodeSegmentation;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -41,7 +42,10 @@ pub(crate) struct StatusLine(StatusContent);
 #[derive(Clone, Debug, PartialEq)]
 enum StatusContent {
     Native(CachedLayout<Box<HyperlinkLine>, Option<Vec<HyperlinkLine>>>),
-    Extension(PreparedUiTree),
+    Extension {
+        layout: CachedLayout<Arc<PreparedUiTree>, u16>,
+        animate_effort: bool,
+    },
 }
 
 #[derive(Debug)]
@@ -91,7 +95,7 @@ impl<C: PartialEq, L> PartialEq for CachedLayout<C, L> {
 
 impl From<UiTree> for StatusLine {
     fn from(tree: UiTree) -> Self {
-        Self(StatusContent::Extension(tree.prepare()))
+        Self::from_extension(tree, /*animate_effort*/ false)
     }
 }
 
@@ -154,25 +158,44 @@ impl StatusLine {
         }
         let mut props = RowProps::default();
         props.gap = 1;
-        Some(Self::from(UiTree(Some(UiNode::Row { props, children }))))
+        Some(Self::from_extension(
+            UiTree(Some(UiNode::Row { props, children })),
+            /*animate_effort*/ true,
+        ))
     }
 
     pub(crate) fn supports_effort_transition(&self) -> bool {
-        matches!(&self.0, StatusContent::Native(_))
+        matches!(
+            &self.0,
+            StatusContent::Native(_)
+                | StatusContent::Extension {
+                    animate_effort: true,
+                    ..
+                }
+        )
     }
 
     /// Project a native status row for effort animation and parked side panes.
     pub(crate) fn to_hyperlink_line(&self) -> HyperlinkLine {
         match &self.0 {
             StatusContent::Native(native) => native.content.as_ref().clone(),
-            StatusContent::Extension(_) => HyperlinkLine::default(),
+            StatusContent::Extension { layout, .. } => {
+                with_syntax_theme(|theme| layout.content.render_line(u16::MAX, theme))
+            }
         }
+    }
+
+    fn from_extension(tree: UiTree, animate_effort: bool) -> Self {
+        Self(StatusContent::Extension {
+            layout: CachedLayout::new(Arc::new(tree.prepare())),
+            animate_effort,
+        })
     }
 
     pub(crate) fn as_native(&self) -> Option<&HyperlinkLine> {
         match &self.0 {
             StatusContent::Native(native) => Some(&native.content),
-            StatusContent::Extension(_) => None,
+            StatusContent::Extension { .. } => None,
         }
     }
 
@@ -186,7 +209,9 @@ impl StatusLine {
                 || u16::from(native.content.width() > 0),
                 |rows| rows.len().max(1).min(usize::from(bounds.height)) as u16,
             ),
-            StatusContent::Extension(extension) => extension.measure(bounds).height,
+            StatusContent::Extension { layout, .. } => {
+                *layout.get(bounds, |tree| tree.measure(bounds).height)
+            }
         }
     }
 
@@ -212,10 +237,10 @@ impl StatusLine {
                     );
                 }
             }
-            StatusContent::Extension(extension) => {
+            StatusContent::Extension { layout, .. } => {
                 let plain_style =
                     (focus == StatusLineFocus::Unfocused).then(|| Style::reset().dim());
-                with_syntax_theme(|theme| extension.render(area, theme, buf, plain_style));
+                with_syntax_theme(|theme| layout.content.render(area, theme, buf, plain_style));
             }
         }
     }

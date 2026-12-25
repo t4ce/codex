@@ -15,6 +15,10 @@ use tracing_subscriber::fmt::format::DefaultVisitor;
 use tracing_subscriber::fmt::format::Writer;
 use tracing_subscriber::registry::LookupSpan;
 
+#[cfg(not(target_os = "trueos"))]
+mod files;
+#[cfg(target_os = "trueos")]
+#[path = "session_logs/files_trueos.rs"]
 mod files;
 pub(crate) use files::LogSource;
 pub(crate) use files::create_log_root;

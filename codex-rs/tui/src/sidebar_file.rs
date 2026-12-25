@@ -135,7 +135,7 @@ impl LocalFile {
         Self::from_metadata(path.as_path(), &metadata)
     }
 
-    #[cfg(not(windows))]
+    #[cfg(all(not(windows), not(target_os = "trueos")))]
     pub(crate) fn from_metadata(path: &Path, metadata: &std::fs::Metadata) -> Option<Self> {
         Self::from_cap_metadata(
             path,
@@ -143,7 +143,36 @@ impl LocalFile {
         )
     }
 
-    #[cfg(not(windows))]
+    #[cfg(all(not(windows), target_os = "trueos"))]
+    pub(crate) fn from_metadata(path: &Path, metadata: &std::fs::Metadata) -> Option<Self> {
+        if !metadata.is_file() {
+            return None;
+        }
+        let name = path.file_name()?.to_str()?;
+        let ext = path
+            .extension()
+            .unwrap_or_default()
+            .to_str()?
+            .to_ascii_lowercase();
+        let viewer = match ext.as_str() {
+            "webm" | "mp4" | "m4v" | "mov" | "mkv" | "mp3" | "m4a" | "wav" | "pdf" | "csv"
+            | "markdown" | "docx" | "xlsx" | "pptx" => Some(Viewer::Default),
+            ext if SAFE_WORKSPACE_EXTENSIONS.contains(&ext) => Some(Viewer::Default),
+            _ if crate::sidebar_image::supports_path(name) && metadata.len() <= 50 << 20 => {
+                Some(Viewer::Preview)
+            }
+            _ => None,
+        };
+        let viewer = (!name.chars().any(char::is_control))
+            .then_some(viewer)
+            .flatten();
+        Some(Self {
+            identity: (0, 0, 0, 0),
+            viewer,
+        })
+    }
+
+    #[cfg(all(not(windows), not(target_os = "trueos")))]
     pub(crate) fn from_cap_metadata(path: &Path, metadata: &cap_std::fs::Metadata) -> Option<Self> {
         let bundle = cfg!(target_os = "macos")
             && metadata.is_dir()
