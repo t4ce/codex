@@ -2,10 +2,20 @@
 
 const MAX_REPLAYED_OSC_BYTES: usize = 1024;
 
+#[cfg(target_os = "trueos")]
+#[derive(Default)]
+pub(super) struct PendingColorReplies {
+    pub(super) foreground: bool,
+    pub(super) background: bool,
+}
+
+#[cfg(not(target_os = "trueos"))]
+pub(super) use crossterm::event::PendingColorReplies;
+
 /// Track completed color frames separately from their RGB value, without treating paste as replies.
 #[cfg(unix)]
-pub(super) fn pending_color_replies(input: &[u8]) -> crossterm::event::PendingColorReplies {
-    let mut pending = crossterm::event::PendingColorReplies {
+pub(super) fn pending_color_replies(input: &[u8]) -> PendingColorReplies {
+    let mut pending = PendingColorReplies {
         foreground: true,
         background: true,
     };
@@ -62,7 +72,7 @@ pub(super) struct StartupInput {
     pub(super) replay: Vec<u8>,
     pub(super) kitty_graphics: bool,
     pub(super) implicit_bidi: Option<bool>,
-    pub(super) pending_color_replies: crossterm::event::PendingColorReplies,
+    pub(super) pending_color_replies: PendingColorReplies,
 }
 
 /// Return typeahead, terminal capabilities, and the color replies still outstanding.

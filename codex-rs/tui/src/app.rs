@@ -1643,6 +1643,7 @@ impl App {
                         if !cfg!(windows) && idle_draw && self.chat_widget.prepare_typing_preview()
                         {
                             let area = self.render_chat_widget_frame(tui, screen_size)?;
+                            #[cfg(not(target_os = "trueos"))]
                             self.draw_pet_images(tui, screen_size, area)?;
                             self.chat_widget.finish_typing_preview();
                         } else {

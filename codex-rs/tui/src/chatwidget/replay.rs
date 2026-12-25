@@ -958,9 +958,12 @@ impl ChatWidget {
             ThreadItemPayload::ImageGeneration(item) => {
                 #[cfg(any(target_os = "trueos", test))]
                 if item.status == "completed"
-                    && let Some(path) = &item.saved_path
+                    && let Some(path) = item
+                        .saved_path
+                        .as_ref()
+                        .and_then(|path| path.to_inferred_abs_path())
                 {
-                    self.present_native_generated_image(path, &turn_id, &item.id, from_replay);
+                    self.present_native_generated_image(&path, &turn_id, &item.id, from_replay);
                 }
                 self.on_image_generation_end(&turn_id, item);
             }

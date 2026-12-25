@@ -2806,6 +2806,9 @@ mod daemon_recovery;
 mod daemon_startup;
 mod daemon_telemetry;
 
+#[cfg(any(target_os = "trueos", test))]
+mod trueos_tts;
+
 #[cfg(test)]
 #[path = "lib_tests.rs"]
 pub(crate) mod tests;

@@ -29,7 +29,7 @@ impl ChatComposer {
         self.flush_pending_paste_burst();
         self.dismiss_next_prompt();
         self.dismiss_sparkle();
-        let started_vim_edit = self.begin_direct_vim_edit();
+        let started_vim_edit = self.begin_direct_edit();
         // Append rather than replacing a selection or splitting an existing rich element.
         self.draft
             .textarea
@@ -45,7 +45,7 @@ impl ChatComposer {
         }
         self.sync_popups();
         if started_vim_edit {
-            self.finish_vim_edit();
+            self.finish_edit();
         }
         true
     }

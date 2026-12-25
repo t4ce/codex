@@ -82,6 +82,7 @@ mod input_boundary;
 mod job_control;
 mod link_pointer;
 #[cfg(unix)]
+#[cfg(all(unix, not(target_os = "trueos")))]
 mod palette_source;
 #[cfg(all(test, windows))]
 #[path = "tui/windows_console_tests.rs"]
@@ -1467,6 +1468,7 @@ impl Tui {
                 size.width,
                 size.height,
             ));
+            #[cfg(not(target_os = "trueos"))]
             if self.is_owned_screen()
                 && (self.ambient_pet_image_state.has_sixel_area()
                     || self.pet_picker_preview_image_state.has_sixel_area())
@@ -1475,6 +1477,10 @@ impl Tui {
                 self.ambient_pet_image_state.forget_sixel_area();
                 self.pet_picker_preview_image_state.forget_sixel_area();
             } else {
+                let _ = self.terminal.clear();
+            }
+            #[cfg(target_os = "trueos")]
+            {
                 let _ = self.terminal.clear();
             }
         }
@@ -1779,10 +1785,13 @@ impl Tui {
             .suspend_context
             .prepare_resume_action(&mut self.alt_saved_viewport);
 
+        #[cfg(not(target_os = "trueos"))]
         let clear_sixel_on_resize = self.is_owned_screen()
             && screen_size != self.terminal.last_known_screen_size
             && (self.ambient_pet_image_state.has_sixel_area()
                 || self.pet_picker_preview_image_state.has_sixel_area());
+        #[cfg(target_os = "trueos")]
+        let clear_sixel_on_resize = false;
         // Precompute inline viewport updates that need a cursor-position query before
         // entering the synchronized update, to avoid racing with the event reader.
         let mut pending_viewport_area = if clear_sixel_on_resize {
@@ -1831,8 +1840,11 @@ impl Tui {
                 terminal.clear_visible_screen()?;
                 // The clear already erased the Sixel pixels. Cleaning their old
                 // coordinates after the text redraw could overwrite the new layout.
+                #[cfg(not(target_os = "trueos"))]
+                {
                 self.ambient_pet_image_state.forget_sixel_area();
                 self.pet_picker_preview_image_state.forget_sixel_area();
+                }
             } else if area != terminal.viewport_area {
                 // On startup, the old viewport can still be empty. Clear from the
                 // new viewport top so stale shell cells do not show through spaces.

@@ -270,14 +270,21 @@ impl AppServerSession {
         let mut options = tokio::fs::OpenOptions::new();
         options.read(true);
         // Opening a FIFO must not block before we can check the opened file type.
-        #[cfg(unix)]
+        #[cfg(all(unix, not(target_os = "trueos")))]
         options.custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY);
         let file = options.open(path.as_path()).await?;
         let metadata = file.metadata().await?;
         color_eyre::eyre::ensure!(metadata.is_file(), "File previews require a regular file");
         #[cfg(not(windows))]
         if self.can_use_local_desktop() {
-            *local_file = LocalFile::from_metadata(path.as_path(), &metadata);
+            #[cfg(not(target_os = "trueos"))]
+            {
+                *local_file = LocalFile::from_metadata(path.as_path(), &metadata);
+            }
+            #[cfg(target_os = "trueos")]
+            {
+                *local_file = LocalFile::from_tokio_metadata(path.as_path(), &metadata);
+            }
         }
         color_eyre::eyre::ensure!(metadata.len() <= MAX_SNAPSHOT_BYTES, ManualOpen::TooLarge);
         let bytes = read_snapshot_bytes(file).await?;

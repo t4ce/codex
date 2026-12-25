@@ -21,6 +21,7 @@ mod catalog;
 mod frames;
 use crate::terminal_image::image_protocol;
 mod model;
+#[cfg(not(target_os = "trueos"))]
 mod picker;
 mod preview;
 use crate::terminal_image::sixel;
@@ -51,7 +52,9 @@ pub(crate) use image_protocol::kitty_delete_image;
 pub(crate) use image_protocol::kitty_move_image;
 pub(crate) use image_protocol::kitty_transmit_png_bytes;
 pub(crate) use image_protocol::kitty_transmit_png_file_with_id;
+#[cfg(not(target_os = "trueos"))]
 pub(crate) use picker::PET_PICKER_VIEW_ID;
+#[cfg(not(target_os = "trueos"))]
 pub(crate) use picker::build_pet_picker_params;
 pub(crate) use preview::PetPickerPreviewState;
 pub(crate) use sixel::encode_rgba;

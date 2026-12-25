@@ -84,7 +84,7 @@ impl LocalFile {
         if default_action(native, /*image_preview*/ false) != Some(action) {
             return None;
         }
-        #[cfg(unix)]
+        #[cfg(all(unix, not(target_os = "trueos")))]
         {
             use std::os::unix::fs::MetadataExt;
             let metadata = tokio::fs::symlink_metadata(native).await.ok()?;
@@ -92,6 +92,11 @@ impl LocalFile {
                 return None;
             }
             Self::from_metadata(native, &metadata)
+        }
+        #[cfg(target_os = "trueos")]
+        {
+            let metadata = tokio::fs::symlink_metadata(native).await.ok()?;
+            Self::from_tokio_metadata(native, &metadata)
         }
         #[cfg(not(unix))]
         Self::inspect(path).await
@@ -132,6 +137,9 @@ impl LocalFile {
     pub(crate) async fn inspect(path: &PathUri) -> Option<Self> {
         let path = path.to_abs_path().ok()?;
         let metadata = tokio::fs::symlink_metadata(path.as_path()).await.ok()?;
+        #[cfg(target_os = "trueos")]
+        return Self::from_tokio_metadata(path.as_path(), &metadata);
+        #[cfg(not(target_os = "trueos"))]
         Self::from_metadata(path.as_path(), &metadata)
     }
 
@@ -168,6 +176,43 @@ impl LocalFile {
             .flatten();
         Some(Self {
             identity: (0, 0, 0, 0),
+            viewer,
+        })
+    }
+
+    #[cfg(all(not(windows), target_os = "trueos"))]
+    pub(crate) fn from_tokio_metadata(
+        path: &Path,
+        metadata: &tokio::fs::Metadata,
+    ) -> Option<Self> {
+        if !metadata.is_file() {
+            return None;
+        }
+        let name = path.file_name()?.to_str()?;
+        let ext = path
+            .extension()
+            .unwrap_or_default()
+            .to_str()?
+            .to_ascii_lowercase();
+        let viewer = match ext.as_str() {
+            "webm" | "mp4" | "m4v" | "mov" | "mkv" | "mp3" | "m4a" | "wav" | "pdf" | "csv"
+            | "markdown" | "docx" | "xlsx" | "pptx" => Some(Viewer::Default),
+            ext if SAFE_WORKSPACE_EXTENSIONS.contains(&ext) => Some(Viewer::Default),
+            _ if crate::sidebar_image::supports_path(name) && metadata.len() <= 50 << 20 => {
+                Some(Viewer::Preview)
+            }
+            _ => None,
+        };
+        let viewer = (!name.chars().any(char::is_control))
+            .then_some(viewer)
+            .flatten();
+        Some(Self {
+            identity: (
+                metadata.dev(),
+                metadata.ino(),
+                metadata.ctime(),
+                metadata.ctime_nsec(),
+            ),
             viewer,
         })
     }

@@ -208,7 +208,9 @@ impl Reporter {
                     loop {
                         if tokio::fs::metadata(&path)
                             .await
-                            .is_ok_and(crate::app::is_saved_rollout)
+                            .is_ok_and(|metadata| {
+                                metadata.is_file() && metadata.len() > 0
+                            })
                         {
                             return tokio::task::spawn_blocking(move || {
                                 grants

@@ -16,6 +16,10 @@ use std::time::Duration;
 #[cfg(unix)]
 mod startup_replay;
 
+#[cfg(target_os = "trueos")]
+#[path = "terminal_probe/native_tty.rs"]
+mod native_tty;
+
 #[cfg(all(test, unix))]
 #[path = "terminal_probe/exit_report_tests.rs"]
 mod exit_report_tests;
@@ -67,11 +71,16 @@ mod imp {
     use super::startup_replay::parse_startup_input;
 
     use crate::terminal_palette::DefaultColors;
+    #[cfg(not(target_os = "trueos"))]
     use std::fs::File;
+    #[cfg(not(target_os = "trueos"))]
     use std::fs::OpenOptions;
     use std::io;
+    #[cfg(not(target_os = "trueos"))]
     use std::io::Write;
+    #[cfg(not(target_os = "trueos"))]
     use std::os::fd::AsRawFd;
+    #[cfg(not(target_os = "trueos"))]
     use std::os::fd::FromRawFd;
     use std::sync::atomic::AtomicBool;
     use std::sync::atomic::Ordering;
@@ -80,6 +89,9 @@ mod imp {
 
     use crossterm::event::KeyboardEnhancementFlags;
     use ratatui::layout::Position;
+
+    #[cfg(target_os = "trueos")]
+    use super::native_tty::Tty;
 
     /// Leave larger pastes in the terminal queue for the normal event reader.
     const MAX_TERMINAL_PROBE_BYTES: usize = 1024;
@@ -118,12 +130,14 @@ mod imp {
     /// controlling terminal without terminal stdio; in that case the handle falls back to
     /// `/dev/tty`. Only the reader is switched to nonblocking mode, and its original file status
     /// flags are restored when the handle is dropped.
+    #[cfg(not(target_os = "trueos"))]
     struct Tty {
         reader: File,
         writer: File,
         original_flags: libc::c_int,
     }
 
+    #[cfg(not(target_os = "trueos"))]
     impl Tty {
         /// Opens an isolated reader and writer for terminal probes.
         ///
@@ -268,6 +282,7 @@ mod imp {
         }
     }
 
+    #[cfg(not(target_os = "trueos"))]
     impl Drop for Tty {
         fn drop(&mut self) {
             let _ =
@@ -276,6 +291,7 @@ mod imp {
     }
 
     /// Duplicates a process stdio descriptor so probe cleanup owns only the duplicate.
+    #[cfg(not(target_os = "trueos"))]
     fn dup_file(fd: libc::c_int) -> io::Result<File> {
         let duplicated = unsafe { libc::dup(fd) };
         if duplicated == -1 {
@@ -385,11 +401,18 @@ mod imp {
             implicit_bidi,
             pending_color_replies,
         } = parse_startup_input(&buffer, probe_kitty_graphics, probe_bidi);
+        #[cfg(not(target_os = "trueos"))]
         crossterm::event::buffer_input_with_pending_color_replies(
             &replay,
             pending_color_replies,
             color_reply_deadline.saturating_duration_since(Instant::now()),
         )?;
+        #[cfg(target_os = "trueos")]
+        {
+            let _ = pending_color_replies;
+            let _ = color_reply_deadline;
+            tty.replay_input(&replay)?;
+        }
         let saw_da1 = find_primary_device_attributes(&buffer).is_some();
         DA1_SUPPORTED.store(saw_da1, Ordering::Relaxed);
         result.map(|probe| StartupProbe {
@@ -654,7 +677,7 @@ mod imp {
             .filter_map(move |(idx, window)| (window == needle).then_some(idx))
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, not(target_os = "trueos")))]
     mod tests {
         use super::*;
         use pretty_assertions::assert_eq;
@@ -976,10 +999,34 @@ fn osc_payload_end(buffer: &[u8]) -> Option<(usize, usize)> {
 
 #[cfg(any(unix, windows, test))]
 fn parse_osc_rgb(payload: &str) -> Option<(u8, u8, u8)> {
-    match crossterm::style::Color::from_osc_rgb(payload)? {
-        crossterm::style::Color::Rgb { r, g, b } => Some((r, g, b)),
-        _ => None,
+    let payload = payload.trim();
+    let (prefix, values) = payload.split_once(':')?;
+    let prefix = prefix.to_ascii_lowercase();
+    if prefix != "rgb" && prefix != "rgba" {
+        return None;
     }
+
+    let mut parts = values.split('/');
+    let r = parse_osc_component(parts.next()?)?;
+    let g = parse_osc_component(parts.next()?)?;
+    let b = parse_osc_component(parts.next()?)?;
+    if prefix == "rgba" {
+        parse_osc_component(parts.next()?)?;
+    }
+    if parts.next().is_some() {
+        return None;
+    }
+    Some((r, g, b))
+}
+
+#[cfg(any(unix, windows, test))]
+fn parse_osc_component(component: &str) -> Option<u8> {
+    if !(1..=4).contains(&component.len()) {
+        return None;
+    }
+    let value = u32::from(u16::from_str_radix(component, 16).ok()?);
+    let maximum = (1_u32 << (component.len() * 4)) - 1;
+    Some((value * 255 / maximum) as u8)
 }
 
 #[cfg(any(unix, windows, test))]

@@ -64,7 +64,7 @@ pub(super) fn drain_pending_input(mut focus_events: Option<&mut VecDeque<Event>>
             continue;
         }
 
-        #[cfg(unix)]
+        #[cfg(all(unix, not(target_os = "trueos")))]
         let status = if focus_events.is_some() {
             // Crossterm may have read a bare Escape just before poll returned.
             // Wait for its 20 ms parser timeout without consuming more bytes.
@@ -80,6 +80,15 @@ pub(super) fn drain_pending_input(mut focus_events: Option<&mut VecDeque<Event>>
             }
             // A split color reply can extend the Escape timeout past the usual 20 ms.
             crossterm::event::discard_buffered_input_after_poll()?
+        } else {
+            crossterm::event::discard_buffered_input()?
+        };
+
+        #[cfg(target_os = "trueos")]
+        let status = if focus_events.is_some() {
+            // TRUEOS exposes the native input queue through crossterm without a
+            // separate post-poll purge API. Drain the same buffered parser here.
+            crossterm::event::discard_buffered_input()?
         } else {
             crossterm::event::discard_buffered_input()?
         };
@@ -110,7 +119,7 @@ pub(super) fn terminal_input_is_readable() -> Result<bool> {
     poll_terminal_input(/*timeout_ms*/ 0)
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "trueos")))]
 fn poll_terminal_input(timeout_ms: libc::c_int) -> Result<bool> {
     use std::os::fd::AsRawFd;
 

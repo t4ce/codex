@@ -316,6 +316,7 @@ impl ThreadView {
                 self.chat_widget
                     .finish_thread_usage_refresh(thread_id, request_id, result);
             }
+            #[cfg(not(target_os = "trueos"))]
             AppEvent::ConfiguredPetLoaded {
                 generation,
                 pet_id,

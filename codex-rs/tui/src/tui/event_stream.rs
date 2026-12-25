@@ -37,7 +37,7 @@ use tokio_stream::wrappers::WatchStream;
 use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
 
 use super::TuiEvent;
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "trueos")))]
 use super::palette_source::PaletteSource;
 use super::size_monitor::SizeMonitor;
 #[cfg(unix)]
@@ -66,7 +66,7 @@ pub struct EventBroker<S: EventSource = CrosstermEventSource> {
 
 struct BrokerInput<S: EventSource> {
     source: EventBrokerState<S>,
-    #[cfg(unix)]
+    #[cfg(all(unix, not(target_os = "trueos")))]
     palette: Option<PaletteSource>,
     // The first non-drag report (or end of input) belongs to the next poll, even
     // if a different stream takes over the shared terminal.
@@ -103,7 +103,7 @@ impl<S: EventSource> BrokerInput<S> {
 
 impl<S: EventSource + Default + Unpin> BrokerInput<S> {
     fn active(&mut self) -> Option<(&mut (dyn EventSource + Unpin), &mut Lookahead)> {
-        #[cfg(unix)]
+        #[cfg(all(unix, not(target_os = "trueos")))]
         if !matches!(self.source, EventBrokerState::Paused)
             && let Some(palette) = &mut self.palette
         {
@@ -143,7 +143,7 @@ impl<S: EventSource + Default> EventBroker<S> {
         Self {
             state: Mutex::new(BrokerInput {
                 source: EventBrokerState::Start,
-                #[cfg(unix)]
+                #[cfg(all(unix, not(target_os = "trueos")))]
                 palette: None,
                 pending_input: VecDeque::new(),
                 lookahead: Poll::Pending,
@@ -164,7 +164,7 @@ impl<S: EventSource + Default> EventBroker<S> {
     pub(super) fn pause_for_input_drain(&self) {
         let mut state = self.pause();
         state.discard_lookahead();
-        #[cfg(unix)]
+        #[cfg(all(unix, not(target_os = "trueos")))]
         if let Some(palette) = &mut state.palette {
             palette.before_input_drain();
         }
@@ -179,7 +179,7 @@ impl<S: EventSource + Default> EventBroker<S> {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         state.source = EventBrokerState::Paused;
-        #[cfg(unix)]
+        #[cfg(all(unix, not(target_os = "trueos")))]
         if let Some(palette) = &mut state.palette {
             palette.pause();
         }
@@ -193,7 +193,7 @@ impl<S: EventSource + Default> EventBroker<S> {
         let mut state = self.pause();
         #[cfg(windows)]
         super::windows_console::prepare_input_handoff(handoff)?;
-        #[cfg(unix)]
+        #[cfg(all(unix, not(target_os = "trueos")))]
         if let Some(palette) = &mut state.palette {
             if palette.needs_handoff() {
                 palette.handoff(crate::terminal_probe::DEFAULT_TIMEOUT)?;
@@ -273,30 +273,40 @@ impl EventBroker {
     }
 
     pub(super) fn wait_for_exit_reports(&self, mouse_was_active: bool) -> std::io::Result<()> {
-        let palette = self
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .palette
-            .take();
-        match palette {
-            // Reuse the numbered marker after an earlier handoff timed out.
-            Some(mut palette) => palette.handoff(std::time::Duration::from_secs(/*secs*/ 2)),
-            None => crate::terminal_probe::wait_for_exit_reports(mouse_was_active),
+        #[cfg(all(unix, not(target_os = "trueos")))]
+        {
+            let palette = self
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .palette
+                .take();
+            match palette {
+                // Reuse the numbered marker after an earlier handoff timed out.
+                Some(mut palette) => palette.handoff(std::time::Duration::from_secs(/*secs*/ 2)),
+                None => crate::terminal_probe::wait_for_exit_reports(mouse_was_active),
+            }
         }
+        #[cfg(not(all(unix, not(target_os = "trueos"))))]
+        crate::terminal_probe::wait_for_exit_reports(mouse_was_active)
     }
 
     pub(super) fn enable_palette_source(&self, frames: super::FrameRequester, mode: LivePalette) {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if state.palette.is_none() {
-            if matches!(state.source, EventBrokerState::Running(_)) {
-                state.source = EventBrokerState::Start;
+        #[cfg(not(target_os = "trueos"))]
+        {
+            let mut state = self
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if state.palette.is_none() {
+                if matches!(state.source, EventBrokerState::Running(_)) {
+                    state.source = EventBrokerState::Start;
+                }
+                state.palette = Some(PaletteSource::new(frames, mode));
             }
-            state.palette = Some(PaletteSource::new(frames, mode));
         }
+        #[cfg(target_os = "trueos")]
+        let _ = (frames, mode);
     }
 }
 
@@ -623,10 +633,11 @@ impl<S: EventSource + Default + Unpin> TuiEventStream<S> {
                 }
                 Some(TuiEvent::Resize(size))
             }
+            #[cfg(not(target_os = "trueos"))]
             Event::CellSize(_, _) => None,
             Event::Paste(pasted) => Some(TuiEvent::Paste(pasted)),
             Event::FocusGained => {
-                #[cfg(unix)]
+                #[cfg(all(unix, not(target_os = "trueos")))]
                 if !self.terminal_focused.load(Ordering::Relaxed)
                     && let Some(palette) = &mut self
                         .broker

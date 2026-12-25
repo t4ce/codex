@@ -321,6 +321,7 @@ impl ChatWidget {
             ambient_pet: None,
             #[cfg(not(target_os = "trueos"))]
             configured_pet_load_generation: None,
+            #[cfg(not(target_os = "trueos"))]
             pet_picker_preview_state: crate::pets::PetPickerPreviewState::default(),
             #[cfg(not(target_os = "trueos"))]
             pet_picker_preview_pet: None,
