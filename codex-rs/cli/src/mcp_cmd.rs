@@ -1,3 +1,4 @@
+// trueos-blueprint: preserve-std-collections
 // Preserve the std map used by configuration and MCP APIs across Blueprint overlays.
 use std::collections::HashMap;
 use std::sync::Arc;
