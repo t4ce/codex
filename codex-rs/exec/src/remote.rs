@@ -293,7 +293,7 @@ async fn run_turn(
         ),
         "remote thread already has an active turn"
     );
-    #[cfg(unix)]
+    #[cfg(all(unix, not(target_os = "trueos")))]
     let interrupt_output = processor.output().enable_interrupts()?;
     processor.print_thread_started(&thread.id);
     approval_warning::warn_if_human_approval(policy, reviewer, /*flags_supported*/ false);
@@ -301,7 +301,7 @@ async fn run_turn(
     tokio::spawn(async move {
         if tokio::signal::ctrl_c().await.is_ok() {
             let _ = interrupt_tx.send(());
-            #[cfg(unix)]
+            #[cfg(all(unix, not(target_os = "trueos")))]
             let _ = interrupt_output.send(event_processor::WriteStatus::Interrupted);
         }
     });

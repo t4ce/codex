@@ -14,12 +14,12 @@ use std::time::Instant;
 
 use codex_transport::http::RequestBuilder;
 use http::HeaderMap;
-use openssl::md::Md;
-use openssl::pkey::PKey;
-use openssl::pkey_ctx::PkeyCtx;
-use openssl::rsa::Padding;
 use ring::digest::SHA256;
 use ring::digest::digest;
+use rsa::RsaPublicKey;
+use rsa::pkcs1v15::Pkcs1v15Sign;
+use rsa::pkcs8::DecodePublicKey;
+use rsa::sha2::Sha256;
 use std::future::Future;
 
 const ARCHIVE_SIGNING_ALGORITHM: &str = "RSA_PKCS1_SHA256";
@@ -358,25 +358,15 @@ impl RemotePluginArchiveDownload {
             let key_bytes = STANDARD
                 .decode(&key.public_key_spki_der_base64)
                 .map_err(|_| ArchiveVerificationFailure::InvalidPublicKey)?;
-            let public_key = PKey::public_key_from_der(&key_bytes)
+            let public_key = RsaPublicKey::from_public_key_der(&key_bytes)
                 .map_err(|_| ArchiveVerificationFailure::InvalidPublicKey)?;
-            let mut verifier = PkeyCtx::new(&public_key)
-                .map_err(|_| ArchiveVerificationFailure::InvalidPublicKey)?;
-            verifier
-                .verify_init()
-                .map_err(|_| ArchiveVerificationFailure::InvalidPublicKey)?;
-            verifier
-                .set_rsa_padding(Padding::PKCS1)
-                .map_err(|_| ArchiveVerificationFailure::InvalidPublicKey)?;
-            verifier
-                .set_signature_md(Md::sha256())
-                .map_err(|_| ArchiveVerificationFailure::InvalidPublicKey)?;
-            if !verifier
-                .verify(archive_digest.as_ref(), &signature.bytes)
-                .map_err(|_| ArchiveVerificationFailure::SignatureMismatch)?
-            {
-                return Err(ArchiveVerificationFailure::SignatureMismatch);
-            }
+            public_key
+                .verify(
+                    Pkcs1v15Sign::new::<Sha256>(),
+                    archive_digest.as_ref(),
+                    &signature.bytes,
+                )
+                .map_err(|_| ArchiveVerificationFailure::SignatureMismatch)?;
             Ok((archive_bytes, PluginArchiveVerification::Verified))
         }
         .await;

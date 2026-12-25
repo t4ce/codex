@@ -1,5 +1,5 @@
 use anyhow::Context;
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "trueos")))]
 use std::os::fd::AsFd;
 use std::path::Path;
 
@@ -42,7 +42,7 @@ pub(crate) trait EventProcessor {
 /// can interrupt the wait even when the reader stops draining output.
 #[derive(Default)]
 pub(crate) struct ExecOutput {
-    #[cfg(unix)]
+    #[cfg(all(unix, not(target_os = "trueos")))]
     writer: Option<StreamWriter>,
 }
 
@@ -54,13 +54,13 @@ impl ExecOutput {
         file: BoundOutput,
     ) -> anyhow::Result<()> {
         let message = last_agent_message.unwrap_or_default();
-        #[cfg(unix)]
+        #[cfg(all(unix, not(target_os = "trueos")))]
         let result = if let Some(writer) = &mut self.writer {
             writer.write(OutputWrite::LastMessage(file, message.to_owned()))
         } else {
             file.write(message.as_bytes())
         };
-        #[cfg(not(unix))]
+        #[cfg(not(all(unix, not(target_os = "trueos"))))]
         let result = file.write(message.as_bytes());
         result.with_context(|| format!("Failed to write last message file {path:?}"))?;
         if last_agent_message.is_none() {
@@ -72,7 +72,7 @@ impl ExecOutput {
         Ok(())
     }
 
-    #[cfg(unix)]
+    #[cfg(all(unix, not(target_os = "trueos")))]
     pub(crate) fn enable_interrupts(
         &mut self,
     ) -> std::io::Result<std::sync::mpsc::Sender<WriteStatus>> {
@@ -112,7 +112,7 @@ impl ExecOutput {
 
     #[allow(clippy::print_stdout)]
     pub(crate) fn stdout(&mut self, line: String) {
-        #[cfg(unix)]
+        #[cfg(all(unix, not(target_os = "trueos")))]
         if let Some(writer) = &mut self.writer {
             writer
                 .write(OutputWrite::Stdout(line))
@@ -123,7 +123,7 @@ impl ExecOutput {
     }
 
     pub(crate) fn stderr(&mut self, args: std::fmt::Arguments<'_>) {
-        #[cfg(unix)]
+        #[cfg(all(unix, not(target_os = "trueos")))]
         if let Some(writer) = &mut self.writer {
             writer
                 .write(OutputWrite::Stderr(args.to_string()))
@@ -134,16 +134,16 @@ impl ExecOutput {
     }
 
     pub(crate) fn truncated(&self) -> bool {
-        #[cfg(unix)]
+        #[cfg(all(unix, not(target_os = "trueos")))]
         {
             self.writer.as_ref().is_some_and(|writer| writer.truncated)
         }
-        #[cfg(not(unix))]
+        #[cfg(not(all(unix, not(target_os = "trueos"))))]
         false
     }
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "trueos")))]
 fn write_line(stream: &impl AsFd, mut line: String) -> std::io::Result<()> {
     use rustix::event::PollFd;
     use rustix::event::PollFlags;

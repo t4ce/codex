@@ -1032,7 +1032,7 @@ async fn run_exec_session(args: ExecRunArgs) -> anyhow::Result<()> {
             last_message_file.clone(),
         )),
     };
-    #[cfg(unix)]
+    #[cfg(all(unix, not(target_os = "trueos")))]
     let interrupt_output = event_processor.output().enable_interrupts()?;
     if oss {
         // We're in the oss section, so provider_id should be Some
@@ -1454,7 +1454,7 @@ async fn run_exec_session(args: ExecRunArgs) -> anyhow::Result<()> {
             return;
         }
         let _ = interrupt_tx.send(());
-        #[cfg(unix)]
+        #[cfg(all(unix, not(target_os = "trueos")))]
         let _ = interrupt_output.send(event_processor::WriteStatus::Interrupted);
     });
 

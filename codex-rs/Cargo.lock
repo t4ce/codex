@@ -4859,9 +4859,9 @@ dependencies = [
  "codex-utils-paths",
  "hex",
  "http",
- "openssl",
  "pretty_assertions",
  "ring",
+ "rsa",
  "serde",
  "serde_json",
  "tempfile",
@@ -7854,8 +7854,6 @@ dependencies = [
 [[package]]
 name = "errno"
 version = "0.3.15"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
@@ -14152,39 +14150,6 @@ dependencies = [
  "webpki-roots 1.0.12",
 ]
 
-[[package]]
-name = "reqwest"
-version = "0.13.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "16a1cfa75cc186dd73d5818e510e042e40927bccc9c236b061cea97e1eb08029"
-dependencies = [
- "base64 0.23.1",
- "bytes",
- "futures-core",
- "futures-util",
- "http",
- "http-body",
- "http-body-util",
- "hyper",
- "hyper-util",
- "js-sys",
- "log",
- "percent-encoding",
- "pin-project-lite",
- "serde",
- "serde_json",
- "sync_wrapper",
- "tokio",
- "tokio-util",
- "tower",
- "tower-http",
- "tower-service",
- "url",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "wasm-streams",
- "web-sys",
-]
 
 [[package]]
 name = "resb"
@@ -14276,7 +14241,7 @@ dependencies = [
  "percent-encoding",
  "pin-project-lite",
  "rand 0.10.5",
- "reqwest 0.13.5",
+ "reqwest 0.13.3",
  "rmcp-macros",
  "schemars 1.2.3",
  "serde",

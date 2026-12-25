@@ -1155,23 +1155,9 @@ fn main() -> anyhow::Result<()> {
 fn ssh_stdout() -> anyhow::Result<tokio::fs::File> {
     #[cfg(target_os = "trueos")]
     {
-        let path = c"/dev/null";
-        // SAFETY: both calls use valid C strings and descriptor numbers.
-        let fd = unsafe { libc::open(path.as_ptr(), libc::O_WRONLY | libc::O_CLOEXEC) };
-        if fd < 0 {
-            return Err(std::io::Error::last_os_error().into());
-        }
-        let result = if unsafe { libc::dup2(fd, libc::STDOUT_FILENO) } < 0 {
-            Err(std::io::Error::last_os_error().into())
-        } else {
-            std::fs::OpenOptions::new()
-                .write(true)
-                .open("/dev/null")
-                .map(tokio::fs::File::from_std)
-                .map_err(Into::into)
-        };
-        let _ = unsafe { libc::close(fd) };
-        return result;
+        anyhow::bail!(
+            "TCP tunnel stdout handoff is unavailable on TRUEOS until the native launch transport exposes a duplicate output stream"
+        )
     }
 
     #[cfg(not(target_os = "trueos"))]

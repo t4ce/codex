@@ -1,5 +1,9 @@
 mod assertion;
 mod exchange;
+#[cfg(not(target_os = "trueos"))]
+mod spiffe;
+#[cfg(target_os = "trueos")]
+#[path = "spiffe_unsupported.rs"]
 mod spiffe;
 
 use std::io::ErrorKind;

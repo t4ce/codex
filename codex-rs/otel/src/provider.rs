@@ -16,6 +16,7 @@ pub use exporters::BlockingMetricsDestination;
 pub(crate) use exporters::ExporterScope;
 use exporters::HttpMetrics;
 use exporters::HttpTraces;
+#[cfg(not(target_os = "trueos"))]
 use gethostname::gethostname;
 use opentelemetry::Context;
 use opentelemetry::KeyValue;
@@ -494,8 +495,19 @@ fn resource_attributes(
 }
 
 fn detected_host_name() -> Option<String> {
-    let host_name = gethostname();
-    normalize_host_name(host_name.to_string_lossy().as_ref())
+    #[cfg(target_os = "trueos")]
+    {
+        ["TRUEOS_HOSTNAME", "HOSTNAME"]
+            .into_iter()
+            .filter_map(std::env::var_os)
+            .map(|host_name| host_name.to_string_lossy().into_owned())
+            .find_map(|host_name| normalize_host_name(&host_name))
+    }
+    #[cfg(not(target_os = "trueos"))]
+    {
+        let host_name = gethostname();
+        normalize_host_name(host_name.to_string_lossy().as_ref())
+    }
 }
 
 fn normalize_host_name(host_name: &str) -> Option<String> {

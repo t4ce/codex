@@ -71,6 +71,7 @@ impl SuspendContext {
     ) -> Result<()> {
         // A launcher can supply a PTY without making it our controlling terminal.
         // Leave the TUI intact if we couldn't verify ownership on resume.
+        #[cfg(not(target_os = "trueos"))]
         if unsafe { libc::tcgetpgrp(libc::STDIN_FILENO) } == -1 {
             return Err(std::io::Error::last_os_error());
         }

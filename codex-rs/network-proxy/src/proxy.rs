@@ -567,7 +567,7 @@ async fn reserve_tcp_listener(addr: SocketAddr) -> Result<StdTcpListener> {
     }
     #[cfg(not(target_os = "trueos"))]
     {
-        StdTcpListener::bind(addr)
+        Ok(StdTcpListener::bind(addr)?)
     }
 }
 
