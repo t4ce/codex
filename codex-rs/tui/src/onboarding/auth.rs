@@ -1627,6 +1627,10 @@ impl AuthModeWidget {
                 format!("{provider_prefix}.stream_idle_timeout_ms"),
                 serde_json::json!(codex_model_provider_info::LOCALBRAIN_IDLE_TIMEOUT_MS),
             ),
+            edit(
+                "features.next_prompt_suggestions".to_string(),
+                serde_json::json!(false),
+            ),
         ]
     }
 

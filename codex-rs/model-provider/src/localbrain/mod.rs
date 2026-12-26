@@ -12,6 +12,7 @@ use codex_protocol::openai_models::ModelMessages;
 use codex_protocol::openai_models::ModelsResponse;
 use codex_protocol::openai_models::ToolMode;
 use codex_protocol::openai_models::WebSearchToolType;
+use codex_protocol::protocol::MultiAgentVersion;
 
 const CONTEXT_WINDOW: i64 = 16_384;
 const AUTO_COMPACT_TOKEN_LIMIT: i64 = 12_000;
@@ -56,6 +57,7 @@ fn model_info(template: &ModelInfo) -> ModelInfo {
     info.supports_reasoning_effort_updates = false;
     info.supports_search_tool = false;
     info.supports_experimental_context = false;
+    info.multi_agent_version = Some(MultiAgentVersion::Disabled);
     info.tool_mode = Some(ToolMode::Direct);
     info.node_repl_disabled = true;
     info.node_repl_auto_review_required = false;
