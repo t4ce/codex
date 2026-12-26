@@ -1511,6 +1511,7 @@ impl Session {
         };
         let plugins_input = per_turn_config.plugins_config_input().with_skill_catalog(
             (per_turn_config.include_skill_instructions
+                && model_info.include_skills_usage_instructions
                 && per_turn_config.uses_grouped_skill_catalog(&model_info))
             .then(|| per_turn_config.cwd.clone()),
         );
