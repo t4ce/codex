@@ -1078,6 +1078,13 @@ struct TurnGrants {
 }
 
 fn local_time_context() -> (String, String) {
+    #[cfg(any(target_os = "trueos", target_os = "zkvm"))]
+    if let Ok(timezone) = std::env::var("TRUEOS_TIMEZONE") {
+        let timezone = timezone.trim().to_string();
+        if !timezone.is_empty() {
+            return (Local::now().format("%Y-%m-%d").to_string(), timezone);
+        }
+    }
     match iana_time_zone::get_timezone() {
         Ok(timezone) => (Local::now().format("%Y-%m-%d").to_string(), timezone),
         Err(_) => (

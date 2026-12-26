@@ -80,6 +80,16 @@ impl App {
         source_text: &str,
         expected_name: Option<String>,
     ) {
+        if destination == ThreadTitleDestination::Automatic
+            && self.chat_widget.config_ref().model_provider_id
+                == codex_model_provider_info::LOCALBRAIN_PROVIDER_ID
+        {
+            let provisional = fallback_thread_title(source_text)
+                .unwrap_or_else(|| String::from("In flight — titles about to be cool"));
+            self.chat_widget
+                .display_thread_name(thread_id, provisional);
+            return;
+        }
         let request_handle = app_server.request_handle();
         if let AppServerRequestHandle::Cloud(_) = &request_handle
             && let ThreadTitleDestination::RenameSuggestion { request_id } = destination

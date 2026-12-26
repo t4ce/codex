@@ -1631,6 +1631,10 @@ impl AuthModeWidget {
                 "features.next_prompt_suggestions".to_string(),
                 serde_json::json!(false),
             ),
+            edit(
+                "skills.include_instructions".to_string(),
+                serde_json::json!(false),
+            ),
         ]
     }
 
