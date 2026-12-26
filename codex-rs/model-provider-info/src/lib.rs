@@ -43,6 +43,8 @@ mod deepseek;
 mod gateway_oauth;
 #[cfg(feature = "googleauth")]
 mod gemini;
+#[cfg(feature = "localbrain")]
+mod localbrain;
 mod oauth_session;
 pub use capabilities::ModelProviderCapabilities;
 pub use capabilities::RemoteCompactionSupport;
@@ -70,6 +72,16 @@ pub use gemini::GEMINI_DEFAULT_BASE_URL;
 pub use gemini::GEMINI_PROVIDER_ID;
 #[cfg(feature = "googleauth")]
 pub use gemini::GEMINI_PROVIDER_NAME;
+#[cfg(feature = "localbrain")]
+pub use localbrain::LOCALBRAIN_DEFAULT_BASE_URL;
+#[cfg(feature = "localbrain")]
+pub use localbrain::LOCALBRAIN_DEFAULT_MODEL;
+#[cfg(feature = "localbrain")]
+pub use localbrain::LOCALBRAIN_IDLE_TIMEOUT_MS;
+#[cfg(feature = "localbrain")]
+pub use localbrain::LOCALBRAIN_PROVIDER_ID;
+#[cfg(feature = "localbrain")]
+pub use localbrain::LOCALBRAIN_PROVIDER_NAME;
 pub use oauth_session::OAuthCredentialsStore;
 pub use oauth_session::OAuthSessionConfig;
 
@@ -852,7 +864,7 @@ pub fn built_in_model_providers(
 }
 
 /// TRUEOS providers enabled in this build.
-#[cfg(any(feature = "deepseek", feature = "googleauth"))]
+#[cfg(any(feature = "deepseek", feature = "googleauth", feature = "localbrain"))]
 fn trueos_built_in_model_providers() -> Vec<(&'static str, ModelProviderInfo)> {
     let mut providers = Vec::new();
 
@@ -866,11 +878,16 @@ fn trueos_built_in_model_providers() -> Vec<(&'static str, ModelProviderInfo)> {
         deepseek::DEEPSEEK_PROVIDER_ID,
         ModelProviderInfo::create_deepseek_provider(),
     ));
+    #[cfg(feature = "localbrain")]
+    providers.push((
+        localbrain::LOCALBRAIN_PROVIDER_ID,
+        ModelProviderInfo::create_localbrain_provider(),
+    ));
 
     providers
 }
 
-#[cfg(not(any(feature = "deepseek", feature = "googleauth")))]
+#[cfg(not(any(feature = "deepseek", feature = "googleauth", feature = "localbrain")))]
 fn trueos_built_in_model_providers() -> Vec<(&'static str, ModelProviderInfo)> {
     Vec::new()
 }
@@ -891,6 +908,11 @@ pub fn merge_configured_model_providers(
             // Preserve configurations written for DeepSeek's published Codex
             // setup. Their explicit provider settings take precedence over the
             // built-in defaults.
+            model_providers.insert(key, provider);
+            continue;
+        }
+        #[cfg(feature = "localbrain")]
+        if key == localbrain::LOCALBRAIN_PROVIDER_ID {
             model_providers.insert(key, provider);
             continue;
         }

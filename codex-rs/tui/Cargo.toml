@@ -28,6 +28,8 @@ voice = ["codex-realtime-webrtc/voice"]
 googleauth = ["dep:codex-google-auth", "codex-model-provider-info/googleauth"]
 # TRUEOS: built-in DeepSeek provider setup.
 deepseek = ["codex-model-provider-info/deepseek"]
+# TRUEOS: built-in LocalBrain (Lumen) localhost provider setup.
+localbrain = ["codex-model-provider-info/localbrain"]
 
 [lints]
 workspace = true

@@ -16,6 +16,8 @@ mod gateway_export;
 mod gcp;
 #[cfg(feature = "googleauth")]
 mod gemini;
+#[cfg(feature = "localbrain")]
+mod localbrain;
 mod local_auth;
 mod models_endpoint;
 mod models_identity;

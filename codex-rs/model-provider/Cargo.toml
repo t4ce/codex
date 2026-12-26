@@ -23,6 +23,8 @@ googleauth = [
 ]
 # TRUEOS: built-in DeepSeek Responses provider and seeded model catalog.
 deepseek = ["codex-model-provider-info/deepseek"]
+# TRUEOS: built-in LocalBrain (Lumen) localhost Responses provider and catalog.
+localbrain = ["codex-model-provider-info/localbrain"]
 
 [dependencies]
 anyhow = { workspace = true }

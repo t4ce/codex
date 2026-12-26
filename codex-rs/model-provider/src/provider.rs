@@ -582,6 +582,31 @@ impl ConfiguredModelProvider {
 
 impl ModelProvider for ConfiguredModelProvider {
     fn map_api_error(&self, error: ApiError) -> CodexErr {
+        #[cfg(feature = "localbrain")]
+        if self.info.is_localbrain()
+            && matches!(
+                error,
+                ApiError::Transport(
+                    TransportError::Connection(_)
+                        | TransportError::Network(_)
+                        | TransportError::RetryLimit
+                )
+            )
+        {
+            let base_url = self
+                .info
+                .base_url
+                .as_deref()
+                .unwrap_or(codex_model_provider_info::LOCALBRAIN_DEFAULT_BASE_URL);
+            tracing::warn!(
+                base_url,
+                error = %error,
+                "LocalBrain (Lumen) blueprint is unreachable; start `lum` upfront"
+            );
+            return CodexErr::InvalidRequest(format!(
+                "LocalBrain (Lumen) blueprint is down at {base_url}. Start `lum` upfront, wait for template ready, return to Shell2 (Esc/F10), then try again."
+            ));
+        }
         // Retrying a local request build error cannot fix a credential forwarding conflict.
         if self
             .info
@@ -622,6 +647,11 @@ impl ModelProvider for ConfiguredModelProvider {
             capabilities.reasoning_summaries = false;
             capabilities.image_generation = false;
         }
+        #[cfg(feature = "localbrain")]
+        if self.info.is_localbrain() {
+            capabilities.reasoning_summaries = false;
+            capabilities.image_generation = false;
+        }
         capabilities
     }
 
@@ -629,6 +659,10 @@ impl ModelProvider for ConfiguredModelProvider {
         #[cfg(feature = "deepseek")]
         if self.info.is_deepseek() {
             return codex_model_provider_info::DEEPSEEK_FLASH_MODEL;
+        }
+        #[cfg(feature = "localbrain")]
+        if self.info.is_localbrain() {
+            return codex_model_provider_info::LOCALBRAIN_DEFAULT_MODEL;
         }
         if self
             .auth_manager
@@ -647,6 +681,10 @@ impl ModelProvider for ConfiguredModelProvider {
         if self.info.is_deepseek() {
             return codex_model_provider_info::DEEPSEEK_FLASH_MODEL;
         }
+        #[cfg(feature = "localbrain")]
+        if self.info.is_localbrain() {
+            return codex_model_provider_info::LOCALBRAIN_DEFAULT_MODEL;
+        }
         DEFAULT_MEMORY_EXTRACTION_PREFERRED_MODEL
     }
 
@@ -654,6 +692,10 @@ impl ModelProvider for ConfiguredModelProvider {
         #[cfg(feature = "deepseek")]
         if self.info.is_deepseek() {
             return codex_model_provider_info::DEEPSEEK_PRO_MODEL;
+        }
+        #[cfg(feature = "localbrain")]
+        if self.info.is_localbrain() {
+            return codex_model_provider_info::LOCALBRAIN_DEFAULT_MODEL;
         }
         DEFAULT_MEMORY_CONSOLIDATION_PREFERRED_MODEL
     }
@@ -816,6 +858,14 @@ impl ModelProvider for ConfiguredModelProvider {
             return Arc::new(StaticModelsManager::new(
                 self.auth_manager.clone(),
                 crate::deepseek::models(),
+                codex_models_manager::ModelOrigin::Provider,
+            ));
+        }
+        #[cfg(feature = "localbrain")]
+        if self.info.is_localbrain() {
+            return Arc::new(StaticModelsManager::new(
+                self.auth_manager.clone(),
+                crate::localbrain::models(),
                 codex_models_manager::ModelOrigin::Provider,
             ));
         }

@@ -119,6 +119,10 @@ pub(crate) enum SignInState {
     ApiKeyProviderSaving(ApiKeyProvider),
     #[cfg(feature = "deepseek")]
     ApiKeyProviderConfigured(ApiKeyProvider),
+    #[cfg(feature = "localbrain")]
+    LocalBrainSaving,
+    #[cfg(feature = "localbrain")]
+    LocalBrainConfigured,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -128,6 +132,8 @@ pub(crate) enum SignInOption {
     OtherMethods,
     #[cfg(feature = "googleauth")]
     Google,
+    #[cfg(feature = "localbrain")]
+    LocalBrain,
     ApiKey,
     Bedrock,
     Gcp,
@@ -142,6 +148,8 @@ impl SignInOption {
             Self::ChatGpt | Self::DeviceCode | Self::OtherMethods => false,
             #[cfg(feature = "googleauth")]
             Self::Google => false,
+            #[cfg(feature = "localbrain")]
+            Self::LocalBrain => false,
             Self::ApiKey | Self::Bedrock | Self::Gcp | Self::Gateway => true,
             #[cfg(feature = "deepseek")]
             Self::ApiKeyProvider(_) => true,
@@ -603,6 +611,8 @@ impl AuthModeWidget {
             #[cfg(feature = "googleauth")]
             options.push(SignInOption::Google);
         }
+        #[cfg(feature = "localbrain")]
+        options.push(SignInOption::LocalBrain);
         options
     }
 
@@ -696,6 +706,10 @@ impl AuthModeWidget {
                     self.disallow_api_login();
                 }
             }
+            #[cfg(feature = "localbrain")]
+            SignInOption::LocalBrain => {
+                self.save_localbrain_provider();
+            }
             SignInOption::Bedrock => {
                 if self.bedrock_setup_enabled && self.is_api_login_allowed() {
                     self.start_bedrock_discovery();
@@ -736,6 +750,7 @@ impl AuthModeWidget {
             || self.gcp_setup_enabled
             || self.gateway_setup_enabled
             || cfg!(feature = "deepseek")
+            || cfg!(feature = "localbrain")
         {
             vec!["  Choose how you want to use Codex.".into(), "".into()]
         } else {
@@ -832,6 +847,15 @@ impl AuthModeWidget {
                         option,
                         "Sign in with Google Gemini",
                         "Use a Gemini API key",
+                    ));
+                }
+                #[cfg(feature = "localbrain")]
+                SignInOption::LocalBrain => {
+                    lines.extend(create_mode_item(
+                        idx,
+                        option,
+                        "Use LocalBrain (Lumen)",
+                        "Run locally on TRUEOS via Lumen (start `lum` upfront; no login needed)",
                     ));
                 }
                 SignInOption::ApiKey => {
@@ -1549,6 +1573,103 @@ impl AuthModeWidget {
         self.request_frame.schedule_frame();
     }
 
+    #[cfg(feature = "localbrain")]
+    fn localbrain_config_edits() -> Vec<codex_app_server_protocol::ConfigEdit> {
+        let provider_prefix = format!(
+            "model_providers.{}",
+            codex_model_provider_info::LOCALBRAIN_PROVIDER_ID
+        );
+        let edit =
+            |key_path: String, value: serde_json::Value| codex_app_server_protocol::ConfigEdit {
+                key_path,
+                value,
+                merge_strategy: codex_app_server_protocol::MergeStrategy::Replace,
+            };
+
+        vec![
+            edit(
+                "model_provider".to_string(),
+                serde_json::json!(codex_model_provider_info::LOCALBRAIN_PROVIDER_ID),
+            ),
+            edit(
+                "model".to_string(),
+                serde_json::json!(codex_model_provider_info::LOCALBRAIN_DEFAULT_MODEL),
+            ),
+            edit(
+                format!("{provider_prefix}.name"),
+                serde_json::json!(codex_model_provider_info::LOCALBRAIN_PROVIDER_NAME),
+            ),
+            edit(
+                format!("{provider_prefix}.base_url"),
+                serde_json::json!(codex_model_provider_info::LOCALBRAIN_DEFAULT_BASE_URL),
+            ),
+            edit(
+                format!("{provider_prefix}.wire_api"),
+                serde_json::json!("responses"),
+            ),
+            edit(
+                format!("{provider_prefix}.requires_openai_auth"),
+                serde_json::json!(false),
+            ),
+            edit(
+                format!("{provider_prefix}.supports_websockets"),
+                serde_json::json!(false),
+            ),
+            edit(
+                format!("{provider_prefix}.request_max_retries"),
+                serde_json::json!(0),
+            ),
+            edit(
+                format!("{provider_prefix}.stream_max_retries"),
+                serde_json::json!(0),
+            ),
+            edit(
+                format!("{provider_prefix}.stream_idle_timeout_ms"),
+                serde_json::json!(codex_model_provider_info::LOCALBRAIN_IDLE_TIMEOUT_MS),
+            ),
+        ]
+    }
+
+    #[cfg(feature = "localbrain")]
+    fn save_localbrain_provider(&mut self) {
+        self.set_error(/*message*/ None);
+        *self.sign_in_state.write().unwrap() = SignInState::LocalBrainSaving;
+        let request_handle = self.app_server_request_handle.clone();
+        let sign_in_state = self.sign_in_state.clone();
+        let error = self.error.clone();
+        let request_frame = self.request_frame.clone();
+        tokio::spawn(async move {
+            let edits = Self::localbrain_config_edits();
+            match request_handle
+                .request_typed::<codex_app_server_protocol::ConfigWriteResponse>(
+                    ClientRequest::ConfigBatchWrite {
+                        request_id: onboarding_request_id(),
+                        params: codex_app_server_protocol::ConfigBatchWriteParams {
+                            edits,
+                            file_path: None,
+                            expected_version: None,
+                            reload_user_config: true,
+                        },
+                    },
+                )
+                .await
+            {
+                Ok(_) => {
+                    *error.write().unwrap() = None;
+                    *sign_in_state.write().unwrap() = SignInState::LocalBrainConfigured;
+                }
+                Err(err) => {
+                    *error.write().unwrap() = Some(format!(
+                        "Failed to save LocalBrain configuration: {err}"
+                    ));
+                    *sign_in_state.write().unwrap() = SignInState::PickMode;
+                }
+            }
+            request_frame.schedule_frame();
+        });
+        self.request_frame.schedule_frame();
+    }
+
     #[cfg(feature = "googleauth")]
     fn render_google_api_key_entry(&self, area: Rect, buf: &mut Buffer, state: &ApiKeyInputState) {
         let [intro_area, input_area, footer_area] = Layout::vertical([
@@ -1975,6 +2096,8 @@ impl StepStateProvider for AuthModeWidget {
             SignInState::ApiKeyProviderEntry { .. } | SignInState::ApiKeyProviderSaving(_) => {
                 StepState::InProgress
             }
+            #[cfg(feature = "localbrain")]
+            SignInState::LocalBrainSaving => StepState::InProgress,
             #[cfg(feature = "googleauth")]
             SignInState::GoogleApiKeyEntry(_) | SignInState::GoogleSaving => StepState::InProgress,
             SignInState::ChatGptSuccess
@@ -1985,6 +2108,8 @@ impl StepStateProvider for AuthModeWidget {
             | SignInState::GatewayConfigured => StepState::Complete,
             #[cfg(feature = "deepseek")]
             SignInState::ApiKeyProviderConfigured(_) => StepState::Complete,
+            #[cfg(feature = "localbrain")]
+            SignInState::LocalBrainConfigured => StepState::Complete,
             #[cfg(feature = "googleauth")]
             SignInState::GoogleConfigured => StepState::Complete,
         }
@@ -2033,6 +2158,18 @@ impl WidgetRef for AuthModeWidget {
             #[cfg(feature = "deepseek")]
             SignInState::ApiKeyProviderConfigured(provider) => {
                 Paragraph::new(format!("✓ {} configured", provider.name()).green())
+                    .wrap(Wrap { trim: false })
+                    .render(area, buf);
+            }
+            #[cfg(feature = "localbrain")]
+            SignInState::LocalBrainSaving => {
+                Paragraph::new("  Configuring LocalBrain (Lumen)…")
+                    .wrap(Wrap { trim: false })
+                    .render(area, buf);
+            }
+            #[cfg(feature = "localbrain")]
+            SignInState::LocalBrainConfigured => {
+                Paragraph::new("✓ LocalBrain (Lumen) configured".green())
                     .wrap(Wrap { trim: false })
                     .render(area, buf);
             }
@@ -2845,6 +2982,52 @@ mod tests {
             values["model_providers.deepseek.experimental_bearer_token"],
             serde_json::json!("sk-test-deepseek")
         );
+    }
+
+    #[cfg(feature = "localbrain")]
+    #[tokio::test]
+    async fn localbrain_is_offered_on_primary_screen_and_writes_zero_auth_zero_retry_config() {
+        let (mut widget, _tmp) = widget_forced_chatgpt().await;
+        widget.auth_config.forced_login_method = None;
+        let options = widget.displayed_sign_in_options();
+        assert!(options.contains(&SignInOption::LocalBrain));
+        assert!(!SignInOption::LocalBrain.is_alternative());
+
+        let edits = AuthModeWidget::localbrain_config_edits();
+        let values = edits
+            .into_iter()
+            .map(|edit| (edit.key_path, edit.value))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        assert_eq!(values["model_provider"], serde_json::json!("localbrain"));
+        assert_eq!(values["model"], serde_json::json!("lfm2.5-350m"));
+        assert_eq!(
+            values["model_providers.localbrain.name"],
+            serde_json::json!("LocalBrain (Lumen)")
+        );
+        assert_eq!(
+            values["model_providers.localbrain.base_url"],
+            serde_json::json!("http://127.0.0.1:11435/v1")
+        );
+        assert_eq!(
+            values["model_providers.localbrain.wire_api"],
+            serde_json::json!("responses")
+        );
+        assert_eq!(
+            values["model_providers.localbrain.requires_openai_auth"],
+            serde_json::json!(false)
+        );
+        assert_eq!(
+            values["model_providers.localbrain.request_max_retries"],
+            serde_json::json!(0)
+        );
+        assert_eq!(
+            values["model_providers.localbrain.stream_max_retries"],
+            serde_json::json!(0)
+        );
+
+        let _ = widget.get_step_state();
+        widget.highlighted_mode = SignInOption::LocalBrain;
+        let _ = widget.displayed_sign_in_options();
     }
 }
 

@@ -68,7 +68,7 @@ unwrap_used = "deny"
 [features]
 # The TRUEOS packer selects this feature and disables Cargo default features.
 # Installation/update management is omitted; local sessions use the embedded server.
-trueos-blueprint = ["sh3", "nopowersh", "voice", "googleauth", "deepseek"]
+trueos-blueprint = ["sh3", "nopowersh", "voice", "googleauth", "deepseek", "localbrain"]
 nopowersh = ["codex-shell-command/nopowersh"]
 # Select the native Shell3 command-session backend on TRUEOS.
 sh3 = ["codex-utils-pty/sh3"]
@@ -83,6 +83,8 @@ voice = ["codex-core/voice", "codex-tui/voice"]
 googleauth = ["codex-core/googleauth", "codex-tui/googleauth"]
 # TRUEOS: built-in DeepSeek Responses provider.
 deepseek = ["codex-model-provider/deepseek", "codex-tui/deepseek"]
+# TRUEOS: built-in LocalBrain (Lumen) localhost Responses provider.
+localbrain = ["codex-model-provider/localbrain", "codex-tui/localbrain"]
 external-agent-imports = ["codex-app-server/external-agent-imports"]
 external-reporting = ["codex-core/external-reporting", "codex-app-server/external-reporting"]
 

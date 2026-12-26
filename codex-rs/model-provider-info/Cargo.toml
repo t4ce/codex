@@ -18,6 +18,8 @@ default = []
 googleauth = []
 # TRUEOS: built-in DeepSeek Responses provider.
 deepseek = []
+# TRUEOS: built-in LocalBrain (Lumen) localhost Responses provider.
+localbrain = []
 
 [dependencies]
 codex-transport = { workspace = true }
