@@ -1775,8 +1775,77 @@ pub(crate) async fn clear_account_configuration(
     config_manager.clear_chatgpt_config_loader();
     if config.model_provider.is_amazon_bedrock() {
         clear_user_model_provider_if_bedrock(config_manager, config).await?;
+    } else if config.model_provider_id != codex_model_provider_info::OPENAI_PROVIDER_ID {
+        clear_user_non_openai_provider(config_manager, config).await?;
     }
     Ok(())
+}
+
+async fn clear_user_non_openai_provider(
+    config_manager: &ConfigManager,
+    config: &Config,
+) -> Result<(), JSONRPCErrorError> {
+    let mut latest_config = None;
+    loop {
+        let config = latest_config.as_ref().unwrap_or(config);
+        if config.model_provider_id == codex_model_provider_info::OPENAI_PROVIDER_ID {
+            return Ok(());
+        }
+        let Some(user_layer) = config.config_layer_stack.get_active_user_layer() else {
+            return Ok(());
+        };
+        let expected_version = Some(user_layer.version.clone());
+        let mut edits = vec![
+            codex_app_server_protocol::ConfigEdit {
+                key_path: "model_provider".to_string(),
+                value: serde_json::Value::Null,
+                merge_strategy: codex_app_server_protocol::MergeStrategy::Replace,
+            },
+            codex_app_server_protocol::ConfigEdit {
+                key_path: "model".to_string(),
+                value: serde_json::Value::Null,
+                merge_strategy: codex_app_server_protocol::MergeStrategy::Replace,
+            },
+        ];
+        if config.model_provider.experimental_bearer_token.is_some() {
+            edits.push(codex_app_server_protocol::ConfigEdit {
+                key_path: format!(
+                    "model_providers.{}.experimental_bearer_token",
+                    config.model_provider_id
+                ),
+                value: serde_json::Value::Null,
+                merge_strategy: codex_app_server_protocol::MergeStrategy::Replace,
+            });
+        }
+        let result = config_manager
+            .batch_write(codex_app_server_protocol::ConfigBatchWriteParams {
+                edits,
+                file_path: None,
+                expected_version,
+                reload_user_config: true,
+            })
+            .await;
+        if let Err(err) = &result
+            && latest_config.is_none()
+            && err.write_error_code()
+                == Some(codex_app_server_protocol::ConfigWriteErrorCode::ConfigVersionConflict)
+        {
+            tracing::warn!(
+                provider = %config.model_provider_id,
+                "configuration changed while clearing provider settings; retrying once"
+            );
+            latest_config = Some(
+                config_manager
+                    .load_latest_config(/*fallback_cwd*/ None)
+                    .await
+                    .map_err(|err| {
+                        internal_error(format!("failed to reload configuration: {err}"))
+                    })?,
+            );
+            continue;
+        }
+        return result.map(|_| ()).map_err(map_config_error);
+    }
 }
 
 #[cfg(test)]

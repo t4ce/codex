@@ -113,21 +113,48 @@ pub async fn logout_cli_account(
 ) -> io::Result<LogoutOutcome> {
     let auth = AuthManager::for_local_logout(config.auth_config()).await;
     let active = auth.auth_cached();
-    if !matches!(active, Some(codex_login::CodexAuth::Chatgpt(_))) {
-        return logout_single_account(config, active.as_ref()).await;
+    let has_non_openai_provider = config.model_provider.is_amazon_bedrock()
+        || config.model_provider_id != codex_model_provider_info::OPENAI_PROVIDER_ID;
+
+    let (manager, mut outcome) = if !matches!(active, Some(codex_login::CodexAuth::Chatgpt(_))) {
+        let outcome = logout_single_account(config, active.as_ref()).await?;
+        let manager = if has_non_openai_provider {
+            Some(
+                startup_manager(
+                    Arg0DispatchPaths::default(),
+                    overrides,
+                    LoaderOverrides::default(),
+                    /*strict_config*/ false,
+                    /*client_info*/ None,
+                )
+                .map_err(|error| io::Error::other(error.message))?,
+            )
+        } else {
+            None
+        };
+        (manager, outcome)
+    } else {
+        let manager = startup_manager(
+            Arg0DispatchPaths::default(),
+            overrides,
+            LoaderOverrides::default(),
+            /*strict_config*/ false,
+            /*client_info*/ None,
+        )
+        .map_err(|error| io::Error::other(error.message))?;
+        let (_, outcome) = logout_configured_account(&manager, &auth, config)
+            .await
+            .map_err(|error| io::Error::other(error.message))?;
+        (Some(manager), outcome)
+    };
+
+    if has_non_openai_provider && let Some(manager) = manager.as_ref() {
+        clear_account_configuration(manager, config)
+            .await
+            .map_err(|error| io::Error::other(error.message))?;
+        outcome.logged_out = true;
     }
-    let manager = startup_manager(
-        Arg0DispatchPaths::default(),
-        overrides,
-        LoaderOverrides::default(),
-        /*strict_config*/ false,
-        /*client_info*/ None,
-    )
-    .map_err(|error| io::Error::other(error.message))?;
-    logout_configured_account(&manager, &auth, config)
-        .await
-        .map(|(_, outcome)| outcome)
-        .map_err(|error| io::Error::other(error.message))
+    Ok(outcome)
 }
 
 async fn read_startup_config(
