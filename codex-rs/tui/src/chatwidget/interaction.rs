@@ -50,6 +50,9 @@ impl ChatWidget {
     }
 
     pub(super) fn maybe_suggest_next_prompt(&mut self) {
+        if self.config.model_provider_id == codex_model_provider_info::LOCALBRAIN_PROVIDER_ID {
+            return;
+        }
         if !self.config.features.enabled(Feature::NextPromptSuggestions)
             || self.turn_lifecycle.agent_turn_running
             || self.input_queue.user_turn_pending_start
