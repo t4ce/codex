@@ -214,6 +214,37 @@ const PROJECT_LOCAL_CONFIG_DENYLIST: &[&str] = &[
 /// associated with it such that `cwd` should be `Some(...)`. Only for
 /// thread-agnostic config loading (e.g., for the app server's `/config`
 /// endpoint) should `cwd` be `None`.
+fn embedded_packaged_defaults_toml() -> io::Result<String> {
+    #[cfg(not(target_os = "trueos"))]
+    {
+        return Ok(include_str!("../../defaults.toml").to_owned());
+    }
+
+    #[cfg(target_os = "trueos")]
+    {
+        let mut base: TomlValue = toml::from_str(include_str!("../../defaults.toml"))
+            .map_err(|error| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("invalid embedded packaged defaults: {error}"),
+                )
+            })?;
+        let trueos: TomlValue = toml::from_str(include_str!("../../defaults.trueos.toml"))
+            .map_err(|error| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("invalid TRUEOS packaged defaults: {error}"),
+                )
+            })?;
+        crate::merge_toml_values(&mut base, &trueos);
+        toml::to_string(&base).map_err(|error| {
+            io::Error::other(format!(
+                "serialize embedded packaged defaults: {error}"
+            ))
+        })
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn load_config_layers_state(
     fs: &dyn ExecutorFileSystem,
@@ -270,8 +301,8 @@ pub async fn load_config_layers_state(
         let file = Some(AbsolutePathBuf::from_absolute_path(
             std::env::current_exe()?,
         )?);
-        let raw_toml = include_str!("../../defaults.toml");
-        let config = toml::from_str(raw_toml).map_err(|error| {
+        let raw_toml = embedded_packaged_defaults_toml()?;
+        let config = toml::from_str(&raw_toml).map_err(|error| {
             io::Error::new(
                 io::ErrorKind::InvalidData,
                 format!("invalid embedded packaged defaults; this is a Codex build error: {error}"),
@@ -280,7 +311,7 @@ pub async fn load_config_layers_state(
         ConfigLayerEntry::new_with_raw_toml(
             ConfigLayerSource::PackagedDefaults { file },
             config,
-            raw_toml.to_owned(),
+            raw_toml,
             AbsolutePathBuf::from_absolute_path(codex_home)?,
         )
     };
