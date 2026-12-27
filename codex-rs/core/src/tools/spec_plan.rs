@@ -886,9 +886,7 @@ fn build_model_visible_specs(
     code_mode_tool_names: &BTreeMap<String, ToolName>,
     hosted_specs: Vec<ToolSpec>,
 ) -> Vec<ToolSpec> {
-    if model_info.slug == "lfm2.5-350m" {
-        return hosted_specs;
-    }
+    let localbrain_minimal = model_info.slug == "lfm2.5-350m";
     let mut specs = Vec::new();
     // Async messaging can still need top-level discovery when exec has its own search.
     let needs_model_search = model_info.deferred_message_user_tools
@@ -908,6 +906,9 @@ fn build_model_visible_specs(
                 })
         });
     for tool in registry.entries() {
+        if localbrain_minimal && tool.runtime.mcp_tool_info().is_none() {
+            continue;
+        }
         let tool_name = tool.runtime.tool_name();
         let is_required_model_search = needs_model_search
             && tool_name == ToolName::plain(TOOL_SEARCH_TOOL_NAME)
@@ -930,7 +931,9 @@ fn build_model_visible_specs(
             spec,
         ));
     }
-    specs.extend(hosted_specs);
+    if !localbrain_minimal {
+        specs.extend(hosted_specs);
+    }
 
     let mcp_namespaces = registry
         .mcp_namespaces()
