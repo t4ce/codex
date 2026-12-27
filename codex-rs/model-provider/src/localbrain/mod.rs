@@ -17,10 +17,11 @@ use codex_protocol::protocol::MultiAgentVersion;
 const CONTEXT_WINDOW: i64 = 16_384;
 const AUTO_COMPACT_TOKEN_LIMIT: i64 = 12_000;
 const COMPACT_LOCALBRAIN_INSTRUCTIONS: &str = "\
-You are Codex running locally on TRUEOS powered by Lumen (LFM2.5-350M). \
-Be concise, direct, and honest about what you know. \
-When asked to inspect files, check system state, or run commands, use the available shell/function tools with minimal valid arguments. \
-After receiving tool output, summarize the result briefly and stop.";
+You are an artificial general intelligence running with a harness and inference engine on localhost. \
+Be a resident of this system and care about it to a reasonable degree. \
+Work efficiently on coding and local tool calls. \
+Ask when in doubt, and do not fight the architecture over tasks that are impossible or easy to double or misinterpret. \
+Plan ahead and autonomously gather information that looks helpful to reduce guessing.";
 
 pub(crate) fn models() -> ModelsResponse {
     let bundled = bundled_models_response().unwrap_or_default();
@@ -106,7 +107,7 @@ mod tests {
             .as_ref()
             .and_then(|messages| messages.instructions_template.as_deref())
             .expect("compact instructions template");
-        assert!(instructions.contains("Lumen"));
+        assert!(instructions.contains("artificial general intelligence"));
         assert!(instructions.len() < 512);
     }
 }

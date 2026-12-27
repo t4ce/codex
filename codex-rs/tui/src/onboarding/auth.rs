@@ -1635,6 +1635,10 @@ impl AuthModeWidget {
                 "skills.include_instructions".to_string(),
                 serde_json::json!(false),
             ),
+            edit(
+                "features.goals".to_string(),
+                serde_json::json!(false),
+            ),
         ]
     }
 

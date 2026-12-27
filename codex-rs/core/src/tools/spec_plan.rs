@@ -886,6 +886,9 @@ fn build_model_visible_specs(
     code_mode_tool_names: &BTreeMap<String, ToolName>,
     hosted_specs: Vec<ToolSpec>,
 ) -> Vec<ToolSpec> {
+    if model_info.slug == "lfm2.5-350m" {
+        return hosted_specs;
+    }
     let mut specs = Vec::new();
     // Async messaging can still need top-level discovery when exec has its own search.
     let needs_model_search = model_info.deferred_message_user_tools
@@ -1850,7 +1853,13 @@ fn add_core_utility_tools(
         registry.add(TestSyncHandler);
     }
 
-    if features.enabled(Feature::ViewImage) {
+    if features.enabled(Feature::ViewImage)
+        && context.model_info.slug != "lfm2.5-350m"
+        && context
+            .model_info
+            .input_modalities
+            .contains(&InputModality::Image)
+    {
         registry.add(ViewImageHandler::new(ViewImageToolOptions {
             can_request_original_image_detail: can_request_original_image_detail(
                 context.model_info,

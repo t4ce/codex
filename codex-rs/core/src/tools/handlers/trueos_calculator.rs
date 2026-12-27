@@ -107,12 +107,8 @@ fn calculator_spec(include_environment_id: bool) -> ToolSpec {
     let mut properties = BTreeMap::from([
         (
             "operation".to_string(),
-            JsonSchema::string_enum(
-                CALCULATOR_FUNCTIONS
-                    .iter()
-                    .map(|function| json!(function.name))
-                    .collect(),
-                Some("Registered calculator operation name. Omit with empty arguments to list available operations.".into()),
+            JsonSchema::string(
+                Some("Registered calculator operation name. Call without an operation and arguments to list the available names.".into()),
             ),
         ),
         (
