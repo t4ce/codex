@@ -250,39 +250,6 @@ impl Session {
         let localbrain_minimal = model_info.slug == "lfm2.5-350m";
         if localbrain_minimal {
             world_state.add_section(model_state);
-            if turn_context.config.include_environment_context {
-                let current_date = if turn_context.config.include_environment_context_time {
-                    self.read_clock_for_context(turn_context, "environment_date")
-                        .await?
-                        .map(|current_time| {
-                            if turn_context
-                                .config
-                                .features
-                                .enabled(Feature::UtcEnvironmentDate)
-                            {
-                                current_time.format("%Y-%m-%d").to_string()
-                            } else {
-                                current_time
-                                    .with_timezone(&chrono::Local)
-                                    .format("%Y-%m-%d")
-                                    .to_string()
-                            }
-                        })
-                } else {
-                    None
-                };
-                world_state.add_section(
-                    EnvironmentsState::from_turn_context_with_environments(
-                        turn_context,
-                        &step_context.environments,
-                        current_date,
-                        /*mapping*/ None,
-                        EnvironmentContextMode::Inline,
-                    )
-                    .await?
-                    .with_subagents(environment_subagents),
-                );
-            }
             return Ok(world_state);
         }
         let sessions = if turn_context

@@ -16,12 +16,7 @@ use codex_protocol::protocol::MultiAgentVersion;
 
 const CONTEXT_WINDOW: i64 = 16_384;
 const AUTO_COMPACT_TOKEN_LIMIT: i64 = 12_000;
-const COMPACT_LOCALBRAIN_INSTRUCTIONS: &str = "\
-You are an artificial general intelligence running with a harness and inference engine on localhost. \
-Be a resident of this system and care about it to a reasonable degree. \
-Work efficiently on coding and local tool calls. \
-Ask when in doubt, and do not fight the architecture over tasks that are impossible or easy to double or misinterpret. \
-Plan ahead and autonomously gather information that looks helpful to reduce guessing.";
+const COMPACT_LOCALBRAIN_INSTRUCTIONS: &str = "";
 
 pub(crate) fn models() -> ModelsResponse {
     let bundled = bundled_models_response().unwrap_or_default();
@@ -107,7 +102,6 @@ mod tests {
             .as_ref()
             .and_then(|messages| messages.instructions_template.as_deref())
             .expect("compact instructions template");
-        assert!(instructions.contains("artificial general intelligence"));
-        assert!(instructions.len() < 512);
+        assert!(instructions.is_empty());
     }
 }
