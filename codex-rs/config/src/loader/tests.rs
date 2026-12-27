@@ -630,11 +630,11 @@ fn trueos_packaged_defaults_add_common_without_selecting_a_permission_mode() {
 }
 
 #[test]
-fn robomcp_packaged_default_is_optional_stdio_and_opt_in() {
+fn robomcp_packaged_default_is_local_stdio_and_discoverable() {
     let config: ConfigToml =
         toml::from_str(include_str!("../../defaults.trueos.toml")).expect("valid TRUEOS defaults");
     let server = &config.mcp_servers["robomcp"];
-    assert!(!server.enabled);
+    assert!(server.enabled);
     assert!(!server.required);
     let crate::McpServerTransportConfig::Stdio { command, args, .. } = &server.transport else {
         panic!("RoboMCP must use native child stdio");
@@ -661,6 +661,28 @@ fn lico_packaged_default_is_local_optional_and_automatic() {
         panic!("Lico must use the kernel-protected HTTP endpoint");
     };
     assert_eq!(url, "http://127.0.0.1:42127/mcp");
+    assert!(bearer_token_env_var.is_none());
+    assert!(http_headers.is_none());
+}
+
+#[test]
+fn hyperv_mcp_packaged_default_is_local_optional_and_always_on() {
+    let config: ConfigToml =
+        toml::from_str(include_str!("../../defaults.trueos.toml")).expect("valid TRUEOS defaults");
+    let server = &config.mcp_servers["hyperv-mcp"];
+    assert!(server.enabled);
+    assert!(!server.required);
+    assert!(server.is_local_environment());
+    let crate::McpServerTransportConfig::StreamableHttp {
+        url,
+        bearer_token_env_var,
+        http_headers,
+        ..
+    } = &server.transport
+    else {
+        panic!("HyperVMCP must use the kernel-owned HTTP endpoint");
+    };
+    assert_eq!(url, "http://127.0.0.1:42129/mcp");
     assert!(bearer_token_env_var.is_none());
     assert!(http_headers.is_none());
 }
@@ -769,6 +791,10 @@ async fn embedded_xerj_defaults_are_native_only_and_follow_config_precedence() {
     );
     assert_eq!(
         config.mcp_servers.contains_key("lico"),
+        cfg!(target_os = "trueos")
+    );
+    assert_eq!(
+        config.mcp_servers.contains_key("hyperv-mcp"),
         cfg!(target_os = "trueos")
     );
     if !cfg!(target_os = "trueos") {

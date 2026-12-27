@@ -22,10 +22,11 @@ required = false
 XERJ_URL = "http://127.0.0.1:9200"
 XERJ_DISABLE_FEEDBACK = "true"
 
-# Robotics MCP Blueprint skeleton. Opt in per session or in user config.
+# Robotics MCP Blueprint skeleton. Discovered when installed; optional, so a
+# missing Blueprint is skipped without failing the session.
 [mcp_servers.robomcp]
 command = "robomcp"
-enabled = false
+enabled = true
 required = false
 
 # Lico is discovered when its protected local endpoint is reachable.
@@ -33,3 +34,11 @@ required = false
 url = "http://127.0.0.1:42127/mcp"
 required = false
 startup_timeout_sec = 1
+
+# Hypervisor app-control MCP is a kernel-owned loopback endpoint and is
+# available whenever the TRUEOS kernel is running.
+[mcp_servers.hyperv-mcp]
+url = "http://127.0.0.1:42129/mcp"
+enabled = true
+required = false
+startup_timeout_sec = 2
