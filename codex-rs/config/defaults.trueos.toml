@@ -37,4 +37,4 @@ startup_timeout_sec = 1
 url = "http://127.0.0.1:42129/mcp"
 enabled = true
 required = false
-startup_timeout_sec = 2
+startup_timeout_sec = 30
