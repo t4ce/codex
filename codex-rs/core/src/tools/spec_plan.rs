@@ -914,7 +914,8 @@ fn build_model_visible_specs(
             && tool_name == ToolName::plain(TOOL_SEARCH_TOOL_NAME)
             && tool.exposure.is_direct()
             && matches!(tool.spec().as_ref(), ToolSpec::ToolSearch { .. });
-        let directly_visible = is_directly_visible(turn_context, model_info, tool);
+        let directly_visible = localbrain_minimal
+            || is_directly_visible(turn_context, model_info, tool);
         if !directly_visible && !is_required_model_search {
             continue;
         }

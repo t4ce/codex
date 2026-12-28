@@ -628,6 +628,9 @@ impl Session {
                 // Let a new Lico connection finish starting before capturing tools.
                 servers.push(codex_mcp::trueos_lico::SERVER.to_owned());
             }
+            if self.services.mcp_runtime.has_current_server("hyperv-mcp") {
+                servers.push("hyperv-mcp".to_owned());
+            }
             servers
         };
         #[cfg(target_os = "trueos")]

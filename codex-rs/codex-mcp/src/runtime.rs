@@ -841,6 +841,14 @@ impl McpRuntime {
                 .contains_server(crate::trueos_lico::SERVER)
     }
 
+    #[cfg(target_os = "trueos")]
+    pub fn has_current_server(&self, server_name: &str) -> bool {
+        self.current
+            .load()
+            .connections
+            .contains_server(server_name)
+    }
+
     /// Prepares one host-owned App hook from its client's current catalog, including hidden tools.
     /// Callable names are normalized for this call without capturing the model's global binding.
     /// Callers must validate connector identity and current approval policy before dispatch.
@@ -1496,6 +1504,12 @@ impl McpRuntimeContext {
                     "the TRUEOS kernel does not authorize this process for Lico MCP".to_string(),
                 );
             }
+            return Ok(Arc::new(RouteAwareHttpClient::direct_without_redirects(
+                self.http_client_factory(),
+            )));
+        }
+        #[cfg(target_os = "trueos")]
+        if crate::trueos_hyperv_mcp::is_builtin_endpoint(config) {
             return Ok(Arc::new(RouteAwareHttpClient::direct_without_redirects(
                 self.http_client_factory(),
             )));

@@ -1595,6 +1595,10 @@ pub(crate) async fn make_rmcp_client(
     let native_lico = crate::trueos_lico::is_builtin_endpoint(&config);
     #[cfg(not(target_os = "trueos"))]
     let native_lico = false;
+    #[cfg(target_os = "trueos")]
+    let native_hyperv = crate::trueos_hyperv_mcp::is_builtin_endpoint(&config);
+    #[cfg(not(target_os = "trueos"))]
+    let native_hyperv = false;
     if server.credential_policy() == McpCredentialPolicy::ExecutorOnly {
         // Executor HTTP declarations cannot acquire host header helpers through
         // cached registration materialization.
@@ -1807,7 +1811,7 @@ pub(crate) async fn make_rmcp_client(
             } else {
                 false
             };
-            let (http_client, resolved_bearer_token) = if native_lico {
+            let (http_client, resolved_bearer_token) = if native_lico || native_hyperv {
                 // The kernel supplies peer authorization for this direct HTTP
                 // connection. Do not load or send stored OAuth credentials.
                 (

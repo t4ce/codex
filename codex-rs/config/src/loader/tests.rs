@@ -630,20 +630,6 @@ fn trueos_packaged_defaults_add_common_without_selecting_a_permission_mode() {
 }
 
 #[test]
-fn robomcp_packaged_default_is_local_stdio_and_discoverable() {
-    let config: ConfigToml =
-        toml::from_str(include_str!("../../defaults.trueos.toml")).expect("valid TRUEOS defaults");
-    let server = &config.mcp_servers["robomcp"];
-    assert!(server.enabled);
-    assert!(!server.required);
-    let crate::McpServerTransportConfig::Stdio { command, args, .. } = &server.transport else {
-        panic!("RoboMCP must use native child stdio");
-    };
-    assert_eq!(command, "robomcp");
-    assert!(args.is_empty());
-}
-
-#[test]
 fn lico_packaged_default_is_local_optional_and_automatic() {
     let config: ConfigToml =
         toml::from_str(include_str!("../../defaults.trueos.toml")).expect("valid TRUEOS defaults");
@@ -785,9 +771,9 @@ async fn embedded_xerj_defaults_are_native_only_and_follow_config_precedence() {
         config.mcp_servers.contains_key("xerj"),
         cfg!(target_os = "trueos")
     );
-    assert_eq!(
-        config.mcp_servers.contains_key("robomcp"),
-        cfg!(target_os = "trueos")
+    assert!(
+        !config.mcp_servers.contains_key("robomcp"),
+        "robomcp is a stub and is not registered in packaged defaults"
     );
     assert_eq!(
         config.mcp_servers.contains_key("lico"),

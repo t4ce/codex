@@ -1,5 +1,8 @@
 # Request the public summaries used by native read-aloud when the model supports them.
 model_reasoning_summary = "concise"
+# Optional local MCP servers get a generous first-turn discovery window so
+# hyperv-mcp / lico catalogs are present before the model prompt.
+mcp_optional_startup_grace_ms = 15000
 
 # Common is TRUEOS's public FFA output directory. Let ordinary workspace-write
 # sessions export there; TRUEOSFS still enforces access keys and assigns the
@@ -21,13 +24,6 @@ required = false
 [mcp_servers.xerj.env]
 XERJ_URL = "http://127.0.0.1:9200"
 XERJ_DISABLE_FEEDBACK = "true"
-
-# Robotics MCP Blueprint skeleton. Discovered when installed; optional, so a
-# missing Blueprint is skipped without failing the session.
-[mcp_servers.robomcp]
-command = "robomcp"
-enabled = true
-required = false
 
 # Lico is discovered when its protected local endpoint is reachable.
 [mcp_servers.lico]

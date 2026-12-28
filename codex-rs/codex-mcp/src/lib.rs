@@ -162,6 +162,7 @@ mod trusted_access;
 
 #[cfg(target_os = "trueos")]
 pub mod trueos_lico;
+pub mod trueos_hyperv_mcp;
 pub use codex_rmcp_client::McpRequestEdits;
 pub use codex_rmcp_client::McpRequestHook;
 pub use codex_rmcp_client::McpRequestHookProvider;
