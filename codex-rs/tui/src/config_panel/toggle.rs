@@ -9,6 +9,7 @@ use codex_config::types::ResumeCwdMode;
 use codex_config::types::RightClickPaste;
 use codex_config::types::SessionPickerViewMode;
 use codex_config::types::Tui;
+use codex_features::Feature;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ConfigToggle {
@@ -25,10 +26,20 @@ pub(crate) enum ConfigToggle {
     Tips,
 }
 
+/// Stable feature flags that are safe to change from the TUI configuration panel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ConfigFeatureToggle {
+    NextPromptSuggestions,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum ConfigPreference {
     Toggle {
         setting: ConfigToggle,
+        enabled: bool,
+    },
+    FeatureToggle {
+        setting: ConfigFeatureToggle,
         enabled: bool,
     },
     CopyOnSelect(CopyOnSelect),
@@ -43,6 +54,7 @@ impl ConfigPreference {
     pub(crate) fn edit(self) -> ConfigEdit {
         match self {
             Self::Toggle { setting, enabled } => setting.edit(enabled),
+            Self::FeatureToggle { setting, enabled } => setting.edit(enabled),
             Self::CopyOnSelect(mode) => ConfigEdit::SetPath {
                 segments: vec!["tui".to_string(), "copy_on_select".to_string()],
                 value: toml_edit::value(match mode {
@@ -82,6 +94,7 @@ impl ConfigPreference {
     pub(crate) fn adopt(self, target: &mut Tui, source: &Tui) {
         match self {
             Self::Toggle { setting, .. } => setting.adopt(target, source),
+            Self::FeatureToggle { .. } => {}
             Self::CopyOnSelect(_) => target.copy_on_select = source.copy_on_select,
             Self::MouseScrollSpeed(_) => target.mouse_scroll_speed = source.mouse_scroll_speed,
             Self::NotificationCondition(_) => {
@@ -92,6 +105,21 @@ impl ConfigPreference {
                 target.session_picker_view = source.session_picker_view;
             }
             Self::ResumeDirectory(_) => target.resume_cwd = source.resume_cwd,
+        }
+    }
+}
+
+impl ConfigFeatureToggle {
+    pub(crate) fn feature(self) -> Feature {
+        match self {
+            Self::NextPromptSuggestions => Feature::NextPromptSuggestions,
+        }
+    }
+
+    pub(crate) fn edit(self, enabled: bool) -> ConfigEdit {
+        ConfigEdit::SetPath {
+            segments: vec!["features".into(), self.feature().key().into()],
+            value: toml_edit::value(enabled),
         }
     }
 }

@@ -30,6 +30,7 @@ const STATUS: ConfigPanelStatus = ConfigPanelStatus {
     right_click_paste: Ok(false),
     custom_notification_filters: false,
     reasoning_summary: Ok(None),
+    next_prompt_suggestions: true,
 };
 
 fn panel() -> (ConfigPanel, UnboundedReceiver<AppEvent>) {
@@ -153,6 +154,21 @@ fn deselect_after_copy_requires_effective_copy_on_select() {
         AppEvent::SaveConfigPreference(ConfigPreference::Toggle {
             setting: ConfigToggle::CopyOnSelectClearSelection,
             enabled: true,
+        })
+    ));
+}
+
+#[test]
+fn next_prompt_suggestions_can_be_disabled_from_config_panel_search() {
+    let (mut panel, mut rx) = panel();
+    panel.handle_key_event(KeyCode::Char('/').into());
+    assert!(panel.handle_paste("next prompt".to_string()));
+    panel.handle_key_event(KeyCode::Enter.into());
+    assert!(matches!(
+        rx.try_recv().expect("save feature toggle event"),
+        AppEvent::SaveConfigPreference(ConfigPreference::FeatureToggle {
+            setting: ConfigFeatureToggle::NextPromptSuggestions,
+            enabled: false,
         })
     ));
 }

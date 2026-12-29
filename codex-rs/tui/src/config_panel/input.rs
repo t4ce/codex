@@ -59,6 +59,15 @@ impl ConfigPanel {
                         enabled: !*enabled,
                     }));
             }
+            ConfigSettingValue::FeatureToggle { setting, enabled } => {
+                self.saving = true;
+                self.app_event_tx.send(AppEvent::SaveConfigPreference(
+                    ConfigPreference::FeatureToggle {
+                        setting: *setting,
+                        enabled: !*enabled,
+                    },
+                ));
+            }
             ConfigSettingValue::Editor { editor, .. } => {
                 let handoff = ConfigEditorHandoff::new(*editor, activation_key);
                 self.editor_opening = Some(handoff.clone());

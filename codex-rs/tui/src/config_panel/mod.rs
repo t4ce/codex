@@ -16,6 +16,7 @@ pub(crate) use render::reasoning_summary;
 pub(crate) use render::resume_directory;
 pub(crate) use render::right_click_paste;
 pub(crate) use render::session_picker_layout;
+pub(crate) use toggle::ConfigFeatureToggle;
 pub(crate) use toggle::ConfigPreference;
 pub(crate) use toggle::ConfigToggle;
 
@@ -96,6 +97,7 @@ pub(crate) struct ConfigPanelStatus {
     pub(crate) right_click_paste: Result<bool, &'static str>,
     pub(crate) custom_notification_filters: bool,
     pub(crate) reasoning_summary: Result<Option<ReasoningSummary>, &'static str>,
+    pub(crate) next_prompt_suggestions: bool,
 }
 
 /// State shared by the panel that queued an editor and the event that will open it.
@@ -255,6 +257,10 @@ enum ConfigSettingValue {
         setting: ConfigToggle,
         enabled: bool,
     },
+    FeatureToggle {
+        setting: ConfigFeatureToggle,
+        enabled: bool,
+    },
     Editor {
         label: String,
         editor: ConfigEditor,
@@ -275,6 +281,7 @@ impl ConfigSettingValue {
     fn label(&self) -> String {
         match self {
             Self::Toggle { enabled, .. }
+            | Self::FeatureToggle { enabled, .. }
             | Self::DependentToggle {
                 enabled,
                 dependency_met: true,
@@ -423,6 +430,16 @@ fn settings(tui: &Tui, status: ConfigPanelStatus) -> Vec<ConfigSetting> {
             value: ConfigSettingValue::Toggle {
                 setting: ConfigToggle::AutomaticRecaps,
                 enabled: ConfigToggle::AutomaticRecaps.enabled(tui),
+            },
+        },
+        ConfigSetting {
+            section: ConfigSection::Sessions,
+            label: "Next-prompt suggestions",
+            description: "Suggest a possible next message after a completed response",
+            keywords: "followup follow-up next prompt continue suggestion",
+            value: ConfigSettingValue::FeatureToggle {
+                setting: ConfigFeatureToggle::NextPromptSuggestions,
+                enabled: status.next_prompt_suggestions,
             },
         },
         ConfigSetting {

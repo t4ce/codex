@@ -237,6 +237,10 @@ impl ChatWidget {
                 .config_panel_reasoning_summary
                 .map(|(_, summary)| summary)
                 .ok_or("Reconnect or update the connected server to change this setting"),
+            next_prompt_suggestions: self
+                .config
+                .features
+                .enabled(codex_features::Feature::NextPromptSuggestions),
         }
     }
 

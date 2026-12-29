@@ -482,9 +482,9 @@ fn setting_item(
             ..
         } => (Some(*unavailable_reason), None),
         ConfigSettingValue::Unavailable { reason } => (Some(*reason), None),
-        ConfigSettingValue::Toggle { .. } | ConfigSettingValue::DependentToggle { .. } => {
-            (None, Some("toggle"))
-        }
+        ConfigSettingValue::Toggle { .. }
+        | ConfigSettingValue::FeatureToggle { .. }
+        | ConfigSettingValue::DependentToggle { .. } => (None, Some("toggle")),
         ConfigSettingValue::Editor { .. } => (None, Some("open")),
         ConfigSettingValue::NotificationTest => (None, Some("test")),
     };

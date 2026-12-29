@@ -21,4 +21,5 @@ expression: "render(&panel, 50)"
   Text selection · Turn on Copy on select to
   deselect after copying
 
+
   esc clear search

@@ -23,6 +23,10 @@ it with `codex --disable next_prompt_suggestions` or in `config.toml`:
 next_prompt_suggestions = false
 ```
 
+In the TUI, open `/config`, search for **Next-prompt suggestions**, and toggle the row. This
+writes the same `features.next_prompt_suggestions` setting, applies it to the current window,
+and cancels both an in-flight suggestion request and any suggestion already displayed.
+
 ## Optional XERJ on TRUEOS
 
 The standard TRUEOS Blueprint disables XERJ. No XERJ process, engine or

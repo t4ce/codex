@@ -187,6 +187,22 @@ impl App {
             }
         };
 
+        if let ConfigPreference::FeatureToggle { setting, enabled } = preference {
+            let feature = setting.feature();
+            if let Err(error) = self.config.features.set_enabled(feature, enabled) {
+                tracing::warn!(
+                    error = %error,
+                    feature = feature.key(),
+                    "failed to update app feature state"
+                );
+            }
+            self.chat_widget.set_feature_enabled(feature, enabled);
+            if feature == codex_features::Feature::NextPromptSuggestions && !enabled {
+                self.cancel_next_prompt();
+                self.chat_widget.dismiss_next_prompt();
+            }
+        }
+
         preference.adopt(&mut self.local_settings.tui, &resolved.tui);
         self.chat_widget
             .apply_config_preference(preference, &resolved.tui);
@@ -220,6 +236,13 @@ impl App {
         let effective = match preference {
             ConfigPreference::Toggle { setting, enabled } => {
                 setting.enabled(&resolved.tui) == enabled
+            }
+            ConfigPreference::FeatureToggle { setting, enabled } => {
+                self.chat_widget
+                    .config_ref()
+                    .features
+                    .enabled(setting.feature())
+                    == enabled
             }
             ConfigPreference::CopyOnSelect(mode) => resolved.tui.copy_on_select == mode,
             ConfigPreference::MouseScrollSpeed(speed) => {

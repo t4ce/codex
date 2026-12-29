@@ -8,6 +8,7 @@ use crate::chatwidget::tests::make_chatwidget_manual_with_sender;
 use crate::chatwidget::tests::render_bottom_popup;
 use crate::config_panel::ConfigEditor;
 use crate::config_panel::ConfigEditorHandoff;
+use crate::config_panel::ConfigFeatureToggle;
 use codex_protocol::config_types::TrustLevel;
 use pretty_assertions::assert_eq;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -250,6 +251,45 @@ async fn command_center_auto_close_saves_and_applies_immediately() -> Result<()>
             (Some(enabled), enabled),
         );
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn next_prompt_toggle_persists_and_applies_live() -> Result<()> {
+    let mut app = Box::pin(make_test_app()).await;
+    let mut tui = crate::tui::test_support::make_test_tui()?;
+    let feature = codex_features::Feature::NextPromptSuggestions;
+    app.config.features.set_enabled(feature, true).unwrap();
+    app.chat_widget.set_feature_enabled(feature, true);
+
+    app.save_config_preference(
+        &mut tui,
+        ConfigPreference::FeatureToggle {
+            setting: ConfigFeatureToggle::NextPromptSuggestions,
+            enabled: false,
+        },
+    )
+    .await;
+
+    let saved: toml::Value = toml::from_str(&std::fs::read_to_string(
+        &app.local_settings.user_config_path,
+    )?)?;
+    assert_eq!(
+        saved["features"]["next_prompt_suggestions"].as_bool(),
+        Some(false)
+    );
+    assert!(!app.config.features.enabled(feature));
+    assert!(!app.chat_widget.config_ref().features.enabled(feature));
+
+    app.save_config_preference(
+        &mut tui,
+        ConfigPreference::FeatureToggle {
+            setting: ConfigFeatureToggle::NextPromptSuggestions,
+            enabled: true,
+        },
+    )
+    .await;
+    assert!(app.chat_widget.config_ref().features.enabled(feature));
     Ok(())
 }
 
