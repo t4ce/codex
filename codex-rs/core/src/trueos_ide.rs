@@ -77,8 +77,8 @@ impl OpenOptions {
             return Err("HTML projects use preview and have no compiler".into());
         }
         if let Some(compiler) = &self.compiler {
-            if !matches!(compiler.as_str(), "odin-son" | "rustc-min") {
-                return Err("compiler must be odin-son or rustc-min".into());
+            if !matches!(compiler.as_str(), "odinc" | "rustc-min") {
+                return Err("compiler must be odinc or rustc-min".into());
             }
         }
         if let Some(entry) = &self.entry {
@@ -216,7 +216,7 @@ async fn open_impl<T: Transport>(
             .await?;
             if let IdeResponse::Context { context } = &reply {
                 let compiler = match context.compiler {
-                    Some(protocol::CompilerBackend::OdinSon) => "odin-son",
+                    Some(protocol::CompilerBackend::Odinc) => "odinc",
                     Some(protocol::CompilerBackend::RustcMin) => "rustc-min",
                     None => "none",
                 };
@@ -412,7 +412,7 @@ mod tests {
         let mut opt = options();
         opt.kind = Some("html".into());
         assert!(opt.script().unwrap().contains("ide-kind html\n"));
-        opt.compiler = Some("odin-son".into());
+        opt.compiler = Some("odinc".into());
         assert!(opt.script().is_err());
         opt.compiler = None;
         opt.kind = Some("html\nide-db other".into());
@@ -446,7 +446,7 @@ mod tests {
             project: "p".into(),
             database: "d".into(),
             kind: protocol::ProjectKind::Native,
-            compiler: Some(protocol::CompilerBackend::OdinSon),
+            compiler: Some(protocol::CompilerBackend::Odinc),
             preview_url: None,
             entry: "main.odin".into(),
             revision_id: 1,
@@ -488,7 +488,7 @@ mod tests {
             project: "p".into(),
             database: "d".into(),
             kind: protocol::ProjectKind::Native,
-            compiler: Some(protocol::CompilerBackend::OdinSon),
+            compiler: Some(protocol::CompilerBackend::Odinc),
             preview_url: None,
             entry: "main.odin".into(),
             revision_id: 1,

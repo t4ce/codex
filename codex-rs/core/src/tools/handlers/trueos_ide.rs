@@ -47,7 +47,7 @@ fn spec(include_environment_id: bool) -> ToolSpec {
         ("project".into(), JsonSchema::string(Some("Project name for open.".into()))),
         ("database".into(), JsonSchema::string(Some("Optional project database path for open; defaults to the shared IDE database.".into()))),
         ("kind".into(), JsonSchema::string_enum(vec![json!("native"), json!("html")], Some("Project kind for open; HTML creates an index.html, main.js and style.css starter and uses Edit’s preview server with the Hull browser.".into()))),
-        ("compiler".into(), JsonSchema::string_enum(vec![json!("odin-son"), json!("rustc-min")], Some("Optional compiler for open.".into()))),
+        ("compiler".into(), JsonSchema::string_enum(vec![json!("odinc"), json!("rustc-min")], Some("Optional compiler for open.".into()))),
         ("entry".into(), JsonSchema::string(Some("Optional project-relative compiler entry for open.".into()))),
     ]);
     if include_environment_id {

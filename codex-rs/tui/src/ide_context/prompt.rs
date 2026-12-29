@@ -154,7 +154,7 @@ mod tests {
                 endpoint: 42,
                 project: "example".into(),
                 database: "projects.redb".into(),
-                compiler: "OdinSon".into(),
+                compiler: "Odinc".into(),
                 entry: "main.odin".into(),
                 revision_id: 7,
                 api_reference: Some("\n## TRUEOS platform API reference (read-only)\nAPI version: test-api\nAvailable topics: terminal, logging\n".into()),
