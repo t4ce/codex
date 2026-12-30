@@ -13,6 +13,8 @@ mod client_common;
 mod model_request;
 #[cfg(target_os = "trueos")]
 pub mod native_fs;
+#[cfg(target_os = "trueos")]
+mod trueos_hull_mcp;
 mod realtime_context;
 mod realtime_conversation;
 mod realtime_history;

@@ -1514,6 +1514,12 @@ impl McpRuntimeContext {
                 self.http_client_factory(),
             )));
         }
+        #[cfg(target_os = "trueos")]
+        if crate::trueos_hull_mcp::is_instance_endpoint(config) {
+            return Ok(Arc::new(RouteAwareHttpClient::direct_without_redirects(
+                self.http_client_factory(),
+            )));
+        }
         let client = match environment {
             Some(environment) if environment.is_remote() => environment.get_http_client(),
             Some(_) | None => self.local_http_client(),

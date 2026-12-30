@@ -21,6 +21,8 @@ pub(super) struct McpRefresh {
     gate: Semaphore,
     #[cfg(target_os = "trueos")]
     lico: tokio::sync::Mutex<Option<(tokio::time::Instant, bool)>>,
+    #[cfg(target_os = "trueos")]
+    hull: tokio::sync::Mutex<Option<Vec<crate::trueos_hull_mcp::HullMcpServer>>>,
     gate_id: Uuid,
     pub(super) apps_refreshes: TaskTracker,
 }
@@ -37,6 +39,8 @@ impl McpRefresh {
             gate: Semaphore::new(/*permits*/ 1),
             #[cfg(target_os = "trueos")]
             lico: tokio::sync::Mutex::new(None),
+            #[cfg(target_os = "trueos")]
+            hull: tokio::sync::Mutex::new(None),
             apps_refreshes,
         }
     }
@@ -131,6 +135,18 @@ impl McpRefresh {
         }
         *state = Some((tokio::time::Instant::now(), listening));
         listening
+    }
+
+    #[cfg(target_os = "trueos")]
+    pub(super) async fn probe_hull(&self) -> bool {
+        let servers = crate::trueos_hull_mcp::discover().await;
+        let mut state = self.hull.lock().await;
+        let changed = state.as_ref() != Some(&servers);
+        if changed {
+            *state = Some(servers);
+            self.invalidate(crate::McpRefreshReason::LocalHullMcpAvailabilityChanged);
+        }
+        changed
     }
 
     pub(super) fn close(&self) {

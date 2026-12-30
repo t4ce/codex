@@ -313,6 +313,8 @@ pub enum McpRefreshReason {
     HardRefreshCodexAppsTools,
     #[cfg(target_os = "trueos")]
     LocalLicoAvailabilityChanged,
+    #[cfg(target_os = "trueos")]
+    LocalHullMcpAvailabilityChanged,
     MarketplaceUpgraded,
     McpConfigReloaded,
     McpOAuthLoginCompleted,
@@ -360,6 +362,8 @@ impl McpRefreshReason {
             Self::HardRefreshCodexAppsTools => "hard_refresh_codex_apps_tools",
             #[cfg(target_os = "trueos")]
             Self::LocalLicoAvailabilityChanged => "local_lico_availability_changed",
+            #[cfg(target_os = "trueos")]
+            Self::LocalHullMcpAvailabilityChanged => "local_hull_mcp_availability_changed",
             Self::MarketplaceUpgraded => "marketplace_upgraded",
             Self::McpConfigReloaded => "mcp_config_reloaded",
             Self::McpOAuthLoginCompleted => "mcp_oauth_login_completed",

@@ -207,6 +207,11 @@ impl Session {
             )
             .await
             .config;
+        #[cfg(target_os = "trueos")]
+        let mcp_config = {
+            let hull_servers = crate::trueos_hull_mcp::discover().await;
+            crate::trueos_hull_mcp::apply(mcp_config, &hull_servers)
+        };
         let runtime_context = self.mcp_runtime_context(environments, &host_fallback_cwd);
         (mcp_config, runtime_context)
     }
@@ -273,6 +278,10 @@ impl Session {
             && self.services.mcp_runtime.lico_needs_reconnect().await
         {
             self.mark_mcp_runtime_dirty(McpRefreshReason::LocalLicoAvailabilityChanged);
+        }
+        #[cfg(target_os = "trueos")]
+        if self.mcp_refresh.probe_hull().await {
+            self.mark_mcp_runtime_dirty(McpRefreshReason::LocalHullMcpAvailabilityChanged);
         }
         loop {
             let environments = self.services.turn_environments.snapshot().await;
@@ -377,7 +386,8 @@ impl Session {
                 /*skill_turn*/ None,
             )
             .await;
-        self.services
+        #[allow(unused_mut)]
+        let mut projection = self.services
             .mcp_manager
             .runtime_config_for_step(
                 &desired.config,
@@ -397,7 +407,13 @@ impl Session {
                 executor_capability_discovery.as_deref(),
                 executor_capability_discovery_v2,
             )
-            .await
+            .await;
+        #[cfg(target_os = "trueos")]
+        {
+            let hull_servers = crate::trueos_hull_mcp::discover().await;
+            projection.config = crate::trueos_hull_mcp::apply(projection.config, &hull_servers);
+        }
+        projection
     }
 
     /// Refreshes Apps tools on the published thread runtime and returns that client's snapshot.
