@@ -307,12 +307,12 @@ async fn native_closed_stdin_rejects_writes_without_terminating_session() {
 async fn native_app_operators_and_modes_use_actual_shell3_with_both_tty_preferences() {
     tokio::time::timeout(Duration::from_secs(3), async {
         for (script, tty) in [
-            ("§§link3d", false),
+            ("§link3d", false),
             ("hull", false),
             ("\tram", false),
             ("\t\tstatus", false),
             ("", false),
-            ("§§link3d", true),
+            ("§link3d", true),
             ("hull", true),
             ("\tram", true),
             ("\t\tstatus", true),

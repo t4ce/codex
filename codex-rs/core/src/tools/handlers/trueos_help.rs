@@ -64,7 +64,7 @@ fn help_spec(include_environment_id: bool) -> ToolSpec {
     }
     ToolSpec::Function(ResponsesApiTool {
         name: "help".into(),
-        description: "Show local Codex tools, live installed AppDB names from vFile:appdb, live AKA names from vFile:startup, and TRUEOS Shell3 guidance for the selected local TRUEOS environment. Explains exact app names, online §§ launches, native modes and the initiating user's permissions. Reads are bounded and best effort. Does not start a shell session or run a process.".into(),
+        description: "Show local Codex tools, live installed AppDB names from vFile:appdb, live AKA names from vFile:startup, and TRUEOS Shell3 guidance for the selected local TRUEOS environment. Explains exact app names, online § launches, Matrix operators, native modes and the initiating user's permissions. Reads are bounded and best effort. Does not start a shell session or run a process.".into(),
         strict: false,
         defer_loading: None,
         parameters: JsonSchema::object(properties, Some(Vec::new()), Some(false.into())),
@@ -156,7 +156,7 @@ fn render_help(
             "permissions=the kernel binds command sessions and app launches to the initiating guest's user account; a later frontend login does not replace that account; hypervisor controls check the acting user's permissions",
         ),
         String::from(
-            "example=exec_command with cmd=\"\\tram\" sends Tab then ram from a fresh CMD session to open native memory information; cmd=\"§§link3d\" submits the existing online app launch operator",
+            "example=exec_command with cmd=\"\\tram\" sends Tab then ram from a fresh CMD session to open native memory information; cmd=\"§link3d\" submits an online app launch",
         ),
         String::from(
             "interactive=fresh terminals start in CMD; Tab cycles HV->CMD->ADM->HV; when a VMX app is selected, the first Tab returns to shell; terminal input stays open for write_stdin until exit or cancellation, including when tty is false or omitted",
@@ -168,7 +168,7 @@ fn render_help(
             "session=empty and nonempty cmd requests open reusable Shell3 sessions; a session ID identifies command I/O, not a VMID or user account; a shell prompt does not finish the session",
         ),
         String::from(
-            "execution=exact AppDB names launch in CMD; AKA aliases launch in every mode; native §§name requests an online app and Enter submits it; use the existing hypervisor controls for running apps",
+            "execution=exact AppDB names launch in CMD; AKA aliases launch in every mode; native §name requests an online app and Enter submits it; §name§ drops a named Matrix slot and §§ drops the default slot",
         ),
         String::from(
             "appdb=live installed names are read from vFile:appdb; type the exact app name in CMD; do not substitute similarly named ADM helpers for apps",
@@ -411,7 +411,9 @@ mod tests {
             "empty and nonempty cmd requests open reusable Shell3 sessions",
             "group labels describe where names are accepted",
             "initiating guest's user account",
-            "cmd=\"§§link3d\"",
+            "cmd=\"§link3d\"",
+            "§name§ drops a named Matrix slot",
+            "§§ drops the default slot",
             "mode=ADM group=System names=[net disc]",
             "group=Aka scope=all live_names=[\"weather\"]",
             "AppDB",

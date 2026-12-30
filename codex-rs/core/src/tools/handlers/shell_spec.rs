@@ -87,12 +87,16 @@ pub(super) fn create_exec_command_tool(
         );
     }
     if cfg!(target_os = "trueos") {
-        properties.insert("cmd".into(), JsonSchema::string(Some(
-            "Native Shell3 keyboard input for local TRUEOS execution, under the initiating user's permissions. Both tty settings use the actual Shell3 command parser. Fresh sessions start in CMD: type an exact AppDB app name, or `§§name` to request an online app. Tab changes mode; the final line is submitted with Enter. Use help for native names and modes. Group labels are not command prefixes: use Tab then `ram`, not `adm ram`. A standalone help request is answered locally without opening a session. No POSIX argv or bash interpretation. Remote environments use their reported command language.".into(),
-        )));
-        properties.insert("tty".into(), JsonSchema::boolean(Some(
-            "Local TRUEOS execution always uses a full Shell3 terminal and keeps keyboard input open, whether true, false or omitted. Output includes terminal updates; tty does not change the available native commands. Remote environments retain their own terminal and stdin policy.".into(),
-        )));
+        properties.insert(
+            "cmd".into(),
+            JsonSchema::string(Some("Command input for the selected environment.".into())),
+        );
+        properties.insert(
+            "tty".into(),
+            JsonSchema::boolean(Some(
+                "Request a terminal session when the selected environment supports it.".into(),
+            )),
+        );
         if !include_environment_id {
             for key in ["shell", "login", "workdir"] {
                 properties.remove(key);
@@ -106,7 +110,7 @@ pub(super) fn create_exec_command_tool(
     ToolSpec::Function(ResponsesApiTool {
         name: "exec_command".to_string(),
         description: if cfg!(target_os = "trueos") {
-            "Use this for TRUEOS Shell3 commands and app launches. For an open app, use spirit. For ordinary files, use the filesystem tools. Call help first for exact AppDB names and native commands. Local exec_command sends keyboard input to Shell3 with the initiating user's permissions and returns terminal output plus a session ID for write_stdin. AppDB names, native `§§name` launches, Tab modes and hypervisor controls use the same parser as the user. Sessions remain open until exit or cancellation; a prompt does not end them. The native `§<slot>§` operator frees a named Matrix slot. Remote environments retain their own shell semantics.".into()
+            "Run command input in the selected environment, returning output or a session ID for ongoing interaction. Call `help` for local TRUEOS capabilities and native names. Remote environments retain their own shell semantics.".into()
         } else if options.include_windows_shell_guidance {
             format!(
                 "Runs a command in a PTY, returning output or a session ID for ongoing interaction.\n\n{}",

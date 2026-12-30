@@ -18,7 +18,10 @@ fn exec_command_tool_matches_expected_spec() {
         ShellToolContext::Direct,
     );
 
-    let description = if cfg!(windows) {
+    let description = if cfg!(target_os = "trueos") {
+        "Run command input in the selected environment, returning output or a session ID for ongoing interaction. Call `help` for local TRUEOS capabilities and native names. Remote environments retain their own shell semantics."
+            .to_string()
+    } else if cfg!(windows) {
         format!(
             "Runs a command in a PTY, returning output or a session ID for ongoing interaction.{}",
             windows_shell_guidance_description()
@@ -36,7 +39,14 @@ fn exec_command_tool_matches_expected_spec() {
     let mut properties = BTreeMap::from([
         (
             "cmd".to_string(),
-            JsonSchema::string(Some("Shell command to execute.".to_string())),
+            JsonSchema::string(Some(
+                if cfg!(target_os = "trueos") {
+                    "Command input for the selected environment."
+                } else {
+                    "Shell command to execute."
+                }
+                .to_string(),
+            )),
         ),
         (
             "workdir".to_string(),
@@ -54,8 +64,12 @@ fn exec_command_tool_matches_expected_spec() {
         (
             "tty".to_string(),
             JsonSchema::boolean(Some(
+                if cfg!(target_os = "trueos") {
+                    "Request a terminal session when the selected environment supports it."
+                } else {
                     "True allocates a PTY for the command; false or omitted uses plain pipes."
-                        .to_string(),
+                }
+                .to_string(),
                 )),
         ),
         (
@@ -82,6 +96,11 @@ fn exec_command_tool_matches_expected_spec() {
     properties.extend(create_approval_parameters(
         /*exec_permission_approvals_enabled*/ false,
     ));
+    if cfg!(target_os = "trueos") {
+        for key in ["shell", "login", "workdir"] {
+            properties.remove(key);
+        }
+    }
 
     assert_eq!(
         tool,
@@ -112,6 +131,7 @@ fn login_description_follows_the_reported_shell() {
         let ToolSpec::Function(tool) = create_exec_command_tool(
             ExecCommandHandlerOptions {
                 has_powershell,
+                environment_id_description: Some(ENVIRONMENT_ID_DESCRIPTION),
                 ..Default::default()
             },
             ShellToolContext::Direct,

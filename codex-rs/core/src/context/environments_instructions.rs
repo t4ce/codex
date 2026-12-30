@@ -42,7 +42,7 @@ Wait only when the current task needs that environment. Continue using tools tha
         #[cfg(target_os = "trueos")]
         let body = format!(
             "{body}\n{TRUEOS_GUIDANCE_HEADING}\n\
-- For native commands and app launches, call `help` for the live AppDB/Shell3 names, then `exec_command` with the exact name; use `write_stdin` for follow-up input until exit.\n\
+- For local TRUEOS capabilities, use the available filesystem, network, and hypervisor tools. Call `help` when a local capability or native name is uncertain.\n\
 - For ordinary files use `list_directory`, `file_info`, `read_file`, `write_file`, and `copy_file`. Paths resolve against the selected environment cwd; host checkout paths may be absent.\n\
 - For open TRUEOS apps or desktop UI, call `spirit` with `action=windows`, then `action=observe` with the target `window_id`, then `pointer`, `type`, or `key` and observe again to verify.\n\
 - Use collaboration tools only when parallel agents would clearly help the task.\n"
