@@ -1,7 +1,7 @@
 # Request the public summaries used by native read-aloud when the model supports them.
 model_reasoning_summary = "concise"
 # Optional local MCP servers get a generous first-turn discovery window so
-# hyperv-mcp / lico catalogs are present before the model prompt.
+# kernel and Blueprint tool catalogs are present before the model prompt.
 mcp_optional_startup_grace_ms = 15000
 
 # Common is TRUEOS's public FFA output directory. Let ordinary workspace-write
@@ -35,6 +35,22 @@ startup_timeout_sec = 1
 # available whenever the TRUEOS kernel is running.
 [mcp_servers.hyperv-mcp]
 url = "http://127.0.0.1:42129/mcp"
+enabled = true
+required = false
+startup_timeout_sec = 30
+
+# Bounded kernel-side HTTP/TLS operations. These use the network stack already
+# owned by the running kernel and do not launch Trauma per request.
+[mcp_servers.network-mcp]
+url = "http://127.0.0.1:42130/mcp"
+enabled = true
+required = false
+startup_timeout_sec = 30
+
+# Direct TRUEOSFS CRUD/list/stat operations through the kernel's authorized
+# filesystem API. These do not launch Termdir per request.
+[mcp_servers.filesystem-mcp]
+url = "http://127.0.0.1:42131/mcp"
 enabled = true
 required = false
 startup_timeout_sec = 30

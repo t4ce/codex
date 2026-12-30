@@ -674,6 +674,33 @@ fn hyperv_mcp_packaged_default_is_local_optional_and_always_on() {
 }
 
 #[test]
+fn kernel_network_and_filesystem_mcps_are_local_optional_and_always_on() {
+    let config: ConfigToml =
+        toml::from_str(include_str!("../../defaults.trueos.toml")).expect("valid TRUEOS defaults");
+    for (name, expected_url) in [
+        ("network-mcp", "http://127.0.0.1:42130/mcp"),
+        ("filesystem-mcp", "http://127.0.0.1:42131/mcp"),
+    ] {
+        let server = &config.mcp_servers[name];
+        assert!(server.enabled, "{name} should be enabled");
+        assert!(!server.required, "{name} should be optional");
+        assert!(server.is_local_environment());
+        let crate::McpServerTransportConfig::StreamableHttp {
+            url,
+            bearer_token_env_var,
+            http_headers,
+            ..
+        } = &server.transport
+        else {
+            panic!("{name} must use a kernel-owned HTTP endpoint");
+        };
+        assert_eq!(url, expected_url);
+        assert!(bearer_token_env_var.is_none());
+        assert!(http_headers.is_none());
+    }
+}
+
+#[test]
 fn xerj_packaged_default_is_disabled() {
     let config: ConfigToml =
         toml::from_str(TRUEOS_EMBEDDED_PACKAGED_DEFAULTS).expect("valid TRUEOS defaults");
