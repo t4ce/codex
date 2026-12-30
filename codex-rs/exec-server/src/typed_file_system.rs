@@ -7,14 +7,8 @@ use std::path::Path;
 
 /// Content identity for a new file is derived from its bytes, never its extension.
 /// Empty UTF-8 text needs an explicit identity because the detector has no evidence.
-fn new_content_type(contents: &[u8]) -> infer::ContentTypeId {
-    infer::detect_content_type(contents).unwrap_or_else(|| {
-        if std::str::from_utf8(contents).is_ok() {
-            infer::ContentTypeId::UTF8_TEXT
-        } else {
-            infer::ContentTypeId::BLOB
-        }
-    })
+fn new_content_type(contents: &[u8]) -> trueos_v::content_identity::ContentTypeId {
+    trueos_v::content_identity::infer_bytes(contents)
 }
 
 #[cfg(target_os = "trueos")]
@@ -98,7 +92,7 @@ pub(crate) async fn read_directory(path: &Path) -> io::Result<Vec<crate::ReadDir
 #[cfg(test)]
 mod tests {
     use super::new_content_type;
-    use infer::ContentTypeId;
+    use trueos_v::content_identity::ContentTypeId;
 
     #[test]
     fn text_has_no_extension_whitelist_or_newline_changes() {

@@ -101,7 +101,9 @@ windows-sys = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
-infer = { git = "https://github.com/t4ce/infer.git", rev = "edd2a6401bfd38d71e3d0c90ec9cdfbaba609338", default-features = false }
+# Host tests exercise the V-owned content identity without enabling the
+# target-only native VFS transport.
+trueos-v = { package = "v", path = "../../../TRUEOS-V" }
 h2 = "0.4.19"
 anyhow = { workspace = true }
 codex-exec-server-test-support = { workspace = true }
@@ -124,4 +126,3 @@ wiremock = { workspace = true }
 
 [target.'cfg(target_os = "trueos")'.dependencies]
 trueos-v = { package = "v", path = "../../../TRUEOS-V" }
-infer = { git = "https://github.com/t4ce/infer.git", rev = "edd2a6401bfd38d71e3d0c90ec9cdfbaba609338", default-features = false }
