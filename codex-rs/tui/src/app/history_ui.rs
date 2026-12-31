@@ -143,7 +143,7 @@ impl App {
                 .send(AppEvent::OpenThreadLink { thread_id });
             return;
         }
-        if let Err(err) = webbrowser::open(&url) {
+        if let Err(err) = codex_utils_process::open_browser(&url) {
             self.chat_widget
                 .add_error_message(format!("Failed to open browser for {url}: {err}"));
         }
