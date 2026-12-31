@@ -1,10 +1,11 @@
-//! Discover live, account-bound Hull browser MCP endpoints on TRUEOS.
+//! Discover live, account-bound Hull browser MCP endpoints on TRUEOS
+//! through the direct kernel registry query ABI (no filesystem path).
 
 use codex_config::{DEFAULT_MCP_SERVER_ENVIRONMENT_ID, McpServerConfig};
 use codex_mcp::{McpConfig, McpServerRegistration};
 use serde::Deserialize;
 
-const LIST: &[u8] = b"vFile:hull-mcp/list";
+const DISCOVERY_BUF_CAP: usize = 16 * 1024;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 pub(crate) struct HullMcpServer {
@@ -20,13 +21,33 @@ struct Listing {
     servers: Vec<HullMcpServer>,
 }
 
-pub(crate) async fn discover() -> Vec<HullMcpServer> {
-    let Ok(bytes) = trueos_v::vfs_async::read_file(LIST).await else {
-        return Vec::new();
+fn query_kernel_registry() -> Result<Vec<u8>, isize> {
+    let mut buf = vec![0u8; DISCOVERY_BUF_CAP];
+    let rc = unsafe {
+        trueos_v::bp_abi::trueos_cabi_hull_mcp_list_v1(buf.as_mut_ptr(), buf.len())
     };
-    serde_json::from_slice::<Listing>(&bytes)
-        .map(|listing| listing.servers)
-        .unwrap_or_default()
+    if rc < 0 {
+        return Err(rc);
+    }
+    buf.truncate(rc as usize);
+    Ok(buf)
+}
+
+pub(crate) async fn discover() -> Vec<HullMcpServer> {
+    let bytes = match query_kernel_registry() {
+        Ok(bytes) => bytes,
+        Err(err) => {
+            tracing::warn!(error = err, "Hull MCP discovery failed");
+            return Vec::new();
+        }
+    };
+    match serde_json::from_slice::<Listing>(&bytes) {
+        Ok(listing) => listing.servers,
+        Err(err) => {
+            tracing::warn!(error = %err, "Hull MCP discovery returned invalid JSON");
+            Vec::new()
+        }
+    }
 }
 
 fn server_config(server: &HullMcpServer) -> Option<McpServerConfig> {
